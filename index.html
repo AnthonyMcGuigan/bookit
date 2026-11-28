@@ -162,6 +162,13 @@ button.item:active { background: var(--card2); }
 .st-chips button { border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 999px; padding: 7px 12px; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
 .st-chips button.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 .st-chips button.on .i { --ic: var(--accent-ink); color: var(--accent-ink); }
+.mk-prev { border-color: var(--accent); margin-bottom: 14px; }
+.mk-lbl { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); margin-bottom: 6px; }
+.mk-t { display: flex; gap: 8px; align-items: center; }
+.mk-d { margin-top: 4px; }
+.mk-ti { margin-top: 8px; display: flex; gap: 6px; align-items: flex-start; }
+.mk-ti .i { flex: none; margin-top: 2px; }
+.mk-who button { display: inline-flex; align-items: center; gap: 5px; }
 .ch-row .tag { flex: none; }
 .dirt-mast { text-align: center; padding: 6px 4px 10px; border-bottom: 3px double var(--line); margin-bottom: 8px; }
 .dirt-name { font-family: var(--f-display); font-size: clamp(26px, 9vw, 36px); line-height: 1; letter-spacing: .03em; text-transform: uppercase; }
@@ -1718,7 +1725,7 @@ const GM_HEAT = [1, 5, 9];
 const CM = () => (G && G.customMatch) || { types: [], gims: [] };
 // a player-made participant type or gimmick, as a definition the sim understands
 function customMT(c) { return c.ffa ? { ffa: true, wide: !!c.wide, rumble: !!c.wide, min: 3, max: 40, def: clamp(+c.count || 10, 3, 40), custom: true, desc: c.desc || mtDesc(c) } : { sides: clamp(+c.teams || 2, 2, 6), size: clamp(+c.per || 1, 1, 5), custom: true, desc: c.desc || mtDesc(c) }; }
-function customGM(c) { const rk = GM_RISK[clamp(+c.risk || 0, 0, 2)]; return { custom: true, desc: c.desc || mtDesc(c, true), noDQ: c.rule === 'nodq' || c.rule === 'sub' || c.rule === 'ko', rule: c.rule === 'sub' || c.rule === 'ko' ? c.rule : undefined, style: STYLES.includes(c.style) ? c.style : undefined, bonus: 5, fat: rk.fat, inj: rk.inj, heat: GM_HEAT[clamp(+c.heat || 0, 0, 2)], stam: !!c.long }; }
+function customGM(c) { const rk = GM_RISK[clamp(+c.risk || 0, 0, 2)]; return { custom: true, desc: c.desc || mtDesc(c, true), noDQ: c.rule === 'nodq' || c.rule === 'sub' || c.rule === 'ko', rule: c.rule === 'sub' || c.rule === 'ko' ? c.rule : undefined, style: STYLES.includes(c.style) ? c.style : undefined, bonus: 5, fat: rk.fat, inj: rk.inj, heat: GM_HEAT[clamp(+c.heat || 0, 0, 2)], stam: !!c.long, ...(c.mt ? { mt: c.mt } : {}) }; }
 const MT = k => Object.hasOwn(MATCH_TYPES, k) ? MATCH_TYPES[k] : (() => { const c = CM().types.find(x => x.name === k); return c ? customMT(c) : MATCH_TYPES.Singles; })();
 const GM = k => Object.hasOwn(STIPS, k) ? STIPS[k] : (() => { const c = CM().gims.find(x => x.name === k); return c ? customGM(c) : STIPS.Standard; })();
 const mtNames = () => [...Object.keys(MATCH_TYPES), ...CM().types.map(x => x.name)];
@@ -1734,6 +1741,15 @@ const titleFits = (t, mt) => tsz(t) === titleMT(mt);
 const sizeMT = n => n === 1 ? 'Singles' : n === 2 ? 'Tag Team' : 'Six-Person Tag';
 const TKINDS = [['one', 'Singles', 1], ['tag', 'Tag team (2)', 2], ['trios', 'Trios (3)', 3]];
 const tkindName = t => ['Singles', 'Tag team', 'Trios'][tsz(t) - 1];
+// a player-made match can carry its own participants (c.mt): "Tag Team Tables" is a Tag Team match with its own rules
+const gmMT = k => { const m = GM(k).mt; return m && mtNames().includes(m) ? m : ''; };
+// which belts a participant type can have on the line, in words, with the ones this company actually has
+function titleLine(mt) {
+  const n = titleMT(mt), fit = (G?.titles || []).filter(t => titleFits(t, mt));
+  if (!n) return 'No championship can be on the line: no belt is made for teams that big.';
+  const kind = ['Singles', 'Tag team', 'Trios'][n - 1].toLowerCase();
+  return fit.length ? `${kind[0].toUpperCase() + kind.slice(1)} titles can be on the line: ${fit.map(t => t.name).join(', ')}.` : `${kind[0].toUpperCase() + kind.slice(1)} titles can be on the line. You don't have one yet.`;
+}
 // tag matches come in four sizes; the editor shows them as one "Tag Team" entry with a size row
 const TAG_SIZES = { 2: 'Tag Team', 3: 'Six-Person Tag', 4: 'Eight-Person Tag', 5: 'Ten-Person Tag' };
 const tagSizeOf = k => +(Object.keys(TAG_SIZES).find(n => TAG_SIZES[n] === k) || 0);
@@ -2437,7 +2453,7 @@ const sigOf = wk => isBig(wk) ? sigFor(bigName(wk)) : null;
 const isSig = (s, sg) => !!sg && s.kind === 'match' && (!sg.mt || s.mtype === sg.mt) && (!sg.gm || s.stip === sg.gm);
 const sigBooked = (card, sg) => card.some(s => isSig(s, sg) && s.sides.filter(sd => sd.length).length >= 2);
 function sigSeg(sg, wk) {
-  const s = blankSeg('match'); s.mtype = sg.mt && mtNames().includes(sg.mt) ? sg.mt : 'Singles'; s.stip = sg.gm && gmNames().includes(sg.gm) ? sg.gm : 'Standard';
+  const s = blankSeg('match'); s.stip = sg.gm && gmNames().includes(sg.gm) ? sg.gm : 'Standard'; s.mtype = sg.mt && mtNames().includes(sg.mt) ? sg.mt : gmMT(s.stip) || 'Singles';
   const mt = MT(s.mtype); s.sig = true; s.finish = finOf(s);
   if (mt.ffa) { s.n = mt.def; s.sides = []; fillEntrants(s, wk); } else s.sides = Array.from({ length: mt.sides }, () => []);
   if (wk > G.week) s.hype = 0;
@@ -10441,8 +10457,8 @@ function helpHTML() {
 
 // ----- match types: the player's own participant types and gimmicks, and big event signature matches -----
 function mtDesc(c, gim) {
-  if (!gim) return c.ffa ? `${c.count} entrants, everyone for themselves${c.wide ? ', roster-wide' : ''}` : `${c.teams} sides of ${c.per}`;
-  return [GM_RULES[c.rule] || 'Normal rules', c.style ? c.style + 's shine' : '', GM_RISK[c.risk]?.l + ' risk', ['Low', 'Medium', 'High'][c.heat] + ' heat', c.long ? 'long match' : ''].filter(Boolean).join(' · ');
+  if (!gim) return c.ffa ? `${c.count} entrants, everyone for themselves${c.wide ? ', roster-wide' : ''}` : c.per > 1 ? `${c.teams} teams of ${c.per}` : `${c.teams} wrestlers, each on their own`;
+  return [c.mt || 'Any match', GM_RULES[c.rule] || 'Normal rules', c.style ? c.style + 's shine' : '', GM_RISK[c.risk]?.l + ' risk', ['Low', 'Medium', 'High'][c.heat] + ' heat', c.long ? 'long match' : ''].filter(Boolean).join(' · ');
 }
 // keep booked matches and signature matches pointing at a renamed (or deleted) type or gimmick
 function renameMatchKind(kind, from, to) {
@@ -10456,40 +10472,78 @@ function renameMatchKind(kind, from, to) {
     }
     if (Array.isArray(c.ppvSig)) { for (const sg of c.ppvSig) if (sg && sg[sk] === from) sg[sk] = plain ? '' : to; c.ppvSig = c.ppvSig.filter(x => x && (x.mt || x.gm)); }
   }
+  if (kind !== 'gim') for (const g of CM().gims) if (g.mt === from) { if (plain) delete g.mt; else g.mt = to; }
 }
+// the participants a match maker setup describes: a built-in or custom type name, or a shape to build (d.own)
+const OWN_DEF = { ffa: false, teams: 3, per: 2, count: 10, wide: false };
+function shapeName(o) {
+  if (o.ffa) return `${o.count}-person free-for-all${o.wide ? ' (roster-wide)' : ''}`;
+  if (o.teams === 2) return o.per === 1 ? 'Singles' : TAG_SIZES[o.per] || `${o.per} vs ${o.per}`;
+  const way = ({ 3: 'Triple Threat', 4: 'Fatal 4-Way', 5: 'Five-Way', 6: 'Six-Way' })[o.teams];
+  return o.per === 1 ? way : o.per === 2 ? way + ' Tag' : o.per === 3 ? way + ' Trios' : `${way} (teams of ${o.per})`;
+}
+// the participant type for a built shape: a built-in one if it matches, one of yours with the same shape, or a new one
+function shapeType(o, cm, make) {
+  const same = c => !!c.ffa === !!o.ffa && (o.ffa ? +c.count === +o.count && !!c.wide === !!o.wide : +c.teams === +o.teams && +c.per === +o.per);
+  const bi = !o.ffa && Object.keys(MATCH_TYPES).find(k => { const m = MATCH_TYPES[k]; return !m.ffa && !m.sizes && m.sides === o.teams && m.size === o.per; });
+  if (bi) return bi;
+  const mine = cm.types.find(same); if (mine) return mine.name;
+  if (!make) return '';
+  let name = cmName(shapeName(o)), n = 2; while ([...mtNames(), ...gmNames()].some(k => k.toLowerCase() === name.toLowerCase())) name = cmName(`${shapeName(o)} ${n++}`);
+  const fixed = fixCustomMatch({ types: [{ ...o, name }] }).types[0]; if (!fixed || cm.types.length >= 30) return '';
+  cm.types.push(fixed); return fixed.name;
+}
+// the participant type the match maker is pointing at right now (a definition, for the preview)
+// a match maker field from an input: d.own.* for a built shape, else the match itself
+function mtField(el) { let d = UI.modal?.edit?.d, k = el.dataset.mt; if (!d) return; if (k.startsWith('own.')) { d = d.own = { ...OWN_DEF, ...(d.own || {}) }; k = k.slice(4); }
+  d[k] = el.type === 'checkbox' ? el.checked : el.type === 'number' ? +el.value : el.value; }
+function makerMT(d) { if (d.mt === '+own') { const o = { ...OWN_DEF, ...(d.own || {}) }; const k = shapeType(o, CM(), false); return k ? MT(k) : customMT(o); } return d.mt ? MT(d.mt) : null; }
 function modalMatchTypes(m) {
   const cm = CM(), e = m.edit, back = m.back || m.fromMenu;
   const foot = e ? `<button class="btn" data-act="mtCancel">Cancel</button><button class="btn pri" data-act="mtSave">Save</button>` : `<button class="btn pri" data-act="mtBack">${back ? 'Back' : 'Done'}</button>`;
-  const ctl = (f, opts, cur) => `<div class="seg-ctl">${opts.map(([v, l]) => `<button class="${String(cur) === String(v) ? 'on' : ''}" data-act="mtSet" data-f="${f}" data-id="${v}">${l}</button>`).join('')}</div>`;
+  const ctl = (f, opts, cur) => `<div class="seg-ctl">${opts.map(([v, l]) => `<button class="${String(cur) === String(v) ? 'on' : ''}" aria-pressed="${String(cur) === String(v)}" data-act="mtSet" data-f="${f}" data-id="${v}">${l}</button>`).join('')}</div>`;
+  const prev = (t, d1, mt) => `<div class="card mk-prev"><div class="mk-lbl">Preview</div><div class="mk-t">${ic('wrestle')}<b>${esc(t)}</b></div><div class="small muted mk-d">${esc(d1)}</div><div class="small mk-ti">${ic('trophy')}<span>${mt ? esc(titleLine(mt)) : 'Whatever match you pick it for decides which titles can be on the line.'}</span></div></div>`;
+  const shapeCtl = (d, f) => d.ffa ? `<label class="f"><span>Entrants</span><input type="number" data-mt="${f}count" min="3" max="40" value="${d.count}" inputmode="numeric"></label>
+        <label class="todo"><input type="checkbox" data-mt="${f}wide" ${d.wide ? 'checked' : ''}><span>Roster-wide: anyone from any show, and wrestling twice tonight is fine</span></label>`
+    : `<label class="f"><span>Sides</span>${ctl(f + 'teams', [2, 3, 4, 5, 6].map(n => [n, n]), d.teams)}</label><label class="f"><span>People per side</span>${ctl(f + 'per', [1, 2, 3, 4, 5].map(n => [n, n]), d.per)}</label>`;
   if (e) {
-    const d = e.d; let body = `<label class="f"><span>Name</span><input type="text" data-mt="name" value="${esc(d.name || '')}" maxlength="30" placeholder="${e.kind === 'gim' ? 'e.g. Barbed Wire Massacre' : 'e.g. Tornado Tag'}"></label>`;
+    const d = e.d;
+    let body = '';
     if (e.kind === 'type') {
-      body += `<label class="f"><span>Format</span>${ctl('ffa', [[0, 'Sides or teams'], [1, 'Everyone for themselves']], d.ffa ? 1 : 0)}</label>`;
-      if (d.ffa) body += `<label class="f"><span>Entrants</span><input type="number" data-mt="count" min="3" max="40" value="${d.count}" inputmode="numeric"></label>
-        <label class="todo"><input type="checkbox" data-mt="wide" ${d.wide ? 'checked' : ''}><span>Roster-wide: anyone from any show, and wrestling twice tonight is fine</span></label>`;
-      else body += `<label class="f"><span>Sides</span>${ctl('teams', [2, 3, 4, 5, 6].map(n => [n, n]), d.teams)}</label><label class="f"><span>People per side</span>${ctl('per', [1, 2, 3, 4, 5].map(n => [n, n]), d.per)}</label>`;
+      body += prev(d.name || 'Your match type', d.desc || mtDesc(d), customMT(d));
+      body += `<label class="f"><span>Name</span><input type="text" data-mt="name" value="${esc(d.name || '')}" maxlength="30" placeholder="e.g. Tornado Tag"></label>`;
+      body += `<label class="f"><span>Format</span>${ctl('ffa', [[0, 'Sides or teams'], [1, 'Everyone for themselves']], d.ffa ? 1 : 0)}</label>` + shapeCtl(d, '');
     } else {
-      body += `<label class="f"><span>Rules</span><select data-mt="rule">${Object.entries(GM_RULES).map(([k, l]) => `<option value="${k}" ${d.rule === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+      const mt = makerMT(d), own = { ...OWN_DEF, ...(d.own || {}) }, who = d.mt === '+own' ? shapeName(own) : d.mt;
+      body += prev(d.name || 'Your match', mtDesc({ ...d, mt: who }, true), mt);
+      body += `<label class="f"><span>Name</span><input type="text" data-mt="name" value="${esc(d.name || '')}" maxlength="30" placeholder="e.g. Tag Team Tables"></label>`;
+      const bt = Object.keys(MATCH_TYPES), chip = (v, l) => `<button class="${d.mt === v ? 'on' : ''}" aria-pressed="${d.mt === v}" data-act="mtWho" data-id="${esc(v)}">${l}</button>`;
+      body += `<div class="sec">${ic('users')} Who's in it</div><div class="st-chips mk-who" role="group" aria-label="Who's in it">${chip('', 'Any match')}${bt.map(k => chip(k, esc(k))).join('')}${cm.types.map(c => chip(c.name, esc(c.name))).join('')}${chip('+own', ic('pen') + ' Build your own')}</div>`;
+      body += `<div class="tiny muted" style="margin:6px 0 10px">${d.mt ? 'Pick this match when you book and the participants are set for you.' : 'Rules only: it works with any participants you pick when you book.'}</div>`;
+      if (d.mt === '+own') body += `<div class="side">${`<label class="f"><span>Format</span>${ctl('own.ffa', [[0, 'Sides or teams'], [1, 'Everyone for themselves']], own.ffa ? 1 : 0)}</label>`}${shapeCtl(own, 'own.')}</div>`;
+      body += `<div class="sec">${ic('bell')} The rules</div>
+        <label class="f"><span>Rules</span><select data-mt="rule">${Object.entries(GM_RULES).map(([k, l]) => `<option value="${k}" ${d.rule === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
         <label class="f"><span>Who shines</span><select data-mt="style"><option value="">Nobody in particular</option>${STYLES.map(x => `<option ${d.style === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
         <label class="f"><span>Risk of injury and fatigue</span>${ctl('risk', [[0, 'Low'], [1, 'Medium'], [2, 'High']], d.risk)}</label>
         <label class="f"><span>Heat it adds to a feud</span>${ctl('heat', [[0, 'Low'], [1, 'Medium'], [2, 'High']], d.heat)}</label>
         <label class="todo"><input type="checkbox" data-mt="long" ${d.long ? 'checked' : ''}><span>Long match: stamina counts</span></label>`;
     }
     body += `<label class="f" style="margin-top:10px"><span>Short description <span class="muted">(optional)</span></span><input type="text" data-mt="desc" value="${esc(d.desc || '')}" maxlength="120"></label>`;
-    return modal(e.i >= 0 ? 'Edit ' + esc(d.name) : e.kind === 'gim' ? 'New gimmick' : 'New match type', body, foot, { closeAct: 'mtCancel' });
+    return modal(e.i >= 0 ? 'Edit ' + esc(d.name) : e.kind === 'gim' ? 'New match' : 'New match type', body, foot, { closeAct: 'mtCancel' });
   }
-  const mine = (list, kind) => list.length ? `<div class="list" style="margin-bottom:8px">${list.map((c, i) => `<div class="item"><div class="main"><div class="t">${esc(c.name)}</div><div class="d">${esc(c.desc || mtDesc(c, kind === 'gim'))}</div></div><button class="btn sm" data-act="mtEdit" data-id="${kind}:${i}">Edit</button><button class="btn sm bad" data-act="mtDel" data-id="${kind}:${i}" aria-label="Delete ${esc(c.name)}">✕</button></div>`).join('')}</div>` : '';
+  const mine = (list, kind) => list.length ? `<div class="list" style="margin-bottom:8px">${list.map((c, i) => `<div class="item"><div class="main"><div class="t">${esc(c.name)}</div><div class="d">${esc(c.desc || mtDesc(c, kind === 'gim'))}</div></div><button class="btn sm" data-act="mtEdit" data-id="${kind}:${i}">Edit</button><button class="btn sm bad" data-act="mtDel" data-id="${kind}:${i}" aria-label="Delete ${esc(c.name)}">${ic('trash')}</button></div>`).join('')}</div>` : '';
   const tags = ks => `<div class="row wrap" style="gap:4px;margin-bottom:8px">${ks.map(k => `<span class="tag">${esc(k)}</span>`).join('')}</div>`;
   const evs = G.bigEvents.length ? G.bigEvents : [];
   const so = (v, cur, l) => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${esc(l)}</option>`;
-  const body = `<p class="small muted" style="margin-top:0">Every match is a participant type plus a gimmick on top. Mix any of them, or make your own.</p>
-    <div class="sec">Participant types</div>${tags(Object.keys(MATCH_TYPES))}${mine(cm.types, 'type')}<button class="btn block" data-act="mtNew" data-id="type" style="margin-bottom:6px">＋ New match type</button>
-    <div class="sec">Gimmicks</div>${tags(Object.keys(STIPS).filter(k => k !== 'Standard'))}${mine(cm.gims, 'gim')}<button class="btn block" data-act="mtNew" data-id="gim" style="margin-bottom:6px">＋ New gimmick</button>
+  const body = `<p class="small muted" style="margin-top:0">Every match is who's in it plus the rules. Make your own and it's ready to pick when you book: the participants, the rules and the right titles all come with it.</p>
+    <div class="sec">Your matches</div>${mine(cm.gims, 'gim') || '<div class="small muted" style="margin-bottom:8px">None yet.</div>'}<button class="btn pri block" data-act="mtNew" data-id="gim" style="margin-bottom:6px">${ic('pen')} New match</button>
+    ${cm.types.length ? `<div class="sec">Your participant types</div><p class="tiny muted" style="margin-top:0">Made with Build your own. Edit one and every match using it changes too.</p>${mine(cm.types, 'type')}` : ''}
+    <div class="sec">Built in</div><div class="tiny muted" style="margin:0 2px 4px">Participants</div>${tags(Object.keys(MATCH_TYPES))}<div class="tiny muted" style="margin:0 2px 4px">Rules</div>${tags(Object.keys(STIPS).filter(k => k !== 'Standard'))}
     <div class="sec">Big event signature matches</div>
     <p class="small muted" style="margin-top:0">Fans expect it every time that event comes around. It goes on the card for you, booking it boosts the show and buys, and skipping it costs a little.</p>
     ${evs.length ? evs.map((n, i) => { const sg = sigFor(n) || {}; return `<div class="card" style="padding:10px 12px;margin-bottom:8px"><b class="small">${esc(n)}</b><div class="row" style="gap:8px;margin-top:6px">
       <select data-sig="mt" data-i="${i}" aria-label="Participants for ${esc(n)}">${so('', sg.mt || '', 'Participants: none')}${mtNames().map(k => so(k, sg.mt || '', k)).join('')}</select>
-      <select data-sig="gm" data-i="${i}" aria-label="Gimmick for ${esc(n)}">${so('', sg.gm || '', 'Gimmick: none')}${gmNames().filter(k => k !== 'Standard').map(k => so(k, sg.gm || '', k)).join('')}</select></div></div>`; }).join('')
+      <select data-sig="gm" data-i="${i}" aria-label="Rules or your match for ${esc(n)}">${so('', sg.gm || '', 'Rules: none')}${gmNames().filter(k => k !== 'Standard').map(k => so(k, sg.gm || '', k)).join('')}</select></div></div>`; }).join('')
       : '<div class="small muted">Name your big events in Office → Setup first.</div>'}`;
   return modal('Match types', body, foot, { closeAct: 'mtBack' });
 }
@@ -10507,6 +10561,13 @@ const wzNames = z => z.mode === 'month' ? monthNames(cleanMonths(z.months)) : pp
 const wzSigHtml = z => z.mode !== 'month' && wzNames(z).length ? `<div class="f"><span>Signature matches <span class="muted">(optional)</span></span><div class="tiny muted" style="margin:2px 0 8px">A match fans expect every year at that event, like a 30-person Rumble. It goes on the card for you.</div>
         ${wzNames(z).map((n, i) => `<div class="row" style="gap:8px;margin-bottom:6px"><span class="sp small clip">${esc(n)}</span><select data-wz="sig" data-i="${i}" style="width:auto;max-width:55%" aria-label="Signature match for ${esc(n)}">${sigOptions(z.sig?.[n] || '')}</select></div>`).join('')}</div>` : '';
 const sigsFromWiz = z => wzNames(z).map(n => sigFromVal(n, z.sig?.[n])).filter(Boolean);
+// switch a booked match to other participants: keep who fits, drop a title or title shot that no longer fits
+function setSegMT(d, k) {
+  if (!mtNames().includes(k)) return; d.mtype = k; const mt = MT(k), flat = [...new Set(d.sides.flat())]; if (!elimOK(mt)) delete d.elim;
+  if (mt.ffa) { d.n = mt.def; d.sides = flat.slice(0, d.n).map(id => [id]); } else { delete d.n; d.sides = Array.from({ length: mt.sides }, (_, i) => (d.sides[i] || []).slice(0, sideSize(mt, i))); }
+  d.winner = -1; const t = d.title && G.titles.find(x => x.id === d.title); if (t && !titleFits(t, mt)) d.title = null;
+  const st = d.shot && G.titles.find(x => x.id === d.shot.titleId); if (d.shot && (!st || !titleFits(st, mt))) { const nt = G.titles.find(x => titleFits(x, mt)); if (nt) d.shot.titleId = nt.id; else d.shot = null; }
+}
 function blankSeg(kind) {
   if (kind === 'match') return { id: uid(), kind, mtype: 'Singles', stip: 'Standard', sides: [[], []], winner: -1, finish: 'Clean', title: null };
   if (kind === 'promo') return { id: uid(), kind, ptype: 'Call-out', who: [], target: [] };
@@ -10590,9 +10651,9 @@ function modalSeg(m) {
     const titleOpts = G.titles.filter(t => titleFits(t, mt) && (titleOn(t) || s.title === t.id) && (!t.big || isBig(UI.selWeek ?? G.week) || s.title === t.id));
     const opt = (k, cur) => `<option value="${esc(k)}" ${k === cur ? 'selected' : ''}>${esc(k)}</option>`;
     const grp = (l, ks, cur) => ks.length ? `<optgroup label="${l}">${ks.map(k => opt(k, cur)).join('')}</optgroup>` : '';
-    const bt = Object.keys(MATCH_TYPES), mine = CM().types.map(x => x.name), gmine = CM().gims.map(x => x.name);
-    const tsz = tagSizeOf(s.mtype), selMT = tsz ? 'Tag Team' : s.mtype;
-    body += `<label class="f"><span>Participants</span><select data-seg="mtype">${grp('Sides and teams', bt.filter(k => !MATCH_TYPES[k].ffa && (!tagSizeOf(k) || k === 'Tag Team')), selMT)}${grp('Everyone for themselves', bt.filter(k => MATCH_TYPES[k].ffa), s.mtype)}${grp('Your match types', mine, s.mtype)}</select>${mt.desc ? `<div class="tiny muted" style="margin-top:4px">${esc(mt.desc)}</div>` : ''}</label>`;
+    const bt = Object.keys(MATCH_TYPES), mine = CM().types.map(x => x.name), gmine = CM().gims.map(x => x.name), combos = CM().gims.filter(c => gmMT(c.name));
+    const combo = gmMT(s.stip) === s.mtype ? 'gm:' + s.stip : '', tsz = tagSizeOf(s.mtype), selMT = combo || (tsz ? 'Tag Team' : s.mtype);
+    body += `<label class="f"><span>Participants</span><select data-seg="mtype">${combos.length ? `<optgroup label="Your matches">${combos.map(c => `<option value="${esc('gm:' + c.name)}" ${combo === 'gm:' + c.name ? 'selected' : ''}>${esc(c.name)} (${esc(c.mt)})</option>`).join('')}</optgroup>` : ''}${grp('Sides and teams', bt.filter(k => !MATCH_TYPES[k].ffa && (!tagSizeOf(k) || k === 'Tag Team')), selMT)}${grp('Everyone for themselves', bt.filter(k => MATCH_TYPES[k].ffa), selMT)}${grp('Your participant types', mine, selMT)}</select>${mt.desc ? `<div class="tiny muted" style="margin-top:4px">${esc(mt.desc)}</div>` : ''}</label>`;
     if (tsz) body += `<label class="f"><span>Team size</span><div class="seg-ctl" role="group" aria-label="Team size">${Object.keys(TAG_SIZES).map(n => `<button class="${+n === tsz ? 'on' : ''}" aria-pressed="${+n === tsz}" data-act="segTagSize" data-id="${n}">${n} vs ${n}</button>`).join('')}</div></label>`;
     if (elimOK(mt)) { const el = !!s.elim;
       body += `<label class="f"><span>Rules</span><div class="seg-ctl" role="group" aria-label="Match rules"><button class="${el ? '' : 'on'}" aria-pressed="${!el}" data-act="segElim" data-id="0">${ic('bell')} One fall</button><button class="${el ? 'on' : ''}" aria-pressed="${el}" data-act="segElim" data-id="1">${ic('users')} Elimination</button></div><div class="tiny muted" style="margin-top:4px">${el ? (mt.sides === 2 ? 'Wrestlers are pinned or tap out one by one. The last one left wins it for their side as the sole survivor.' : 'Everyone stays in until they are pinned or tap out. The last one left wins.') : 'One fall: the first pin or submission wins.'}</div></label>`; }
@@ -10613,8 +10674,8 @@ function modalSeg(m) {
       body += `<label class="f"><span>Blow-off match</span><div class="seg-ctl" role="group" aria-label="Blow-off match"><button class="${bo || planned ? '' : 'on'}" aria-pressed="${!bo && !planned}" data-act="segBlow" data-id="0">Keep it going</button><button class="${bo || planned ? 'on' : ''}" aria-pressed="${bo || planned}" data-act="segBlow" data-id="1">🏁 End the feud here</button></div><div class="tiny muted" style="margin-top:4px">${bo || planned ? 'The feud ends after this match if someone wins clean enough (no DQ or count-out). The payoff is bigger at a big event and after about 3 months of build.' : `${esc(feudCall(st)?.t || '')}`}</div></label>`; }
     if (!st && !mt.ffa) body += storyStartCtl(s);
     if (!mt.ffa) body += `<label class="f"><span>Winner</span><div class="seg-ctl"><button class="${s.winner === -1 || s.winner == null ? 'on' : ''}" data-act="segWin" data-id="-1">🎲 Sim</button>${s.sides.map((side, i) => `<button class="${s.winner === i ? 'on' : ''}" data-act="segWin" data-id="${i}">${side.length ? esc(side.map(shortOf).join(' & ')) : 'Side ' + (i + 1)}</button>`).join('')}<button class="${s.winner === -2 ? 'on' : ''}" data-act="segWin" data-id="-2">🤝 Draw</button></div>${relWarn(s)}${s.sides.flat().length ? `<div class="tiny muted" style="margin-top:4px">${s.sides.map(side => side.map(W).filter(Boolean).map(w => `${esc(lastName(w))} ${recStr(w)}${w.streak >= 3 ? ' 🔥W' + w.streak : w.streak <= -3 ? ' 🥶L' + -w.streak : ''}`).join(' & ')).filter(Boolean).join(' · ')}</div>` : ''}</label>`;
-    body += `<label class="f"><span>Gimmick</span><select data-seg="stip">${grp('Gimmicks', Object.keys(STIPS), s.stip)}${grp('Your gimmicks', gmine, s.stip)}</select><div class="tiny muted" style="margin-top:4px">${esc(gm.desc || '')}</div></label>`;
-    body += `<button class="link" data-act="matchTypes" style="margin:-4px 0 12px">＋ Make your own match type or gimmick</button>`;
+    body += `<label class="f"><span>Gimmick</span><select data-seg="stip">${grp('Gimmicks', Object.keys(STIPS), s.stip)}${grp('Your matches', gmine, s.stip)}</select><div class="tiny muted" style="margin-top:4px">${esc(gm.desc || '')}</div></label>`;
+    body += `<button class="link" data-act="matchTypes" style="margin:-4px 0 12px">${ic('pen')} Make your own match</button>`;
     const fcur = finOf(s), F = FINISHES[fcur];
     body += `<label class="f"><span>Finish</span><select data-seg="finish">${Object.keys(FINISHES).filter(k => finOK(s.stip, k)).map(k => `<option ${k === fcur ? 'selected' : ''}>${k}</option>`).join('')}</select><div class="tiny muted" style="margin-top:4px">${esc(F.desc)}${F.cheap && isBig(G.week) ? ' Fans hate cheap finishes in a big main event.' : ''}</div></label>`;
     if (F.runin) body += `<div class="side"><div class="lbl">Who runs in</div>${chipsFor(s.runin || [], 'runin', 1)}<div class="tiny muted" style="margin-top:4px">${(s.runin || []).length ? 'They help whoever wins.' : 'Leave empty and the winner\'s manager runs in, or a mystery helper.'}</div></div>`;
@@ -11940,10 +12001,11 @@ const A = {
     G.special = null; G.specialSid = null; G.specialName = null; G.specialT = null; commit('Back to a regular show.'); },
   addSig() { const wk = UI.selWeek, sg = sigOf(wk); if (!sg) return; const card = BK(); if (!roomLeft(wk, card)) return toast(fullMsg(wk)); card.push(sigSeg(sg, wk)); commit(`The ${sigName(sg)} is on the card.`); },
   matchTypes() { openModal({ type: 'mtypes', back: UI.modal && UI.modal.type !== 'menu' ? UI.modal : null, fromMenu: UI.modal?.type === 'menu' }); },
-  mtNew(kind) { UI.modal.edit = { kind, i: -1, d: kind === 'gim' ? { name: '', rule: 'any', style: '', risk: 1, heat: 1, long: false, desc: '' } : { name: '', ffa: false, teams: 2, per: 2, count: 10, wide: false, desc: '' } }; render(); },
-  mtEdit(key) { const [kind, i] = String(key).split(':'), c = CM()[kind === 'gim' ? 'gims' : 'types'][+i]; if (!c) return; UI.modal.edit = { kind, i: +i, d: { ...c } }; render(); },
+  mtNew(kind) { UI.modal.edit = { kind, i: -1, d: kind === 'gim' ? { name: '', mt: '', own: { ...OWN_DEF }, rule: 'any', style: '', risk: 1, heat: 1, long: false, desc: '' } : { name: '', ffa: false, teams: 2, per: 2, count: 10, wide: false, desc: '' } }; render(); },
+  mtEdit(key) { const [kind, i] = String(key).split(':'), c = CM()[kind === 'gim' ? 'gims' : 'types'][+i]; if (!c) return; UI.modal.edit = { kind, i: +i, d: { ...c, mt: c.mt || '', own: { ...OWN_DEF } } }; render(); },
   mtCancel() { UI.modal.edit = null; render(); },
-  mtSet(id, el) { const d = UI.modal.edit?.d, f = el.dataset.f; if (!d || !f) return; const v = +id; d[f] = f === 'ffa' ? !!v : v; render(); },
+  mtSet(id, el) { let d = UI.modal.edit?.d, f = el.dataset.f; if (!d || !f) return; if (f.startsWith('own.')) { d = d.own = { ...OWN_DEF, ...(d.own || {}) }; f = f.slice(4); } const v = +id; d[f] = f === 'ffa' ? !!v : v; render(); },
+  mtWho(v) { const d = UI.modal.edit?.d; if (!d) return; d.mt = v === '+own' || v === '' || mtNames().includes(v) ? v : ''; render(); },
   mtSave() {
     const e = UI.modal.edit; if (!e) return; const d = e.d, name = cmName(d.name);
     if (!name) return toast('Give it a name.');
@@ -11951,7 +12013,10 @@ const A = {
     const clash = [...mtNames(), ...gmNames()].some(k => k.toLowerCase() === name.toLowerCase() && k !== old?.name);
     if (clash) return toast('That name is already used.');
     if (e.i < 0 && cm[list].length >= 30) return toast('You can have up to 30 of each.');
-    const fixed = fixCustomMatch({ [list]: [{ ...d, name }] })[list][0]; if (!fixed) return toast('That name is already used.');
+    let mt = e.kind === 'gim' ? d.mt : '';
+    if (mt === '+own') { mt = shapeType({ ...OWN_DEF, ...(d.own || {}) }, cm, true); if (!mt) return toast('You have 30 participant types already. Pick one of them instead.'); }
+    const fixed = fixCustomMatch({ types: e.kind === 'gim' ? cm.types : [], [list]: [{ ...d, name, mt }] })[list][0]; if (!fixed) return toast('That name is already used.');
+    delete fixed.own;
     if (old && old.name !== name) renameMatchKind(e.kind, old.name, name);
     if (e.i >= 0) cm[list][e.i] = fixed; else cm[list].push(fixed);
     UI.modal.edit = null; commit(`${name} saved. Pick it in any match.`);
@@ -14585,7 +14650,8 @@ function fixCustomMatch(c) {
   for (const x of (Array.isArray(c.types) ? c.types : []).slice(0, 30)) { if (!x || typeof x !== 'object') continue; const name = cmName(x.name); if (!ok(name)) continue;
     o.types.push({ name, ffa: !!x.ffa, teams: clamp(Math.round(+x.teams) || 2, 2, 6), per: clamp(Math.round(+x.per) || 1, 1, 5), count: clamp(Math.round(+x.count) || 10, 3, 40), wide: !!x.wide, desc: String(x.desc || '').replace(/[<>`"]/g, '').slice(0, 120) }); }
   for (const x of (Array.isArray(c.gims) ? c.gims : []).slice(0, 30)) { if (!x || typeof x !== 'object') continue; const name = cmName(x.name); if (!ok(name)) continue;
-    o.gims.push({ name, rule: Object.hasOwn(GM_RULES, x.rule) ? x.rule : 'any', style: STYLES.includes(x.style) ? x.style : '', risk: clamp(Math.round(+x.risk) || 0, 0, 2), heat: clamp(Math.round(+x.heat) || 0, 0, 2), long: !!x.long, desc: String(x.desc || '').replace(/[<>`"]/g, '').slice(0, 120) }); }
+    const mt = cmName(x.mt), mtOk = mt && (Object.hasOwn(MATCH_TYPES, mt) || o.types.some(y => y.name === mt));
+    o.gims.push({ name, ...(mtOk ? { mt } : {}), rule: Object.hasOwn(GM_RULES, x.rule) ? x.rule : 'any', style: STYLES.includes(x.style) ? x.style : '', risk: clamp(Math.round(+x.risk) || 0, 0, 2), heat: clamp(Math.round(+x.heat) || 0, 0, 2), long: !!x.long, desc: String(x.desc || '').replace(/[<>`"]/g, '').slice(0, 120) }); }
   return o;
 }
 function scrubGame(raw) {
@@ -18922,7 +18988,7 @@ document.addEventListener('input', e => {
     const nx = document.querySelector('.wz-nav [data-id="budget"]'); if (nx) nx.disabled = !z.name.trim();
     return;
   }
-  if (el.dataset.mt) { const d = UI.modal?.edit?.d; if (d) d[el.dataset.mt] = el.type === 'checkbox' ? el.checked : el.type === 'number' ? +el.value : el.value; return; }
+  if (el.dataset.mt) { mtField(el); if (el.dataset.mt === 'name') { const b = document.querySelector('.mk-prev b'); if (b) b.textContent = el.value.trim() || (UI.modal.edit.kind === 'gim' ? 'Your match' : 'Your match type'); } return; }
   if (el.dataset.in) {
     const k = el.dataset.in, v = el.value;
     if (k === 'rosterQ') { UI.rosterQ = v; debRender(el, e); }
@@ -18989,16 +19055,15 @@ document.addEventListener('change', e => {
     else if (k === 'sig') { const n = el.dataset.n ?? wzNames(z)[+el.dataset.i]; if (n) (z.sig ||= {})[n] = el.value; }
     return;
   }
-  if (el.dataset.mt) { const d = UI.modal?.edit?.d; if (d) d[el.dataset.mt] = el.type === 'checkbox' ? el.checked : el.type === 'number' ? +el.value : el.value; return; }
+  if (el.dataset.mt) { mtField(el); if (el.type !== 'text') render(); return; }
   if (el.dataset.sig) { const n = el.dataset.n ?? G.bigEvents[+el.dataset.i]; if (!n) return; const cur = { mt: '', gm: '', ...(sigFor(n) || {}) }; cur[el.dataset.sig] = el.value;
     G.ppvSig = (G.ppvSig || []).filter(x => x.name !== n); if (cur.mt || cur.gm) G.ppvSig.push({ name: n, mt: cur.mt, gm: cur.gm }); commit(cur.mt || cur.gm ? `${n}: the ${sigName(cur)} is its signature match.` : `${n} has no signature match.`); return; }
   if (el.dataset.prod) { const d = UI.modal?.draft, P = d && prodOf(d), k = el.dataset.prod, B = PROD_BEATS.find(b => b[0] === k);
     if (P && B && Object.hasOwn(B[3], el.value)) { d.prod = { ...P, [k]: el.value, t: 'custom' }; render(); } return; }
   if (el.dataset.seg) { const d = UI.modal.draft, k = el.dataset.seg;
-    if (k === 'mtype') { if (el.value === 'Tag Team' && tagSizeOf(d.mtype)) return; d.mtype = el.value; const mt = MT(d.mtype), flat = [...new Set(d.sides.flat())]; if (!elimOK(mt)) delete d.elim;
-      if (mt.ffa) { d.n = mt.def; d.sides = flat.slice(0, d.n).map(id => [id]); } else { delete d.n; d.sides = Array.from({ length: mt.sides }, (_, i) => (d.sides[i] || []).slice(0, sideSize(mt, i))); }
-      d.winner = -1; const t = d.title && G.titles.find(x => x.id === d.title); if (t && !titleFits(t, mt)) d.title = null;
-      const st = d.shot && G.titles.find(x => x.id === d.shot.titleId); if (d.shot && (!st || !titleFits(st, mt))) { const nt = G.titles.find(x => titleFits(x, mt)); if (nt) d.shot.titleId = nt.id; else d.shot = null; } }
+    if (k === 'mtype') { const v = el.value;
+      if (v.startsWith('gm:')) { const g = v.slice(3), m = gmMT(g); if (!m) return; d.stip = g; d.finish = finOf(d); if (m !== d.mtype) setSegMT(d, m); }
+      else { if (v === 'Tag Team' && tagSizeOf(d.mtype)) return; if (gmMT(d.stip)) { d.stip = 'Standard'; d.finish = finOf(d); } setSegMT(d, v); } }
     else if (k === 'n') { const mt = MT(d.mtype); d.n = clamp(Math.round(+el.value || mt.def), mt.min || 3, mt.max || 40); d.sides = d.sides.slice(0, d.n); if (d.winner >= d.sides.length) d.winner = -1; }
     else if (k === 'winner') d.winner = +el.value;
     else if (k === 'title') d.title = el.value || null;
@@ -19007,7 +19072,7 @@ document.addEventListener('change', e => {
     else if (k === 'shotWk') { if (d.shot) d.shot.wk = +el.value || 0; }
     else if (k === 'turn') d.turn = el.value || null;
     else if (k === 'loc' || k === 'outro') { if (el.value) d[k] = el.value; else delete d[k]; if (k === 'outro' && el.value !== 'inter') delete d.inter; }
-    else if (k === 'stip') { d.stip = el.value; d.finish = finOf(d); }
+    else if (k === 'stip') { d.stip = el.value; d.finish = finOf(d); const m = gmMT(d.stip); if (m && m !== d.mtype) setSegMT(d, m); }
     else d[k] = el.value;
     render(); return; }
   if (el.dataset.in) {
