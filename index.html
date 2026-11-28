@@ -1727,7 +1727,9 @@ const sideSize = (mt, i) => mt.ffa ? 1 : mt.sizes ? mt.sizes[i] || 1 : mt.size;
 const tagMT = mt => !mt.ffa && !mt.sizes && mt.sides === 2 && mt.size === 2;
 // championships come in three sizes: singles (1), tag team (2) and trios (3). A trios title is t.tag with t.size 3.
 const tsz = t => !t?.tag ? 1 : +t.size === 3 ? 3 : 2;
-const titleMT = mt => !mt.ffa && !mt.sizes && mt.sides === 2 && (mt.size === 2 || mt.size === 3) ? mt.size : 1;
+// team belts follow how many people are on each side, not how many sides there are: a three-way tag match can be for the
+// tag titles, a four-way trios match for the trios titles. Eight- and ten-person tags have no belt to fight for (0).
+const titleMT = mt => mt.ffa || mt.sizes ? 1 : mt.size <= 3 ? mt.size : 0;
 const titleFits = (t, mt) => tsz(t) === titleMT(mt);
 const sizeMT = n => n === 1 ? 'Singles' : n === 2 ? 'Tag Team' : 'Six-Person Tag';
 const TKINDS = [['one', 'Singles', 1], ['tag', 'Tag team (2)', 2], ['trios', 'Trios (3)', 3]];
@@ -4253,7 +4255,7 @@ function simSegment(seg, ctx) {
     const st = ffa ? storyAmong(people.map(w => w.id)) : storyBetween(sides[0].map(w => w.id), sides.slice(1).flat().map(w => w.id));
     if (st) r += add(st.heat * (ffa ? 0.1 : 0.2) * (0.8 + avg(core.map(w => BR.stat(w, 'psych'))) / 250), (ffa ? 'Rivals collide: ' : 'Storyline: ') + st.title);
     if (stip.feud) r += st && st.heat >= 50 ? add(4, seg.stip + ' ends a hot feud') : add(-3, seg.stip + ' without a feud to settle');
-    const title = seg.title && G.titles.find(t => t.id === seg.title);
+    const title = seg.title && G.titles.find(t => t.id === seg.title && titleFits(t, MT(seg.mtype)));
     if (title) r += add(title.prestige * 0.08, title.name + ' on the line');
     { const cb = careerBoost(people); if (cb) r += add(cb[0], cb[1]); }
     if (stip.career) { const big2 = people.filter(w => w.pop >= 55 || +w.age >= 36).length; if (big2) r += add(2 + big2, 'A career on the line'); }
@@ -10460,7 +10462,7 @@ function modalMatchTypes(m) {
   const foot = e ? `<button class="btn" data-act="mtCancel">Cancel</button><button class="btn pri" data-act="mtSave">Save</button>` : `<button class="btn pri" data-act="mtBack">${back ? 'Back' : 'Done'}</button>`;
   const ctl = (f, opts, cur) => `<div class="seg-ctl">${opts.map(([v, l]) => `<button class="${String(cur) === String(v) ? 'on' : ''}" data-act="mtSet" data-f="${f}" data-id="${v}">${l}</button>`).join('')}</div>`;
   if (e) {
-    const d = e.d; let body = `<label class="f"><span>Name</span><input type="text" data-mt="name" value="${esc(d.name || '')}" maxlength="30" placeholder="${e.kind === 'gim' ? 'e.g. Barbed Wire Massacre' : 'e.g. Ten-Person Tag'}"></label>`;
+    const d = e.d; let body = `<label class="f"><span>Name</span><input type="text" data-mt="name" value="${esc(d.name || '')}" maxlength="30" placeholder="${e.kind === 'gim' ? 'e.g. Barbed Wire Massacre' : 'e.g. Tornado Tag'}"></label>`;
     if (e.kind === 'type') {
       body += `<label class="f"><span>Format</span>${ctl('ffa', [[0, 'Sides or teams'], [1, 'Everyone for themselves']], d.ffa ? 1 : 0)}</label>`;
       if (d.ffa) body += `<label class="f"><span>Entrants</span><input type="number" data-mt="count" min="3" max="40" value="${d.count}" inputmode="numeric"></label>
@@ -19261,7 +19263,7 @@ const MUSIC = (() => {
 document.addEventListener('visibilitychange', () => MUSIC.sync());
 
 // ---------- crash safety ----------
-const VERSION = '1.9.119';
+const VERSION = '1.9.120';
 const SUBREDDIT = 'https://www.reddit.com/r/BookItSim/'; // the player community on Reddit
 const subBtn = (cls = 'btn block') => `<a class="${cls}" href="${SUBREDDIT}" target="_blank" rel="noopener noreferrer" data-act="subreddit">${ic('message')} Join r/BookItSim on Reddit</a>`;
 const WHATS_NEW = [
