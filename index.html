@@ -2322,6 +2322,7 @@ function newGame(opts) {
       { t: 'Start a storyline, then book your first show', done: false }
     ];
     news('Welcome to ' + g.promo.name + '. Build or import a roster to start.', 'office');
+    PLAYLOG.ev('new_game', opts.via || 'empty'); PLAYLOG.mile('company');
     return g;
   }
   // roster: 24 signed (a few stars, solid midcard, some rookies), the rest are free agents
@@ -2355,7 +2356,7 @@ function newGame(opts) {
     { t: 'Book a "Chasing the Gold" match at the first big event', done: false, auto: 'bigEvent' }
   ];
   news('Welcome to ' + g.promo.name + '. You are the booker now.', 'office');
-  PLAYLOG.ev('new_game', opts.roster === 'empty' ? 'empty' : 'starter'); PLAYLOG.mile('company');
+  PLAYLOG.ev('new_game', opts.via || (opts.roster === 'empty' ? 'empty' : 'starter')); PLAYLOG.mile('company');
   return g;
 }
 
@@ -12292,7 +12293,7 @@ const A = {
   dupLast() { const h = lastRec(); if (!h) return; const segs = h.results.map(r => ({ ...JSON.parse(JSON.stringify(r.seg)), id: uid(), nst: undefined, chap: undefined })).filter(s => { removeGone(s); return segPeople(s).length; }).slice(0, roomLeft(UI.selWeek, BK())); if (!segs.length) return toast(fullMsg(UI.selWeek)); BK().push(...segs); commit(`Copied ${segs.length} segments from last week.`); },
   runShow() {
     const inj = G.card.flatMap(segPeople).filter(id => W(id)?.injury > 0);
-    const go = () => { ding(); runShow(); };
+    const go = () => { PLAYLOG.mile('bell'); ding(); runShow(); };
     if (inj.length) confirmBox('Run with injured wrestlers?', [...new Set(inj)].map(nameOf).join(', ') + ' are injured. Their segments will rate lower and they may get hurt worse.', 'Run anyway', go);
     else go();
   },
@@ -15256,7 +15257,7 @@ async function pstatLoad(force) {
 const PSTAT_NAMES = { community: 'Community', cview: 'Community post', creator: 'Creator page', cloud: 'Cloud saves', support: 'Support page', menu: 'Menu', help: 'How to play', feedback: 'Send feedback', privacy: 'Privacy', whatsnew: 'What\'s new', inbox: 'Inbox', wrestler: 'Wrestler profile', match: 'Match editor', 'tab:book': 'Shows tab', 'tab:roster': 'Roster tab', 'tab:office': 'Office tab', 'tab:news': 'News tab', 'tab:start': 'Start screen', 'tab:wizard': 'New company setup' };
 const pstatName = k => PSTAT_NAMES[k] || (k.startsWith('tab:') ? k.slice(4).replace(/^./, c => c.toUpperCase()) + ' tab' : k.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, c => c.toUpperCase()));
 const pct = (a, b) => b ? Math.round(a / b * 100) + '%' : '–';
-const FUNNEL = [['open', 'Opened the game'], ['company', 'Started a company'], ['show1', 'Ran a first show'], ['show3', 'Ran 3 shows'], ['big1', 'Ran a big event'], ['wk8', 'Reached week 8'], ['back', 'Came back on another day'], ['wk1', 'Still playing a week later']];
+const FUNNEL = [['open', 'Opened the game'], ['setup', 'Started setup'], ['name', 'Named a company'], ['draft', 'Made a draft pick'], ['company', 'Finished setup'], ['bell', 'Rang the first bell'], ['show1', 'Ran a first show'], ['show3', 'Ran 3 shows'], ['big1', 'Ran a big event'], ['wk8', 'Reached week 8'], ['back', 'Came back on another day'], ['wk1', 'Still playing a week later']];
 function pstatHTML() {
   if (!sbOn()) return '<div class="empty">Play stats are collected on the hosted copy of the game only.</div>';
   if (PSTAT.status === 'idle') setTimeout(pstatLoad);
@@ -18466,6 +18467,14 @@ function wizBeginDraft() {
   render(); pageTop();
 }
 const draftPayroll = () => sum(UI.wiz.mine.map(w => w._ask));
+// quick setup: the booker drafts their 4 cornerstones, then the scouts sign the rest to fill the needs
+const QUICK_PICKS = 4;
+function quickFill() {
+  const z = UI.wiz; z.qmine = z.mine.map(w => w.id); z.filling = 1;
+  draftAuto(true); delete z.filling;
+  if (UI.wiz?.step === 'draft' && z.mine.length >= draftMin()) wizToChamps();
+  else render();
+}
 function rivalPick(rival) {
   const z = UI.wiz;
   const avail = z.pool.filter(w => !z.mine.includes(w) && !z.rivalTook[w.id]);
@@ -18483,6 +18492,8 @@ function draftPick(id) {
   // snake order: on odd rounds rivals pick after you, on even rounds they picked before you
   z.rivals.forEach(r => rivalPick(r));
   z.round = z.mine.length + 1;
+  if (z.mine.length === 1) PLAYLOG.mile('draft');
+  if (z.quick && z.mine.length === QUICK_PICKS && !z.filling) return quickFill();
   if (z.mine.length >= draftRounds()) return wizToChamps();
   render();
 }
@@ -18526,7 +18537,7 @@ function wizToChamps() {
   const ti = wzTopIx(z), champ = z.titles[ti]?.holder[0];
   const top = mine.find(w => w.align === 'face' && !used.has(w.id));
   z.story = top && champ ? { a: top.id, b: champ, ti, title: 'Road to the Gold', on: z.story?.on ?? true } : null;
-  z.step = 'titles'; render(); pageTop();
+  z.step = z.quick ? 'qchamp' : 'titles'; render(); pageTop();
 }
 // the starter roster's champions carry over to the titles the booker made, and the rest are filled by popularity
 function starterChamps(old, nt) {
@@ -18541,7 +18552,7 @@ function wizFinish() {
   const tr = z.rtake && host ? (host.rivalPromos || []).find(r => r.id === z.rtake) : null;
   if (z.rtake && !tr) { UI.wiz = null; render(); return toast('That company is gone.'); }
   if (!host) meta.slot = z.slot;
-  newGame({ name: z.name.trim() || 'My Wrestling Promotion', show: z.show.trim() || 'Weekly Warfare', difficulty: z.budget, challenge: z.challenge, roster: z.source === 'starter' ? 'starter' : 'empty', finances: z.money !== false, contracts: z.contracts !== false, persona: z.persona !== false, deep: !!z.deep });
+  newGame({ name: z.name.trim() || 'My Wrestling Promotion', show: z.show.trim() || 'Weekly Warfare', difficulty: z.budget, challenge: z.challenge, roster: z.source === 'starter' ? 'starter' : 'empty', finances: z.money !== false, contracts: z.contracts !== false, persona: z.persona !== false, deep: !!z.deep, via: z.rtake ? 'takeover' : z.world ? 'world' : z.quick ? 'quick' : z.source });
   if (host) { G.week = host.week; G.settings = host.settings; G.titles.forEach(t => { t.since = t.lastDefense = host.week; }); G.stories.forEach(s => s.start = host.week); }
   // the championships made in the setup's Titles step
   if (z.titles?.length && !(z.world && z.take) && !tr) {
@@ -18677,7 +18688,7 @@ function joinWorld(host, took) {
 }
 function wizSteps(cur) {
   const z = UI.wiz;
-  const steps = z.rtake ? ['company', 'roster'] : z.source === 'draft' ? ['company', 'budget', 'roster', 'draft', 'titles'] : z.world && z.take ? ['budget', 'roster'] : ['company', 'budget', 'roster', 'titles'];
+  const steps = z.quick ? ['qname', 'qsize', 'draft', 'qchamp'] : z.rtake ? ['company', 'roster'] : z.source === 'draft' ? ['company', 'budget', 'roster', 'draft', 'titles'] : z.world && z.take ? ['budget', 'roster'] : ['company', 'budget', 'roster', 'titles'];
   const i = steps.indexOf(cur);
   return `<div class="wz-steps">${steps.map((s, j) => `<span class="${j < i ? 'done' : j === i ? 'on' : ''}"></span>`).join('')}</div>${(z.count || 1) > 1 ? `<div class="tiny muted" style="margin:-6px 0 8px;font-weight:700;letter-spacing:.04em">COMPANY ${z.nth || 1} OF ${z.count}</div>` : ''}`;
 }
@@ -18687,16 +18698,56 @@ function viewWizard() {
   if (z.step === 'welcome') {
     const slots = [1, 2, 3].map(n => ({ n, info: slotInfo(n) }));
     return `<div class="app wz"><div class="hero">${logoSVG('logo-art sm')}<h1>Book<em>It</em></h1>
-      <p class="wz-lead">You just bought a wrestling company. Name it, draft a roster and book your first show.</p>
-      <p class="muted small">About 3 minutes. Change anything later.</p></div>
-      <label class="f" style="margin-top:14px"><span>How many companies will you run?</span><div class="seg-ctl">${[1, 2, 3, 4].map(n => `<button class="${(z.count || 1) === n ? 'on' : ''}" data-act="wzSet" data-f="count" data-id="${n}">${n}</button>`).join('')}</div>
-        <div class="tiny muted" style="margin-top:4px">${(z.count || 1) > 1 ? `They share one world and take turns on the calendar. You set them up one after another.` : 'You can start more companies in the same world later, from Office → Setup.'}</div></label>
-      <button class="btn pri block wz-cta" data-act="wzGo" data-id="company">${(z.count || 1) > 1 ? `Start company 1 of ${z.count}` : 'Start my company'}</button>
+      <p class="wz-lead">You just bought a wrestling company. Name it, draft your stars and book your first show.</p>
+      <p class="muted small">About 2 minutes. Change anything later.</p></div>
+      <button class="btn pri block wz-cta" data-act="wzQuickGo">Start my company</button>
+      <button class="btn block" style="margin-top:10px" data-act="wzFull">Customize everything</button>
+      <p class="tiny muted" style="text-align:center;margin:6px 0 0">Shows, big events, sim rules, the full ${DRAFT_ROUNDS}-pick draft, titles and more companies.</p>
       ${slots.some(s => s.info) ? `<label class="f" style="margin-top:14px"><span>Save to</span><select data-wz="slot">${slots.map(s => `<option value="${s.n}" ${z.slot === s.n ? 'selected' : ''}>Slot ${s.n}${s.info ? ' (replaces ' + esc(s.info.name) + ')' : ' (empty)'}</option>`).join('')}</select></label>` : ''}
-      <div class="row" style="justify-content:center;gap:8px;margin-top:16px"><button class="btn sm" data-act="wzQuick">Skip setup, use the starter roster</button><button class="btn sm" data-act="wzBack">Back</button></div></div>`;
+      <div class="row" style="justify-content:center;gap:8px;margin-top:16px"><button class="btn sm" data-act="wzQuick">Use the starter roster</button><button class="btn sm" data-act="wzBack">Back</button></div></div>`;
+  }
+  // quick setup, one decision a screen: name, size, 4 draft picks, World champion
+  if (z.step === 'qname') {
+    return `<div class="app wz">${wizSteps('qname')}
+      <div class="wz-k">Step 1 · Your company</div><h2 class="wz-h">Name your promotion</h2>
+      <div class="wz-preview">${logo}<div><b>${esc(z.name || 'My Promotion')}</b><div class="small muted">${esc(z.show || DAYS[z.day] + ' Mayhem')} · ${DAYS[z.day]} nights</div></div></div>
+      <label class="f"><span>Promotion name</span><input type="text" data-wz="name" value="${esc(z.name)}" maxlength="40" placeholder="e.g. Thunder Valley Wrestling"></label>
+      <div class="chips" style="margin:-4px 0 12px">${['Thunder Valley Wrestling', 'Rustbelt Pro', 'Pacific Rumble', 'Midnight Mat Club'].map(n => `<button class="chip" data-act="wzSet" data-f="name" data-id="${esc(n)}">${esc(n)}</button>`).join('')}</div>
+      <p class="tiny muted">Your weekly show and big events get names to start. Rename them any time in Office → Setup.</p>
+      <div class="wz-nav"><button class="btn" data-act="wzGo" data-id="welcome">Back</button><button class="btn pri wz-next" data-act="wzQName" ${z.name.trim() ? '' : 'disabled'}>Next</button></div></div>`;
+  }
+  if (z.step === 'qsize') {
+    const note = { hard: 'The hardest start.', normal: 'Recommended for your first company.', easy: 'The easiest start.' };
+    return `<div class="app wz">${wizSteps('qsize')}
+      <div class="wz-k">Step 2 · Your budget</div><h2 class="wz-h">How big is ${esc(z.name)}?</h2>
+      <p class="muted small" style="margin-top:0">This sets your bank balance and what you can spend on wrestlers in the draft.</p>
+      <div class="list">${Object.entries(BUDGETS).sort((a, b) => a[1].money - b[1].money).map(([k, b]) => `<button class="pick wz-opt ${z.budget === k ? 'sel' : ''}" data-act="wzSet" data-f="budget" data-id="${k}" aria-pressed="${z.budget === k}"><span class="ck">${z.budget === k ? '✓' : ''}</span><div><b>${b.label}</b> <span class="muted small">· ${money(b.money)} bank</span><div class="small muted">${b.desc} ${note[k] || ''}</div></div></button>`).join('')}</div>
+      <p class="tiny muted">Money, contracts and personalities are on. Change the rules any time in Menu → Settings.</p>
+      <div class="wz-nav"><button class="btn" data-act="wzGo" data-id="qname">Back</button><button class="btn pri wz-next" data-act="wzQDraft">Go to the draft</button></div></div>`;
+  }
+  if (z.step === 'qchamp') {
+    const ti = wzTopIx(z), wt = z.titles[ti], cur = wt?.holder[0];
+    const top = z.mine.slice().sort((a, b) => overall(b) - overall(a)).slice(0, 3);
+    if (cur && !top.some(w => w.id === cur)) top.push(W2(cur) || z.mine.find(w => w.id === cur));
+    const mine = new Set(z.qmine || []);
+    const holders = t => t.holder.map(id => z.mine.find(w => w.id === id)?.name).filter(Boolean).join(' & ') || 'Vacant';
+    const st = z.story;
+    return `<div class="app wz">${wizSteps('qchamp')}
+      <div class="wz-k">Step 4 · Your champion</div><h2 class="wz-h">Crown your ${esc(wt?.short || 'World')} champion</h2>
+      <p class="muted small" style="margin-top:0">The top title says who your company is built around. A heel champion gives the fans someone to chase.</p>
+      <div class="list">${top.filter(Boolean).map(w => `<button class="pick wz-opt ${cur === w.id ? 'sel' : ''}" data-act="wzQChamp" data-id="${w.id}" aria-pressed="${cur === w.id}"><span class="ck">${cur === w.id ? '✓' : ''}</span>${av(w, 40)}<div class="sp"><b class="n-${w.align}">${esc(w.name)}</b><div class="small muted">${w.align === 'face' ? 'Face' : 'Heel'} · ${esc(w.style)} · ${overall(w)} overall${mine.has(w.id) ? ' · your pick' : ''}</div></div></button>`).join('')}</div>
+      ${st && W2(st.a) && W2(st.b) ? `<div class="tip small" style="margin-top:12px"><b>Your first storyline:</b> ${esc(W2(st.a).name)} chases ${esc(W2(st.b).name)} for the ${esc(wt?.name || 'title')}, building to your first big event.</div>` : ''}
+      <details class="card" style="padding:10px 12px;margin-top:12px"><summary><b>Your roster (${z.mine.length})</b> <span class="muted small">and the other champions</span></summary>
+        <div class="chips" style="margin-top:8px">${z.mine.slice().sort((a, b) => (mine.has(b.id) - mine.has(a.id)) || overall(b) - overall(a)).map(w => `<span class="chip" style="padding-right:10px">${esc(w.name)} ${overall(w)}</span>`).join('')}</div>
+        <div class="tiny muted" style="margin:6px 0">Your ${mine.size || QUICK_PICKS} picks come first. Your scouts signed the rest.</div>
+        ${z.titles.filter((t, k) => k !== ti).map(t => `<div class="row small"><span class="sp muted">${esc(t.name)}</span><b>${esc(holders(t))}</b></div>`).join('')}
+        <div class="tiny muted" style="margin-top:6px">Design the belts and change champions any time in Office → Titles.</div></details>
+      <div class="wz-nav" style="grid-template-columns:1fr"><button class="btn pri" data-act="wzFinish">Open for business</button></div></div>`;
   }
   if (z.step === 'company') {
     return `<div class="app wz">${wizSteps('company')}
+      ${!z.add && !z.rtake && !z.world ? `<label class="f"><span>How many companies will you run?</span><div class="seg-ctl">${[1, 2, 3, 4].map(n => `<button class="${(z.count || 1) === n ? 'on' : ''}" data-act="wzSet" data-f="count" data-id="${n}">${n}</button>`).join('')}</div>
+        <div class="tiny muted" style="margin-top:4px">${(z.count || 1) > 1 ? 'They share one world and take turns on the calendar. You set them up one after another.' : 'You can start more companies in the same world later, from Office → Setup.'}</div></label>` : ''}
       <div class="wz-k">Step 1 · ${z.rtake ? 'Its shows' : 'Your company'}</div><h2 class="wz-h">${z.rtake ? `Taking over ${esc(z.name)}` : 'Name your promotion'}</h2>
       <div class="wz-preview">${logo}<div><b>${esc(z.name || 'My Promotion')}</b><div class="small muted">${esc(z.show || 'Weekly show')} · ${DAYS[z.day]} nights</div></div></div>
       ${z.rtake ? `<p class="small muted" style="margin-top:0">It keeps its name, its show and its big events. As an AI company it ran one weekly show, so add more shows and a brand split here if you want them. Change anything later in Office → Setup.</p>` : `<label class="f"><span>Promotion name</span><input type="text" data-wz="name" value="${esc(z.name)}" maxlength="40" placeholder="e.g. Thunder Valley Wrestling"></label>
@@ -18719,7 +18770,7 @@ function viewWizard() {
       : `<label class="f"><span>Name your big events, one per line</span><textarea data-wz="ppv" style="min-height:110px" maxlength="1000" placeholder="e.g. Summer Siege">${esc(z.ppv || '')}</textarea></label>
       <div class="row" style="margin:-4px 0 12px;gap:8px"><span class="tiny muted sp">They run in this order, then start again from the top. Leave it empty for Big Event 1, 2, 3. You can change them later in Office → Setup.</span><button class="chip" data-act="wzPpvIdeas">Suggest names</button></div>`}
       <div id="wzSig">${wzSigHtml(z)}</div>
-      <div class="wz-nav">${z.add ? `<button class="btn" data-act="wzCancel">${(z.nth || 1) > 1 ? 'Skip the rest' : 'Cancel'}</button>` : '<button class="btn" data-act="wzGo" data-id="welcome">Back</button>'}<button class="btn pri" data-act="wzGo" data-id="${z.rtake ? 'roster' : 'budget'}" ${z.name.trim() ? '' : 'disabled'}>Next</button></div></div>`;
+      <div class="wz-nav">${z.add ? `<button class="btn" data-act="wzCancel">${(z.nth || 1) > 1 ? 'Skip the rest' : 'Cancel'}</button>` : '<button class="btn" data-act="wzGo" data-id="welcome">Back</button>'}<button class="btn pri wz-next" data-act="wzGo" data-id="${z.rtake ? 'roster' : 'budget'}" ${z.name.trim() ? '' : 'disabled'}>Next</button></div></div>`;
   }
   if (z.step === 'budget') {
     return `<div class="app wz">${wizSteps('budget')}
@@ -18773,11 +18824,11 @@ function viewWizard() {
     const done = z.mine.length >= draftMin();
     return `<div class="app wz wz-draft">
       <div class="dr-head">
-        <div class="row"><div class="sp"><div class="wz-k" style="margin:0">Roster draft · Pick ${Math.min(z.round, draftRounds())} of ${draftRounds()}</div><b>${esc(z.name)}</b></div>${logo}</div>
+        <div class="row"><div class="sp"><div class="wz-k" style="margin:0">Roster draft · Pick ${z.quick ? Math.min(z.round, QUICK_PICKS) + ' of ' + QUICK_PICKS : Math.min(z.round, draftRounds()) + ' of ' + draftRounds()}</div><b>${esc(z.name)}</b></div>${logo}</div>
         ${cap === Infinity ? '' : `<div class="dr-pay"><div class="row small"><span class="sp">Payroll <b>${money(pay)}</b> of ${money(cap)}/wk</span><span class="${pay > cap ? 'bad' : 'muted'}">${pay > cap ? 'Over budget' : money(cap - pay) + ' left'}</span></div><div class="bar"><i style="width:${clamp(pay / cap * 100, 0, 100)}%;${pay > cap ? 'background:var(--bad)' : ''}"></i></div></div>`}
         <div class="needs">${needs}</div>
       </div>
-      ${z.log.length ? `<div class="dr-log">${z.log.slice(0, 2).map(l => `<div>🗞️ ${esc(l)}</div>`).join('')}</div>` : `<div class="dr-log"><div>You pick first. After each pick, ${z.rivals.map(esc).join(' and ')} pick too${!z.world && (z.rivN || 4) > z.rivals.length ? ` (the other ${(z.rivN || 4) - z.rivals.length} rival${(z.rivN || 4) - z.rivals.length > 1 ? 's' : ''} fill their rosters later)` : ''}. Tap <b>Draft</b> on a wrestler.</div></div>`}
+      ${z.log.length ? `<div class="dr-log">${z.log.slice(0, 2).map(l => `<div>🗞️ ${esc(l)}</div>`).join('')}</div>` : z.quick ? `<div class="dr-log"><div>Pick your ${QUICK_PICKS} cornerstones, the stars your company is built around. ${z.rivals.map(esc).join(' and ')} pick after you, then your scouts sign the other ${draftRounds() - QUICK_PICKS} to fill the gaps. Tap <b>Draft</b> on a wrestler.</div></div>` : `<div class="dr-log"><div>You pick first. After each pick, ${z.rivals.map(esc).join(' and ')} pick too${!z.world && (z.rivN || 4) > z.rivals.length ? ` (the other ${(z.rivN || 4) - z.rivals.length} rival${(z.rivN || 4) - z.rivals.length > 1 ? 's' : ''} fill their rosters later)` : ''}. Tap <b>Draft</b> on a wrestler.</div></div>`}
       ${z.mine.length ? `<details class="card" style="padding:10px 12px"><summary><b>Your picks (${z.mine.length})</b> <span class="muted small">tap to see</span></summary><div class="chips" style="margin-top:8px">${z.mine.map(w => `<span class="chip" style="padding-right:10px">${esc(w.name)} <b>${overall(w)}</b></span>`).join('')}</div></details>` : ''}
       <div class="filters">${[['all', 'All'], ['face', 'Faces'], ['heel', 'Heels'], ...STYLES.map(s => [s, s])].map(([k, l]) => `<button class="${z.filter === k ? 'on' : ''}" data-act="wzSet" data-f="filter" data-id="${k}">${l}</button>`).join('')}</div>
       <div class="row small" style="margin-bottom:8px"><span class="muted sp">${avail.length} available</span><select data-wz="sort" style="width:auto;min-height:34px;padding:4px 8px"><option value="ovr" ${z.sort === 'ovr' ? 'selected' : ''}>Best overall</option>${cap === Infinity ? '' : `<option value="value" ${z.sort === 'value' ? 'selected' : ''}>Best value</option><option value="cheap" ${z.sort === 'cheap' ? 'selected' : ''}>Cheapest</option>`}</select></div>
@@ -18785,8 +18836,8 @@ function viewWizard() {
         <div class="dr-stats"><span>${esc(w.style)}</span><span>${w.align === 'face' ? 'Face' : 'Heel'}</span><span>Age ${w.age}</span></div>
         <div class="dr-stats"><span>Ring ${w.ring}</span><span>Mic ${w.mic}</span><span>Cha ${w.cha}</span><span>Pop ${Math.round(w.pop)}</span></div></div>
         <div class="dr-r"><div class="dr-ovr">${overall(w)}</div>${cap === Infinity ? '' : `<div class="tiny muted">${money(w._ask)}</div>`}<button class="btn sm pri" data-act="wzPick" data-id="${w.id}" ${over ? 'disabled' : ''}>Draft</button></div></div>`; }).join('') || '<div class="empty">Nobody left in this filter.</div>'}</div>
-      <div class="runbar dr-bar"><div class="grid2"><button class="btn" data-act="wzAuto">🎲 Auto-pick</button><button class="btn" data-act="wzAutoAll">⏩ Draft the rest</button></div>
-        <button class="btn pri block" style="margin-top:8px" data-act="wzChamps" ${done ? '' : 'disabled'}>${done ? `Finish draft with ${z.mine.length} wrestlers` : `Draft at least ${draftMin()} to continue (${z.mine.length}/${draftMin()})`}</button></div>
+      ${z.quick && z.mine.length < QUICK_PICKS ? `<div class="runbar dr-bar"><button class="btn block" data-act="wzAuto">Pick for me</button></div>` : `<div class="runbar dr-bar"><div class="grid2"><button class="btn" data-act="wzAuto">🎲 Auto-pick</button><button class="btn" data-act="wzAutoAll">⏩ Draft the rest</button></div>
+        <button class="btn pri block" style="margin-top:8px" data-act="wzChamps" ${done ? '' : 'disabled'}>${done ? `Finish draft with ${z.mine.length} wrestlers` : `Draft at least ${draftMin()} to continue (${z.mine.length}/${draftMin()})`}</button></div>`}
     </div>`;
   }
   if (z.step === 'titles') {
@@ -19039,7 +19090,24 @@ const TUT_ACTIONS = {
 const WIZ_ACTIONS = {
   wzStart: wizStart,
   wzCancel() { UI.wiz = null; render(); pageTop(); },
-  wzGo(step) { UI.wiz.step = step; render(); pageTop(); },
+  wzQuickGo() { const z = UI.wiz; z.quick = true; z.count = 1; z.source = 'draft'; z.day = 0; PLAYLOG.mile('setup'); z.step = 'qname'; render(); pageTop(); },
+  wzFull() { const z = UI.wiz; z.quick = false; PLAYLOG.mile('setup'); z.step = 'company'; render(); pageTop(); },
+  wzQName() { const z = UI.wiz; if (!z.name.trim()) return; if (!z.show.trim()) z.show = DAYS[z.day] + ' Mayhem';
+    // named big events from the start, so nobody sees "Big Event 1"
+    if (!ppvList(z.ppv).length) z.ppv = shuffle(BIG_EVENTS).slice(0, 12).join('\n');
+    PLAYLOG.mile('name'); z.step = 'qsize'; render(); pageTop(); },
+  wzQDraft() { wizBeginDraft(); },
+  wzQChamp(id) { const z = UI.wiz, ti = wzTopIx(z), t = z.titles[ti]; if (!t || !z.mine.some(w => w.id === id)) return;
+    const old = t.holder[0]; if (old === id) return;
+    // the new champion gives up any other belt they held, and the old champion takes it
+    for (const o of z.titles) if (o !== t && o.holder.includes(id)) o.holder = o.holder.map(x => x === id ? old : x).filter(Boolean);
+    t.holder = [id];
+    const used = new Set(z.titles.flatMap(x => x.holder)), c = z.mine.find(w => w.id === id);
+    const pool = z.mine.slice().sort((a, b) => overall(b) - overall(a)).filter(w => !used.has(w.id));
+    const ch = pool.find(w => w.align !== c.align) || pool[0];
+    z.story = ch ? { a: ch.id, b: id, ti, title: 'Road to the Gold', on: true } : null;
+    render(); },
+  wzGo(step) { if (step === 'budget') PLAYLOG.mile('name'); UI.wiz.step = step; render(); pageTop(); },
   wzRule(k) { const z = UI.wiz; z[k] = !z[k]; render(); }, // money and contracts no longer hang off Deep sim
   wzCol(v) { const [i, c] = String(v).split('|'), z = UI.wiz, n = +i; if (!z || !safeColor(c)) return; if (n < 0) z.showCol = c; else if (z.extra?.[n]) z.extra[n].col = c; render(); },
   wzXDay(v) { const [i, k] = String(v).split(':').map(Number), x = UI.wiz.extra?.[i]; if (x) { x.day = clamp(k || 0, 0, 6); render(); } },
@@ -19049,7 +19117,7 @@ const WIZ_ACTIONS = {
     const l = shuffle(BIG_EVENTS).slice(0, 12); UI.wiz.ppv = l.join('\n'); if (!Object.values(UI.wiz.sig || {}).some(Boolean)) UI.wiz.sig = { [l[0]]: 'mt:Rumble' }; render(); },
   wzSet(v, el) { const f = el.dataset.f; UI.wiz[f] = f === 'day' || f === 'every' || f === 'count' || f === 'rivN' ? +v : v; if (f === 'color') applyBrand(v); render(); },
   wzBack() { UI.wiz = null; applyBrand(''); render(); },
-  wzQuick() { const z = UI.wiz; meta.slot = z.slot; newGame({ name: z.name.trim() || 'Thunder Valley Wrestling', show: z.show.trim() || 'Monday Mayhem', difficulty: z.budget, challenge: z.challenge, finances: z.money !== false, contracts: z.contracts !== false, persona: z.persona !== false, deep: !!z.deep }); tutStart(); UI.wiz = null; UI.tab = 'book'; UI.selWeek = G.week; UI.modal = null; save(); render(); },
+  wzQuick() { const z = UI.wiz; meta.slot = z.slot; newGame({ name: z.name.trim() || 'Thunder Valley Wrestling', show: z.show.trim() || 'Monday Mayhem', difficulty: z.budget, challenge: z.challenge, finances: z.money !== false, contracts: z.contracts !== false, persona: z.persona !== false, deep: !!z.deep, via: 'starter' }); tutStart(); UI.wiz = null; UI.tab = 'book'; UI.selWeek = G.week; UI.modal = null; save(); render(); },
   wzDraft() { if (!UI.wiz.show.trim()) UI.wiz.show = DAYS[UI.wiz.day] + ' Mayhem'; wizBeginDraft(); },
   wzPick(id) { const y = window.scrollY; draftPick(id); if (UI.wiz?.step === 'draft') window.scrollTo(0, y); },
   wzAuto() { draftAuto(false); },
@@ -19159,7 +19227,7 @@ document.addEventListener('input', e => {
     const pv = document.querySelector('.wz-preview');
     if (pv) { const b = pv.querySelector('b'), sub = pv.querySelector('.small'), lg = pv.querySelector('.wz-logo');
       if (b) b.textContent = z.name || 'My Promotion'; if (sub) sub.textContent = (z.show || 'Weekly show') + ' · ' + DAYS[z.day] + ' nights'; if (lg) lg.textContent = abbr(z.name || 'My Promotion'); }
-    const nx = document.querySelector('.wz-nav [data-id="budget"]'); if (nx) nx.disabled = !z.name.trim();
+    const nx = document.querySelector('.wz-nav .wz-next'); if (nx) nx.disabled = !z.name.trim();
     return;
   }
   if (el.dataset.mt) { mtField(el); if (el.dataset.mt === 'name') { const b = document.querySelector('.mk-prev b'); if (b) b.textContent = el.value.trim() || (UI.modal.edit.kind === 'gim' ? 'Your match' : 'Your match type'); } return; }
@@ -19503,7 +19571,7 @@ const MUSIC = (() => {
 document.addEventListener('visibilitychange', () => MUSIC.sync());
 
 // ---------- crash safety ----------
-const VERSION = '1.9.121';
+const VERSION = '1.9.122';
 const SUBREDDIT = 'https://www.reddit.com/r/BookItSim/'; // the player community on Reddit
 const subBtn = (cls = 'btn block') => `<a class="${cls}" href="${SUBREDDIT}" target="_blank" rel="noopener noreferrer" data-act="subreddit">${ic('message')} Join r/BookItSim on Reddit</a>`;
 const WHATS_NEW = [
