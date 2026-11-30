@@ -53,10 +53,28 @@ async function run(name, fn) {
 }
 
 (async () => {
-  // 1. The recommended path: name it, pick a budget, hold the draft, crown champions, play some weeks
-  await run('Draft path', async p => {
+  // 1. The default path: quick setup (name, budget, 4 draft picks, World champion), then play some weeks
+  await run('Quick setup', async p => {
     await p.getByText('New company', { exact: true }).click(); await p.waitForTimeout(400);
-    await tap(p, '[data-act="wzGo"][data-id="company"]', 'Start my company');
+    await tap(p, '[data-act="wzQuickGo"]', 'Start my company');
+    await p.getByText('Thunder Valley Wrestling', { exact: true }).first().click(); // name it
+    await tap(p, '[data-act="wzQName"]', 'name next');
+    await tap(p, '[data-act="wzQDraft"]', 'Go to the draft');
+    for (let i = 0; i < 4; i++) await tap(p, '[data-act="wzPick"]', `draft pick ${i + 1}`);
+    const n = await p.evaluate(() => window.__rb.UI.wiz?.mine?.length);
+    if (n !== 16) throw new Error(`quick draft signed ${n} wrestlers, not 16`);
+    await tap(p, '[data-act="wzQChamp"]:not([aria-pressed="true"])', 'pick a different champion');
+    await tap(p, '[data-act="wzFinish"]', 'Open for business');
+    const g = await p.evaluate(() => { const G = window.__rb.G; return { titles: G.titles.map(t => t.holder.length), big: G.bigEvents.length, tut: G.tut }; });
+    if (g.titles.some(h => !h)) throw new Error('a title started vacant: ' + JSON.stringify(g.titles));
+    if (!g.big) throw new Error('no big event names were set');
+    step('company open');
+    await playShows(p, 'Quick setup');
+  });
+  // 2. Customize everything: the full wizard and the full draft
+  await run('Customize everything', async p => {
+    await p.getByText('New company', { exact: true }).click(); await p.waitForTimeout(400);
+    await tap(p, '[data-act="wzFull"]', 'Customize everything');
     await p.getByText('Thunder Valley Wrestling', { exact: true }).first().click(); // name it
     for (let i = 0; i < 8 && !(await has(p, '[data-act="wzDraft"]')) && !(await has(p, '[data-act="wzAutoAll"]')); i++) await tap(p, '.btn.pri[data-act="wzGo"]', 'wizard next');
     if (await has(p, '[data-act="wzDraft"]')) await tap(p, '[data-act="wzDraft"]', 'Go to the draft');
@@ -65,12 +83,12 @@ async function run(name, fn) {
     for (let i = 0; i < 6 && !(await has(p, '[data-act="wzFinish"]')); i++) await tap(p, '.btn.pri[data-act="wzGo"]', 'titles next');
     await tap(p, '[data-act="wzFinish"]', 'Open for business');
     step('company open');
-    await playShows(p, 'Draft path');
+    await playShows(p, 'Customize everything');
   });
-  // 2. Skip setup with the starter roster
+  // 3. Skip setup with the starter roster
   await run('Skip setup', async p => {
     await p.getByText('New company', { exact: true }).click(); await p.waitForTimeout(400);
-    await tap(p, '[data-act="wzQuick"]', 'Skip setup');
+    await tap(p, '[data-act="wzQuick"]', 'Use the starter roster');
     await playShows(p, 'Skip setup');
   });
   if (fails.length) { console.error('\nFAILED\n' + fails.map(f => ' - ' + f).join('\n')); process.exit(1); }
