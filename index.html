@@ -2302,9 +2302,9 @@ function newGame(opts) {
   const names = shuffle(NAMES);
   const g = {
     v: 1, created: Date.now(), week: 1,
-    promo: { name: opts.name || 'Thunder Valley Wrestling', show: opts.show || 'Monday Mayhem', prestige: 40 },
-    money: { easy: 1500000, normal: 400000, hard: 120000 }[diff], difficulty: diff,
-    fans: 22000, tv: 46000, tvWeeks: 26,
+    promo: { name: opts.name || 'Thunder Valley Wrestling', show: opts.show || 'Monday Mayhem', prestige: BUDG(diff).prestige },
+    money: BUDG(diff).money, difficulty: diff,
+    fans: BUDG(diff).fans, tv: BUDG(diff).tv, tvWeeks: 26,
     wrestlers: [], titles: [], stories: [], card: [], future: {}, news: [], history: [], todos: [], notebook: '',
     settings: { injuries: true, finances: opts.finances !== false, contracts: opts.contracts !== false, persona: opts.persona !== false, deep: !!opts.deep, bigEvery: 4, less: {}, difficulty: Object.hasOwn(DIFF, String(opts.challenge)) ? opts.challenge : 'normal' }, bigEvents: BIG_EVENTS.slice(),
     booker: { xp: 0, trophies: {}, goals: [], goalsWk: 0, done: 0, events: 0, cxp: 0, coPaid: 1, perks: [] }, event: null,
@@ -5113,15 +5113,15 @@ function runShow(opts = {}) {
   // with the brand split on, every brand's show is an A show; B shows are the extra nights on a shared roster
   const bShow = !onMain() && !splitOn();
   const special = isSpecial(G.week) && !big; // a bonus TV special: bigger building, bigger TV money, more new fans
-  const attendance = Math.round(Math.min((big ? 22000 : bShow ? 4000 : 9000) * (special ? 1.5 : 1), G.fans * (big ? 0.16 : bShow ? 0.035 : 0.07) * hype * (special ? 1.4 : 1) * (perk('crowd') ? 1.1 : 1)) * rnd(.93, 1.07) * (G.buzzShow?.wk === G.week ? G.buzzShow.x : 1));
+  const attendance = Math.round(Math.min((big ? 22000 : bShow ? 4000 : 9000) * (special ? 1.5 : 1) * sizeF(), G.fans * (big ? 0.16 : bShow ? 0.035 : 0.07) * hype * (special ? 1.4 : 1) * (perk('crowd') ? 1.1 : 1)) * rnd(.93, 1.07) * (G.buzzShow?.wk === G.week ? G.buzzShow.x : 1));
   const tvd = !big && tvOn() ? tvOf(curShow()) : null; // this show's network deal: its fee, plus a bonus for hitting the target
   let MS = null;
   const fin = {
-    gate: attendance * (big ? 35 : 20) /* ticket prices: tuned so money stays tight on Normal (it piled up to millions by week 20) */, tv: big ? 0 : Math.round((tvd ? tvd.fee : G.tv * (bShow ? 0.5 : 1)) * (special ? 2 : 1)), ...(tvd && overall >= tvd.tgt && tvd.bon ? { tvBon: tvd.bon } : {}), ppv: big ? Math.round((perk('ppv') ? 1.1 : 1) * G.fans * 0.05 * hype * 12 * (1 + avg(card.filter(x => x.kind === 'match').map(x => x.hype || 0)) / 150) * (sg ? sgOn ? 1.1 : 0.92 : 1)) : 0,
+    gate: attendance * (big ? 35 : 20) * tixF() /* ticket prices: tuned so money stays tight on Normal (it piled up to millions by week 20) */, tv: big ? 0 : Math.round((tvd ? tvd.fee : G.tv * (bShow ? 0.5 : 1)) * (special ? 2 : 1)), ...(tvd && overall >= tvd.tgt && tvd.bon ? { tvBon: tvd.bon } : {}), ppv: big ? Math.round((perk('ppv') ? 1.1 : 1) * G.fans * 0.05 * hype * 12 * (1 + avg(card.filter(x => x.kind === 'match').map(x => x.hype || 0)) / 150) * (sg ? sgOn ? 1.1 : 0.92 : 1)) : 0,
     // a big event is an extra night: pay, merch and TV money come in with the weekly shows
     // each wrestler's products sell at the merch table (see merchRun); their contract cut comes off after
     merch: big ? 0 : Math.round((MS = merchRun(crew, wsh, share)).gross),
-    payroll: CON() && !big ? -Math.round(sum(crew.map(w => w.contract.salary * wsh(w))) * share) : 0, production: -Math.round((big ? 75000 : bShow ? 25000 : 14000) + G.fans * (big ? 1.8 : bShow ? 0.4 : 0.6) /* bigger crowds cost more to serve, so the gate can't outrun costs as fans grow */),
+    payroll: CON() && !big ? -Math.round(sum(crew.map(w => w.contract.salary * wsh(w))) * share) : 0, production: -Math.round((big ? 75000 : bShow ? 25000 : 14000) + prodFans() * (big ? 1.8 : bShow ? 0.4 : 0.6) /* bigger crowds cost more to serve, so the gate can't outrun costs as fans grow */),
     staff: MON() && !big ? -Math.round(staffCost() / nS) : 0,
     guests: -guestFees(card)
   };
@@ -7449,6 +7449,12 @@ const DIFF = { easy: { fanUp: 1.3, fanDown: .7, income: 1.2, inj: .6, rival: .5,
 const CHALLENGES = [['easy', 'Relaxed', 'Fans come easier, injuries are rare and rivals are gentle.'], ['normal', 'Normal', 'The intended balance.'], ['hard', 'Tough', 'Fans are harder to win, money is tighter and rivals fight back.']];
 const DF = () => { const d = G?.settings?.difficulty; return typeof d === 'string' && Object.hasOwn(DIFF, d) ? DIFF[d] : DIFF.normal; };
 // how many fans a promotion of this standing can hold; growth slows as you near it
+// bigger companies run bigger buildings and sell more merch; production costs grow slower once you're past National size
+// (1 up to 45k fans, so small companies play exactly as before; 1.8 at 150k, 3 at 405k and up)
+const sizeF = (f = G.fans) => clamp(Math.sqrt((+f || 0) / 45000), 1, 3);
+// and they charge more for a ticket: $20 a weekly show ($35 big event) up to 45k fans, about $28 ($49) at 150k
+const tixF = (f = G.fans) => 1 + (sizeF(f) - 1) * 0.5;
+const prodFans = (f = G.fans) => f <= 45000 ? f : 45000 + (f - 45000) * 0.5;
 const fanCap = () => Math.round((140000 + G.promo.prestige * 6000) * DF().cap);
 const askFor = (w, wk) => Math.max(500, Math.round(asking(w) * lenMult(wk) * (w.courted ? 1.15 : 1) * relPay(w) * cmPay(w) * DF().ask * (perk('deals') ? 0.9 : 1) / 100) * 100);
 function offerChance(w, salary, weeks, o) {
@@ -9991,6 +9997,62 @@ function modalRivalRoster(m) {
     <div class="tiny muted" style="margin-top:8px">To bring in your own creations, build them in Roster, release them to free agency, then add them here. Or import a roster and pick "Make it a rival promotion".</div>`;
   return modal('👥 Roster', body, `<button class="btn pri" data-act="editRival" data-id="${r.id}">Done</button>`);
 }
+// ---------- a normal week's money, before any show: what the weekly shows and the monthly big event should bring in ----------
+// uses the same formulas as the live show with an average crowd (no hot stories), so it's a guide, not a promise
+function weekOutlook() {
+  const shs = SHOWS().length ? SHOWS() : [null], hype = 1 + (G.promo.prestige - 50) / 250, crowd = perk('crowd') ? 1.1 : 1, inc = DF().income;
+  let gate = 0, tv = 0, prod = 0;
+  shs.forEach((sh, i) => {
+    const b = i > 0 && !splitOn();
+    gate += Math.min((b ? 4000 : 9000) * sizeF(), G.fans * (b ? 0.035 : 0.07) * hype * crowd) * 20 * tixF();
+    tv += sh && tvOn() ? (tvOf(sh)?.fee || 0) : (+G.tv || 0) * (b ? 0.5 : 1);
+    prod += (b ? 25000 : 14000) + prodFans() * (b ? 0.4 : 0.6);
+  });
+  const merch = sum(signed().filter(w => !w.away).map(w => mDemand(w))) * sizeF() * (perk('merch') ? 1.15 : 1);
+  const every = G.settings.bigMode === 'months' ? 4.3 : Math.max(1, +G.settings.bigEvery || 4);
+  const bigIn = Math.min(22000 * sizeF(), G.fans * 0.16 * hype * crowd) * 35 * tixF() + G.fans * 0.05 * hype * 12 * (perk('ppv') ? 1.1 : 1);
+  const big = (bigIn * inc - (75000 + prodFans() * 1.8)) / every;
+  const income = Math.round((gate + tv + merch) * inc + big), costs = Math.round(prod + staffCost()), payroll = CON() ? sum(signed().map(w => +w.contract.salary || 0)) : 0;
+  return { income, costs, payroll, room: Math.max(0, income - costs), net: income - costs - payroll };
+}
+// "fit payroll": scale contracts so payroll is a share of what a normal week leaves after costs
+// new arrivals (never booked, or joined in the last 4 weeks) take it as their first deal; anyone else only if you include them, and they're unhappy about it
+const FIT_PCT = [[60, 'Safe', 'Money piles up for signings and staff'], [75, 'Balanced', 'A profit over a month, with big events doing the heavy lifting'], [90, 'Tight', 'About break even; a bad month loses money']];
+const fitNew = w => !((w.record?.w || 0) + (w.record?.l || 0) + (w.record?.d || 0)) || (+w.joined || 0) >= G.week - 4;
+function fitPlan(pct, all) {
+  const o = weekOutlook(), L = signed(), move = L.filter(w => all || fitNew(w)), keep = sum(L.filter(w => !move.includes(w)).map(w => +w.contract.salary || 0));
+  const now = sum(move.map(w => +w.contract.salary || 0)), target = Math.round(o.room * pct / 100);
+  const k = now ? clamp((target - keep) / now, 0.2, 1) : 1;
+  const pay = w => Math.max(500, Math.round((+w.contract.salary || 0) * k / 100) * 100);
+  const after = keep + sum(move.map(w => k < 1 ? pay(w) : +w.contract.salary || 0));
+  return { o, move, k, pay, before: o.payroll, after, target, short: k <= 0.2 && after > target };
+}
+function outlookCard() {
+  if (!MON() || !G) return '';
+  const o = weekOutlook(), bad = o.net < 0, row = (l, v, c) => `<div class="row small"><span class="sp muted">${l}</span><b style="color:${c || 'inherit'}">${money(v)}</b></div>`;
+  return `<div class="card" style="margin-top:12px"><b>A normal week</b><div class="tiny muted" style="margin:2px 0 8px">${SHOWS().length > 1 ? `${SHOWS().length} weekly shows` : 'Your weekly show'} plus a share of the next big event, with an average crowd. Size: <b>${tierOf({ fans: G.fans })}</b> (${kfmt(G.fans)} fans).</div>
+    ${row('Income: tickets, TV, merch, big events', o.income)}${row('Production and staff', -o.costs, 'var(--bad)')}${CON() ? row('Payroll', -o.payroll, 'var(--bad)') : ''}
+    <div class="row" style="border-top:1px solid var(--line);margin-top:6px;padding-top:6px"><span class="sp"><b>Each week</b></span><b style="color:${bad ? 'var(--bad)' : 'var(--good)'}">${o.net >= 0 ? '+' : ''}${money(o.net)}</b></div>
+    ${bad && o.net < 0 && G.money > 0 ? `<div class="tiny muted" style="margin-top:4px">At this rate the bank runs dry in about ${Math.max(1, Math.floor(G.money / -o.net))} week${Math.floor(G.money / -o.net) === 1 ? '' : 's'}.</div>` : ''}
+    ${CON() && signed().length ? `<button class="btn ${bad ? 'pri' : ''} block" data-act="fitPayOpen" style="margin-top:10px">${ic('briefcase')} Fit payroll to my budget</button>` : ''}</div>`;
+}
+function modalFitPay(m) {
+  const P = fitPlan(m.pct, m.all), cut = P.k < 1, nNew = signed().filter(fitNew).length, nOld = signed().length - nNew;
+  return modal('Fit payroll to my budget', `<p class="small" style="margin-top:0">A normal week brings in about <b>${money(P.o.income)}</b> and costs <b>${money(P.o.costs)}</b> to put on, which leaves <b>${money(P.o.room)}</b> for wrestlers. Payroll is <b>${money(P.before)}</b> a week now.</p>
+    <div class="sec">How much of that goes to payroll?</div>
+    <div class="list">${FIT_PCT.map(([p, l, d]) => `<button class="pick wz-opt ${m.pct === p ? 'sel' : ''}" data-act="fitPayPct" data-id="${p}" aria-pressed="${m.pct === p}"><span class="ck">${m.pct === p ? '✓' : ''}</span><div><b>${l}</b> <span class="muted small">· ${p}% · ${money(Math.round(P.o.room * p / 100))}/wk</span><div class="small muted">${d}</div></div></button>`).join('')}</div>
+    <div class="sec">Who it applies to</div>
+    <button class="pick wz-opt ${!m.all ? 'sel' : ''}" data-act="fitPayAll" data-id="0" aria-pressed="${!m.all}"><span class="ck">${!m.all ? '✓' : ''}</span><div><b>New arrivals only</b> <span class="muted small">· ${nNew}</span><div class="small muted">Wrestlers who haven't had a match yet or joined in the last 4 weeks. It's their first deal, so nobody minds.</div></div></button>
+    ${nOld ? `<button class="pick wz-opt ${m.all ? 'sel' : ''}" data-act="fitPayAll" data-id="1" aria-pressed="${!!m.all}"><span class="ck">${m.all ? '✓' : ''}</span><div><b>Everyone</b> <span class="muted small">· ${nNew + nOld}</span><div class="small muted">The ${nOld} who already work here take a pay cut and lose morale.</div></div></button>` : ''}
+    <div class="card" style="margin-top:12px">${cut ? `<div class="row small"><span class="sp muted">Payroll after</span><b>${money(P.after)}/wk</b></div><div class="row small"><span class="sp muted">Pay for ${P.move.length} wrestler${P.move.length === 1 ? '' : 's'}</span><b>${Math.round(P.k * 100)}% of now</b></div>${P.short ? `<div class="tiny muted" style="margin-top:6px">Pay can't drop below a fifth of today's deals, so payroll still runs over. Release some wrestlers or grow the company.</div>` : ''}` : `<div class="small">Payroll already fits. Nothing to change.</div>`}</div>`,
+    `<button class="btn" data-act="closeModal">Cancel</button><button class="btn pri" data-act="fitPayGo" ${cut ? '' : 'disabled'}>Fit payroll</button>`);
+}
+// Sandbox: move a company to another size (fans, prestige and its starting TV fee), e.g. an imported giant on an old save
+function sizePicker() {
+  if (!SANDBOX() || !MON()) return '';
+  return `<div class="card" style="margin-top:12px"><b>Company size</b> <span class="tag">Sandbox</span><div class="tiny muted" style="margin:2px 0 8px">Sets fans and prestige to a start size, and raises TV deals that are below it. Your bank stays as it is.</div>
+    <div class="chips">${[['normal', 'Regional'], ['major', 'Major']].map(([k, l]) => `<button class="chip" data-act="coSize" data-id="${k}">${l} · ${kfmt(BUDGETS[k].fans)} fans</button>`).join('')}</div></div>`;
+}
 function moneyView(last, payroll) {
   return `  ${MON() ? `<div class="grid2">
     <div class="stat"><div class="k">Bank</div><div class="v" style="color:${G.money < 0 ? 'var(--bad)' : 'inherit'}">${money(G.money)}</div><div class="s">cash on hand</div></div>
@@ -10001,6 +10063,7 @@ function moneyView(last, payroll) {
     <div class="stat"><div class="k">Roster</div><div class="v">${signed().length}</div><div class="s">wrestlers signed</div></div>
     <div class="stat"><div class="k">Fans</div><div class="v">${kfmt(G.fans)}</div><div class="s">${last ? last.attendance.toLocaleString() + ' at the last show' : 'no shows yet'}</div></div>
   </div><div class="tiny muted" style="margin-top:6px">Money is off for this game. Turn on Deep sim in Menu → Settings to use it.</div>`}
+  ${outlookCard()}${sizePicker()}
   ${last && MON() ? `<details class="card" style="margin-top:12px" open><summary><b>Last show money breakdown ▾</b></summary><div style="margin-top:8px">${Object.entries(last.fin).map(([k, v]) => `<div class="row small"><span class="sp muted">${{ gate: 'Ticket sales', tv: 'TV deal', tvBon: 'Network bonus', ppv: 'Pay-per-view', merch: 'Merchandise', mcut: 'Wrestlers\' merch cut', payroll: 'Payroll', production: 'Production', staff: 'Staff and school', guests: 'Per-appearance fees' }[k]}</span><b style="color:${v < 0 ? 'var(--bad)' : 'inherit'}">${money(v)}</b></div>`).join('')}</div><div class="tiny muted" style="margin-top:8px">Big events earn the most. Tickets grow with fans and hot stories.</div></details>` : ''}`;
 }
 // ---------- Office → TV deals: one card per weekly show, with offers under it while talks are open ----------
@@ -10249,6 +10312,7 @@ function renderModal() {
       <button class="btn block" data-act="importFile" style="margin-bottom:8px">⬆ Choose a save file</button>
       <textarea id="pasteText" placeholder="…or paste save text here" style="min-height:90px;font-size:12px"></textarea>
       <button class="btn pri block" data-act="pasteSave" style="margin-top:8px">Load pasted save</button>`);
+    case 'fitPay': return modalFitPay(m);
     case 'rival': return modalRival(m);
     case 'editRival': return modalEditRival(m);
     case 'worldNews': return modalWorldNews(m);
@@ -15571,6 +15635,23 @@ const CREATOR_ACTIONS = {
   rtParse() { const m = UI.modal; m.text = document.getElementById('rtIn').value; const r = parseImport(m.text); m.parsed = r.pack || null; m.error = r.error || ''; render(); rtTop(); },
   rtBack() { const m = UI.modal; if (m.fromLib) return A.library(); m.parsed = null; m.error = ''; render(); rtTop(); },
   rtFile() { const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.json,.txt,.csv,.tsv,application/json,text/*'; inp.onchange = () => { const f = inp.files[0]; if (!f) return; if (f.size > MAX_FILE) return toast('That file is too big to import.'); f.text().then(t => { UI.modal.text = t; const r = parseImport(t); UI.modal.parsed = r.pack || null; UI.modal.error = r.error || ''; render(); rtTop(); }); }; inp.click(); },
+  fitPayOpen() { UI.modal = { type: 'fitPay', pct: 75, all: false }; render(); },
+  fitPayPct(v) { UI.modal.pct = +v; render(); },
+  fitPayAll(v) { UI.modal.all = v === '1'; render(); },
+  fitPayGo() {
+    const m = UI.modal, P = fitPlan(m.pct, m.all); if (P.k >= 1) return;
+    let hurt = 0;
+    for (const w of P.move) { const was = +w.contract.salary || 0; w.contract.salary = P.pay(w); if (!fitNew(w) && was > w.contract.salary) { w.morale = clamp((w.morale ?? 60) - Math.round(6 + 20 * (1 - w.contract.salary / was)), 0, 100); hurt++; } }
+    news(`${ic('briefcase')} Payroll fitted to the budget: ${money(P.before)} → ${money(P.after)} a week.${hurt ? ` ${hurt} wrestler${hurt === 1 ? '' : 's'} took a pay cut and aren't happy.` : ''}`, 'contract');
+    UI.modal = null; commit(`Payroll is now ${money(P.after)} a week.`);
+  },
+  coSize(k) {
+    const B = BUDG(k); confirmBox(`Make ${G.promo.name} a ${B.label}?`, `Fans go to ${kfmt(B.fans)} and prestige to ${B.prestige}. TV deals below ${money(B.tv)} a week are raised to it. Your bank stays at ${money(G.money)}.`, 'Change size', () => {
+      G.fans = B.fans; G.promo.prestige = B.prestige;
+      SHOWS().forEach((sh, i) => { const d = tvOf(sh), f = Math.round(B.tv * (i === 0 || splitOn() ? 1 : 0.5) / 500) * 500; if (d && d.fee < f) { d.fee = f; d.bon = r500(f * .06); } });
+      tvSync(); UI.modal = null; commit(`${G.promo.name} is now a ${B.label}.`);
+    });
+  },
   rtMode(k) { UI.modal.mode = k; render(); },
   rtImport() {
     const m = UI.modal;
@@ -15581,7 +15662,10 @@ const CREATOR_ACTIONS = {
       setRivalChamp(r); G.rivalPromos.push(r); syncRivals();
       news(`🏢 ${r.name} arrived as a rival promotion with ${r.roster.length} wrestlers.`, 'office');
       UI.tab = 'office'; UI.faTab = 'rivals'; UI.modal = { type: 'rival', id: r.id }; return commit(`${r.name} is now a rival.`);
-    } const go = () => { const r = importPack(m.parsed, m.mode); UI.modal = null; UI.tab = 'roster'; commit(`${r.added} added${r.updated ? ', ' + r.updated + ' updated' : ''}${r.teams ? ', ' + r.teams + ' team' + (r.teams > 1 ? 's' : '') : ''}.`); };
+    } const go = () => { const r = importPack(m.parsed, m.mode); UI.modal = null; UI.tab = 'roster';
+      const o = MON() && CON() && m.mode !== 'free' ? weekOutlook() : null, over = o && o.net < 0 && r.added >= 5;
+      if (over) news(`${ic('alert')} Payroll is now ${money(o.payroll)} a week, more than a normal week brings in. Fit it to your budget in Office → Money.`, 'office');
+      commit(`${r.added} added${r.updated ? ', ' + r.updated + ' updated' : ''}${r.teams ? ', ' + r.teams + ' team' + (r.teams > 1 ? 's' : '') : ''}.${over ? ' Payroll is over budget: see Office → Money.' : ''}`); };
     if (m.mode === 'replace' && G.wrestlers.length) confirmBox('Replace your whole roster?', 'Everyone is removed and stories and cards are cleared. Titles go vacant unless the import has champions.', 'Replace roster', go, true);
     else go();
   },
@@ -17311,8 +17395,8 @@ function hsChem(sides, rating) {
 function hsMoney(crew, i, tour) {
   const draw = avg(crew.map(w => w.pop).sort((a, b) => b - a).slice(0, 3)) / 60;
   const sat = [1, 0.85, 0.72, 0.62, 0.55][i] || 0.5; // the same week, the same markets: each extra night draws a bit less
-  const crowd = Math.round(Math.min(tour ? 3200 : 2600, G.fans * 0.025 * (0.6 + draw * 0.5) * (0.8 + G.promo.prestige / 250) * sat * (tour ? 1.35 : 1)) * rnd(0.9, 1.1));
-  const gate = crowd * (tour ? 22 : 20), merch = Math.round(sum(crew.map(w => w.pop * w.pop)) / 60 * (perk('merch') ? 1.15 : 1));
+  const crowd = Math.round(Math.min((tour ? 3200 : 2600) * sizeF(), G.fans * 0.025 * (0.6 + draw * 0.5) * (0.8 + G.promo.prestige / 250) * sat * (tour ? 1.35 : 1)) * rnd(0.9, 1.1));
+  const gate = crowd * (tour ? 22 : 20), merch = Math.round(sum(crew.map(w => w.pop * w.pop)) / 60 * (perk('merch') ? 1.15 : 1) * sizeF());
   const cost = 4000 + crowd * 3 + crew.length * (tour ? 550 : 500); // the building, travel and road pay for the crew
   return { crowd, gate: Math.round(gate * DF().income), merch: Math.round(merch * DF().income), cost };
 }
@@ -18479,11 +18563,14 @@ function cleanTraining(g, shared) {
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const BRAND = ['#ffb547', '#ff5a5f', '#e84393', '#a463f2', '#4c8dff', '#22b8cf', '#2fbf71', '#c9d64a', '#d0d0d0'];
 const RIVALS = ['Apex Pro Wrestling', 'Iron Coast Championship', 'Neon City Grappling', 'Northern Lights Wrestling', 'Steel Bayou Pro'];
+// each start sets the bank, the draft's payroll room, and how big the company already is (fans, prestige, its first TV fee)
 const BUDGETS = {
-  hard: { label: 'Indie startup', money: 120000, cap: 60000, desc: 'Small shows, tight budget.' },
-  normal: { label: 'Regional promotion', money: 400000, cap: 95000, desc: 'Local TV and room to grow.' },
-  easy: { label: 'Network-backed', money: 1500000, cap: 150000, desc: 'Deep pockets. Sign anyone.' }
+  hard: { label: 'Indie startup', money: 120000, cap: 60000, fans: 22000, prestige: 40, tv: 46000, desc: 'Small shows, tight budget.' },
+  normal: { label: 'Regional promotion', money: 400000, cap: 95000, fans: 22000, prestige: 40, tv: 46000, desc: 'Local TV and room to grow.' },
+  easy: { label: 'Network-backed', money: 1500000, cap: 150000, fans: 22000, prestige: 40, tv: 46000, desc: 'Deep pockets. Sign anyone.' },
+  major: { label: 'Major promotion', money: 5000000, cap: 700000, fans: 150000, prestige: 75, tv: 160000, desc: 'Already a giant: arena crowds, national TV and a huge roster to pay.' }
 };
+const BUDG = k => BUDGETS[k] || BUDGETS.normal;
 const DRAFT_ROUNDS = 16, DRAFT_MIN = 10;
 // each extra weekly show picked at setup adds 8 picks (and room in the budget for them), so brands aren't thin
 const wizExtra = () => Math.min(MAX_SHOWS - 1, (UI.wiz?.extra || []).length);
@@ -18788,7 +18875,7 @@ function viewWizard() {
       <div class="wz-nav"><button class="btn" data-act="wzGo" data-id="welcome">Back</button><button class="btn pri wz-next" data-act="wzQName" ${z.name.trim() ? '' : 'disabled'}>Next</button></div></div>`;
   }
   if (z.step === 'qsize') {
-    const note = { hard: 'The hardest start.', normal: 'Recommended for your first company.', easy: 'The easiest start.' };
+    const note = { hard: 'The hardest start.', normal: 'Recommended for your first company.', easy: 'The easiest start.', major: 'Made for big imported rosters.' };
     return `<div class="app wz">${wizSteps('qsize')}
       <div class="wz-k">Step 2 · Your budget</div><h2 class="wz-h">How big is ${esc(z.name)}?</h2>
       <p class="muted small" style="margin-top:0">This sets your bank balance and what you can spend on wrestlers in the draft.</p>
@@ -19652,10 +19739,11 @@ const MUSIC = (() => {
 document.addEventListener('visibilitychange', () => MUSIC.sync());
 
 // ---------- crash safety ----------
-const VERSION = '1.9.123';
+const VERSION = '1.9.124';
 const SUBREDDIT = 'https://www.reddit.com/r/BookItSim/'; // the player community on Reddit
 const subBtn = (cls = 'btn block') => `<a class="${cls}" href="${SUBREDDIT}" target="_blank" rel="noopener noreferrer" data-act="subreddit">${ic('message')} Join r/BookItSim on Reddit</a>`;
 const WHATS_NEW = [
+  ['💰 Major promotions and huge rosters', 'New start size: Major promotion. You begin with 150k fans, 75 prestige, a national TV deal and $5M in the bank, made for importing a big real-world roster. Bigger companies now fill bigger arenas, charge more for tickets, sell more merch and spend less per fan on production. Office → Money shows what a normal week brings in, and Fit payroll to my budget scales new arrivals\' contracts to what you can afford. In Sandbox you can turn an existing save into a Major promotion from the same page.'],
   ['🕯️ In Memoriam and Legends on the roster', 'Open any wrestler and tap Mark In Memoriam to honour someone who has passed away, for example when the real person behind them has died. They leave the active roster, cost nothing, can\'t be booked and keep their records. The locker room grieves, and from their card you can schedule a memorial show on any date: it opens with a ten-bell salute and brings everyone together. Very rarely, a wrestler may pass away suddenly (turn this off in Settings → Sandbox). Retired legends and In Memoriam now have their own tabs on the Roster screen.'],
   ['💬 Join us on Reddit', 'BookIt has a home on Reddit: r/BookItSim. Post your shows, share rosters, get booking help and suggest features. Find it under Community on the start screen, in Community and in How to play.'],
   ['🔔 A hook every week', 'After a show, the Shows tab opens with what happened after the cameras cut: a title challenge, a brawl in the parking lot or a rematch demand. Book it in one tap or make them wait. Great shows (big events and anything 80+) get a Share button that makes a poster for your group chat. When a year ends, Your Year in review sums it up in five quick slides. The live show has a crowd meter, the calendar is now a one-week strip above tonight\'s card (Menu → Settings switches back to the month), and the first-show tutorial is three steps where you book the main event yourself.'],
@@ -19870,7 +19958,7 @@ function mSplit(w, mult) {
 const mCut = w => clamp(+w.contract?.mc || 0, 0, 50);
 // one weekly show's merch table. Returns gross money and the wrestlers' cut; stats are kept on each product.
 function merchRun(crew, wsh, share) {
-  const f = share * (perk('merch') ? 1.15 : 1), rows = []; let gross = 0, cut = 0;
+  const f = share * (perk('merch') ? 1.15 : 1) * sizeF(), rows = []; let gross = 0, cut = 0;
   for (const w of crew) {
     if (w.away || w.injury > 0 && Math.random() < .5) continue;
     for (const p of mSplit(w, wsh(w) * f)) {
