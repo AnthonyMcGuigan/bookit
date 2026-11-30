@@ -2292,8 +2292,10 @@ function asking(w) {
   return Math.max(500, Math.round(a / 100) * 100);
 }
 function randomName() {
-  const used = new Set(G ? G.wrestlers.map(w => w.name) : []);
-  for (let i = 0; i < 50; i++) { const n = pick(FIRST) + ' ' + pick(LAST); if (!used.has(n)) return n; }
+  // nobody in the world, and nobody handed out a moment ago for a company that isn't in the world yet
+  const used = new Set(G ? [...worldNames()].map(nameKey) : []), out = randomName.out ||= new Set();
+  if (out.size > 400) out.clear();
+  for (let i = 0; i < 50; i++) { const n = pick(FIRST) + ' ' + pick(LAST), k = nameKey(n); if (!used.has(k) && !out.has(k)) { out.add(k); return n; } }
   return 'Rookie ' + uid().slice(0, 3).toUpperCase();
 }
 
@@ -3390,6 +3392,21 @@ function wNameTaken(name, selfId) { const k = nameKey(name); if (!k || !G) retur
   for (const r of G.rivalPromos || []) for (const w of r.roster || []) if (w.id !== selfId && nameKey(w.name) === k) return 'with ' + r.name;
   for (const w of G.school?.trainees || []) if (w.id !== selfId && nameKey(w.name) === k) return 'at your school';
   return null; }
+// one person, one company: the other company in this world (yours or an AI's) that already has this name, if any
+function wElsewhere(name, school) { const k = nameKey(name); if (!k || !G) return null;
+  for (const c of G.cos || []) if ((c.roster || []).some(w => nameKey(w.name) === k)) return c.promo?.name || 'your other company';
+  for (const r of G.rivalPromos || []) if ((r.roster || []).some(w => nameKey(w.name) === k)) return r.name;
+  if (school && (G.school?.trainees || []).some(w => nameKey(w.name) === k)) return 'your school';
+  return null; }
+// your signed wrestlers who share a name with someone at another company (imports from before the check)
+const dupsHere = () => G ? G.wrestlers.filter(w => w.contract).map(w => ({ w, at: wElsewhere(w.name) })).filter(x => x.at) : [];
+// what an import would skip: names already at another company, plus your own roster when it becomes an AI company
+function importClash(pack, mode) { const out = [], seen = new Set();
+  for (const pw of pack?.wrestlers || []) { const k = nameKey(pw.name); if (seen.has(k)) continue; seen.add(k);
+    const at = wElsewhere(pw.name, true) || (mode === 'rival' && G.wrestlers.some(w => w.contract && nameKey(w.name) === k) ? G.promo.name : null);
+    if (at) out.push({ name: pw.name, at }); }
+  return out; }
+const clashTxt = (xs, n = 12) => xs.slice(0, n).map(x => `${x.name} (${x.at})`).join(', ') + (xs.length > n ? ` and ${xs.length - n} more` : '');
 function grpNameTaken(name, selfId) { const k = nameKey(name);
   const t = (G.teams || []).find(x => x.id !== selfId && nameKey(x.name) === k); if (t) return 'a tag team';
   const f = (G.factions || []).find(x => x.id !== selfId && nameKey(x.name) === k); return f ? 'a faction' : null; }
@@ -5978,6 +5995,11 @@ function rivalWeek(world = true) {
     else if (last.rating > best.last + 3) { const gain = Math.round(x2 * Math.min(best.fans * 0.004, G.fans * 0.002) * Math.max(0.1, 1 - G.fans / fanCap())); best.fans = Math.max(1000, best.fans - gain); G.fans += gain; if (Math.random() < 0.4) news(`📈 You won the week: ${last.rating} to ${best.name}'s ${best.last}.`, 'office'); }
   }
 }
+// take a wrestler out of the game entirely (the Delete button, duplicate clean-up)
+function purgeW(id) { const w = W(id); if (!w) return; if (w.contract) leaveCompany(w, 'removed');
+  G.wrestlers = G.wrestlers.filter(x => x.id !== id);
+  G.stories.forEach(s => { s.a = s.a.filter(x => x !== id); s.b = s.b.filter(x => x !== id); });
+  G.titles.forEach(t => t.holder = t.holder.filter(x => x !== id)); }
 function leaveCompany(w, why) {
   for (const t of G.titles) if (t.holder.includes(w.id)) { crown(t, []); t.holder = t.tag ? [] : t.holder.filter(h => h !== w.id); /* a team belt is vacated when one of its holders leaves */ if (t.holder.length) crown(t, t.holder); news(`🏆 The ${t.name} is vacant after ${w.name} left.`, 'title'); }
   for (const st of storiesOf(w.id)) { st.status = 'ended'; st.ended = G.week; news(`📕 "${st.title}" ended because ${w.name} left.`, 'story'); }
@@ -9971,6 +9993,7 @@ function viewRoster() {
   const tools = `<div class="grid4" style="margin-bottom:12px"><button class="btn sm tool" data-act="createW"><b>＋</b>Build</button><button class="btn sm tool" data-act="rosterTools"><b>⇅</b>Import</button><button class="btn sm tool" data-act="community"><b>🌐</b>Community</button><button class="btn sm tool" data-act="rankings"><b>📈</b>Rankings</button></div>`;
   if (rt === 'leg' || rt === 'rip') return `${tools}${tabs}${rt === 'leg' ? legendsRoster(q) : ripRoster(q)}`;
   if (off) return `${tools}${tabs}<div class="row" style="margin-bottom:10px"><input type="search" placeholder="Search personnel" aria-label="Search personnel" value="${esc(UI.rosterQ)}" data-in="rosterQ" style="flex:1"></div>${offRingView(q)}`;
+  const dups = dupsHere(), dupBox = dups.length ? `<div class="alert" style="margin-bottom:10px"><span class="ic">${ic('alert')}</span><div class="small"><b>${dups.length} of your wrestlers also work${dups.length > 1 ? '' : 's'} for another company in this world.</b> One person can only be in one company.<div class="tiny muted" style="margin:4px 0 8px">${esc(clashTxt(dups.map(x => ({ name: x.w.name, at: x.at })), 12))}</div><button class="btn sm" data-act="dupClean">Remove them from this roster</button></div></div>` : '';
   let list = signed().filter(inRing);
   const f = UI.rosterF;
   if (DIVISIONS.includes(f)) list = list.filter(w => (w.division || 'Open') === f);
@@ -9988,7 +10011,7 @@ function viewRoster() {
   const divs = DIVISIONS.filter(d => signed().some(w => (w.division || 'Open') === d));
   const filt = `<div class="filters">${[['all', 'All'], ['teams', 'Teams & factions'], ['face', 'Faces'], ['heel', 'Heels'], ['champs', 'Champions'], ['injured', 'Injured'], ['unhappy', 'Unhappy'], ...(splitOn() ? SHOWS().map(x => ['b:' + x.id, bDot(x.id) + esc(brandName(x.id))]) : exOn() ? [['b:+', 'Main roster'], ...exShows().map(x => ['b:' + x.id, bDot(x.id) + esc(brandName(x.id))])] : []), ...(divs.length > 1 ? divs.map(d => [d, d]) : [])].map(([k, l]) => `<button class="${f === k ? 'on' : ''}" data-act="rosterF" data-id="${k}">${l}</button>`).join('')}</div>`;
   return `
-  ${tools}${tabs}
+  ${tools}${tabs}${dupBox}
   <div class="row" style="margin-bottom:10px"><input type="search" placeholder="Search roster" aria-label="Search roster" value="${esc(UI.rosterQ)}" data-in="rosterQ" style="flex:1">
     <select data-in="rosterSort" style="width:auto;max-width:42%" aria-label="Sort roster by">${[['pop', 'Popularity'], ['ring', 'In-ring'], ['mic', 'Mic'], ['morale', 'Morale (low first)'], ['fatigue', 'Fatigue'], ...(CON() ? [['contract', 'Contract (ending first)']] : []), ['wins', 'Wins'], ['winpct', 'Win %'], ['streak', 'Win streak'], ['name', 'Name']].map(([k, l]) => `<option value="${k}" ${s === k ? 'selected' : ''}>${l}</option>`).join('')}</select>${revBtn('roster', 'roster')}</div>
   ${filt}
@@ -12850,14 +12873,14 @@ const A = {
   deleteW() {
     const d = UI.modal.draft, rid = UI.modal.rid;
     if (rid) return confirmBox('Delete ' + d.name + '?', `${pn(d).They} will be removed from the game.`, 'Delete', () => { const r = RV(rid), w = r?.roster.find(x => x.id === d.id); if (w) outOfRival(w, r); UI.modal = { type: 'rivalRoster', id: rid }; commit('Deleted.'); }, true);
-    confirmBox('Delete ' + d.name + '?', `${pn(d).They} will be removed from the game.`, 'Delete', () => {
-      const w = W(d.id); if (w.contract) leaveCompany(w, 'removed');
-      G.wrestlers = G.wrestlers.filter(x => x.id !== d.id);
-      G.stories.forEach(s => { s.a = s.a.filter(x => x !== d.id); s.b = s.b.filter(x => x !== d.id); });
-      G.titles.forEach(t => t.holder = t.holder.filter(x => x !== d.id));
-      commit('Deleted.');
-    }, true);
+    confirmBox('Delete ' + d.name + '?', `${pn(d).They} will be removed from the game.`, 'Delete', () => { purgeW(d.id); commit('Deleted.'); }, true);
   },
+  // roster copies of people who already work for another company in this world (imports from before the check)
+  dupClean() { const xs = dupsHere(); if (!xs.length) return;
+    confirmBox(`Remove ${xs.length} duplicate${xs.length > 1 ? 's' : ''}?`, `${clashTxt(xs.map(x => ({ name: x.w.name, at: x.at })), 30)}. They come off your roster here and stay with the other company. Their titles go vacant here and their stories end.`, 'Remove', () => {
+      for (const x of xs) purgeW(x.w.id);
+      news(`${ic('user')} Removed ${xs.length} duplicate${xs.length > 1 ? 's' : ''} who already work${xs.length > 1 ? '' : 's'} for another company: ${xs.map(x => x.w.name).join(', ')}.`, 'contract');
+      commit(`${xs.length} duplicate${xs.length > 1 ? 's' : ''} removed.`); }, true); },
   turn(id) { const w = W(id); w.align = w.align === 'face' ? 'heel' : 'face'; news(`🔄 ${w.name} is now a ${w.align}.`, 'story'); commit(`${w.name} is now a ${w.align}.`); },
   negotiate(id) {
     const w = W(id); if (!w) return;
@@ -13472,13 +13495,15 @@ function fromPack(pw, signIt) {
 }
 function importPack(pack, mode) {
   let added = 0, updated = 0;
+  const skipped = importClash(pack, mode), skip = new Set(skipped.map(x => nameKey(x.name)));
   if (mode === 'replace') {
-    G.wrestlers = []; G.stories = []; G.card = []; G.future = {}; G.teams = []; G.factions = [];
+    G.wrestlers = multi() ? G.wrestlers.filter(w => !w.contract) : []; // in a shared world the indie stars belong to everyone G.stories = []; G.card = []; G.future = {}; G.teams = []; G.factions = [];
     for (const t of G.titles) { t.holder = []; t.defenses = 0; t.since = G.week; t.lastDefense = G.week; }
   }
   for (const pw of pack.wrestlers) {
-    const ex = G.wrestlers.find(w => w.name.toLowerCase() === pw.name.toLowerCase());
-    if (ex && mode !== 'replace') { if (pw.photo) { delete ex.photoGen; delete ex.photoLocal; } Object.assign(ex, pw); updated++; if (ex.mem) { delete ex.mem; ripSet(ex, 'quiet'); continue; } if (mode === 'sign' && !ex.contract) ex.contract = { salary: asking(ex), weeks: rint(52, 130) }; continue; }
+    if (skip.has(nameKey(pw.name))) continue; // already works for another company in this world
+    const ex = G.wrestlers.find(w => nameKey(w.name) === nameKey(pw.name));
+    if (ex && (mode !== 'replace' || multi())) { if (pw.photo) { delete ex.photoGen; delete ex.photoLocal; } Object.assign(ex, pw); updated++; if (ex.mem) { delete ex.mem; ripSet(ex, 'quiet'); continue; } if (mode !== 'free' && !ex.contract) { ex.contract = { salary: asking(ex), weeks: rint(52, 130) }; ex.joined = G.week; } continue; }
     G.wrestlers.push(fromPack(pw, mode !== 'free')); added++;
   }
   if (mode === 'replace' && pack.titles?.length) {
@@ -13492,7 +13517,8 @@ function importPack(pack, mode) {
   if (mode === 'replace') news(`📦 New roster loaded: "${pack.title}" (${added} wrestlers). Set your champions in Office → Titles.`, 'office');
   else news(`📦 Imported "${pack.title}": ${added} new${updated ? ', ' + updated + ' updated' : ''}${mode === 'free' ? ' (as indie stars)' : ''}.`, 'contract');
   if (teams) news(`👥 ${teams} team${teams > 1 ? 's and factions' : ' or faction'} came with "${pack.title}". See Office → Teams.`, 'story');
-  return { added, updated, teams };
+  if (skipped.length) news(`${ic('alert')} ${skipped.length} from "${pack.title}" ${skipped.length > 1 ? 'were' : 'was'} left out because they already work for another company in this world: ${clashTxt(skipped, 30)}.`, 'contract');
+  return { added, updated, teams, skipped };
 }
 
 // ---- photo: shrink to a small square so saves stay light ----
@@ -13891,17 +13917,18 @@ function modalRoster(m) {
       <button class="btn block" style="margin-top:8px" data-act="community">🌐 Share it in Community</button>`;
   } else if (m.parsed) {
     // step 2: confirm. The choice comes first and the Import button is pinned to the bottom.
-    const parsed = m.parsed, n = parsed.wrestlers.length;
+    const parsed = m.parsed, n = parsed.wrestlers.length, cl = G ? importClash(parsed, m.mode) : [], go = n - cl.length;
     const modes = [['sign', 'Sign them to my roster', 'Added to your roster on fresh contracts.'], ['free', 'Add as indie stars', 'You negotiate with each one in the Office.'], ['replace', 'Replace my whole roster', 'Swap everyone out. Stories and the card are cleared.'], ['rival', 'Make it a rival promotion', 'They become a rival company with their own shows.']];
     const nT = (parsed.teams || []).length + (parsed.factions || []).length, nP = (parsed.titles || []).filter(t => t.photo).length;
     body = `<div class="rt-found"><div class="sp"><b>${n} wrestler${n > 1 ? 's' : ''}${parsed.titles?.length ? ' and ' + parsed.titles.length + ' titles' : ''}</b><div class="tiny muted">${esc(parsed.title || 'Ready to import')}</div></div><button class="link" data-act="rtBack">Change</button></div>
       ${parsed.titles?.length ? `<div class="belt-row" style="display:flex;gap:6px;overflow-x:auto;margin-top:8px">${parsed.titles.map(t => titleArt(t, 'belt-sm')).join('')}</div>` : ''}
       ${nT || parsed.titles?.length ? `<div class="tiny muted" style="margin-top:6px">${[nT ? `${nT} tag team${nT > 1 ? 's and factions' : ' or faction'} come with them, except in a rival promotion` : '', parsed.titles?.length ? `The titles${nP ? ` and ${nP} belt photo${nP > 1 ? 's' : ''}` : ''} come in when you replace your roster${nP ? '. A title with the same name as one of yours picks up its photo' : ''}` : ''].filter(Boolean).join('. ')}.</div>` : ''}
+      ${cl.length ? `<div class="alert" style="margin-top:10px"><span class="ic">${ic('alert')}</span><div class="small"><b>${go > 0 ? `${cl.length} already work${cl.length > 1 ? '' : 's'} for another company in this world, so ${cl.length > 1 ? 'they' : 'that one'} will be left out.` : `${n > 1 ? 'All of them already work' : 'Already works'} for another company in this world.`}</b> One person can only be in one company at a time.<div class="tiny muted" style="margin-top:4px">${esc(clashTxt(cl, 20))}</div></div></div>` : ''}
       <div class="sec" style="margin-top:12px">How should they join?</div>
       <div class="list">${modes.filter(x => G || x[0] !== 'rival').map(([k, l, dsc]) => `<button class="pick ${m.mode === k ? 'sel' : ''}" data-act="rtMode" data-id="${k}"><span class="ck">${m.mode === k ? '✓' : ''}</span><div><b>${l}</b><div class="tiny muted">${dsc}</div></div></button>`).join('')}</div>
       <details class="rt-list" style="margin-top:12px"><summary class="small"><b>See who's in it</b> ▾</summary>
         <div class="card" style="padding:4px 12px;margin-top:6px">${parsed.wrestlers.map(w => `<div class="news">${av(w, 28)}<span class="sp"><b class="n-${w.align || 'face'}">${esc(w.name)}</b> <span class="tiny muted">${esc([w.style, w.division, w.pop != null ? 'Pop ' + w.pop : ''].filter(Boolean).join(' · '))}</span></span></div>`).join('')}</div></details>`;
-    return modal('Import', body, `<button class="btn" data-act="rtBack">Back</button><button class="btn pri" data-act="rtImport" ${m.mode ? '' : 'disabled'}>${m.mode ? `Import ${n} wrestler${n > 1 ? 's' : ''}` : 'Pick an option'}</button>`);
+    return modal('Import', body, `<button class="btn" data-act="rtBack">Back</button><button class="btn pri" data-act="rtImport" ${m.mode && go > 0 ? '' : 'disabled'}>${!m.mode ? 'Pick an option' : go > 0 ? `Import ${go} wrestler${go > 1 ? 's' : ''}` : 'Nobody new to import'}</button>`);
   } else {
     // step 1: paste or open a file
     body += `<p class="small muted" style="margin-top:0">Paste a <b>share code</b>, a <b>save file</b>, or a <b>plain list</b> with one wrestler per line. For example:</p>
@@ -15800,14 +15827,20 @@ const CREATOR_ACTIONS = {
     if (m.mode === 'rival') {
       ensureRivals();
       const p = m.parsed, r = makeRival(p.promo || p.title || 'New Rival', { custom: true });
-      for (const pw of p.wrestlers.slice(0, 120)) r.roster.push(rivWrestler(fromPack(pw, false), r));
+      const skipped = importClash(p, 'rival'), skip = new Set(skipped.map(x => nameKey(x.name)));
+      for (const pw of p.wrestlers.slice(0, 120)) { const k = nameKey(pw.name); if (skip.has(k) || r.roster.some(w => nameKey(w.name) === k)) continue;
+        // an indie star with the same name is that person: they sign with the new company
+        const ex = G.wrestlers.find(w => !w.contract && !w.retired && nameKey(w.name) === k);
+        if (ex) { G.wrestlers = G.wrestlers.filter(x => x !== ex); if (pw.photo) { delete ex.photoGen; delete ex.photoLocal; } Object.assign(ex, pw, { id: ex.id }); r.roster.push(rivWrestler(ex, r)); }
+        else r.roster.push(rivWrestler(fromPack(pw, false), r)); }
       setRivalChamp(r); G.rivalPromos.push(r); syncRivals();
       news(`🏢 ${r.name} arrived as a rival promotion with ${r.roster.length} wrestlers.`, 'office');
-      UI.tab = 'office'; UI.faTab = 'rivals'; UI.modal = { type: 'rival', id: r.id }; return commit(`${r.name} is now a rival.`);
+      if (skipped.length) news(`${ic('alert')} ${skipped.length} from "${p.title || r.name}" ${skipped.length > 1 ? 'were' : 'was'} left out of ${r.name} because they already work for another company in this world: ${clashTxt(skipped, 30)}.`, 'contract');
+      UI.tab = 'office'; UI.faTab = 'rivals'; UI.modal = { type: 'rival', id: r.id }; return commit(`${r.name} is now a rival.${skipped.length ? ` ${skipped.length} already at other companies were left out.` : ''}`);
     } const go = () => { const r = importPack(m.parsed, m.mode); UI.modal = null; UI.tab = 'roster';
       const o = MON() && CON() && m.mode !== 'free' ? weekOutlook() : null, over = o && o.net < 0 && r.added >= 5;
       if (over) news(`${ic('alert')} Payroll is now ${money(o.payroll)} a week, more than a normal week brings in. Fit it to your budget in Office → Money.`, 'office');
-      commit(`${r.added} added${r.updated ? ', ' + r.updated + ' updated' : ''}${r.teams ? ', ' + r.teams + ' team' + (r.teams > 1 ? 's' : '') : ''}.${over ? ' Payroll is over budget: see Office → Money.' : ''}`); };
+      commit(`${r.added} added${r.updated ? ', ' + r.updated + ' updated' : ''}${r.teams ? ', ' + r.teams + ' team' + (r.teams > 1 ? 's' : '') : ''}${r.skipped.length ? `, ${r.skipped.length} left out (already at another company)` : ''}.${over ? ' Payroll is over budget: see Office → Money.' : ''}`); };
     if (m.mode === 'replace' && G.wrestlers.length) confirmBox('Replace your whole roster?', 'Everyone is removed and stories and cards are cleared. Titles go vacant unless the import has champions.', 'Replace roster', go, true);
     else go();
   },
@@ -18974,8 +19007,8 @@ function takeRivalInto(r, host) {
 // fold a freshly made company into the world it was started from, then switch to it
 function joinWorld(host, took) {
   const fresh = G; G = host;
-  const taken = took ? new Set() : worldNames(); // a company taken over keeps everyone's names
-  for (const w of fresh.wrestlers) if (taken.has(w.name)) { let n; do n = randomName(); while (taken.has(n)); w.name = n; w.nick = ''; taken.add(n); }
+  const taken = new Set(took ? [] : [...worldNames()].map(nameKey)); // a company taken over keeps everyone's names
+  for (const w of fresh.wrestlers) if (taken.has(nameKey(w.name))) { let n; do n = randomName(); while (taken.has(nameKey(n))); w.name = n; w.nick = ''; taken.add(nameKey(n)); }
   const co = {}; for (const k of Object.keys(fresh)) if (!SHARED_KEYS.has(k)) co[k] = fresh[k];
   co.roster = fresh.wrestlers.filter(w => w.contract); co.coId = uid(); co.curWk = host.week; co.ranWk = host.week - 1;
   G.coId ||= uid(); G.curWk ||= G.week; G.cos ||= [];
@@ -19882,7 +19915,7 @@ const MUSIC = (() => {
 document.addEventListener('visibilitychange', () => MUSIC.sync());
 
 // ---------- crash safety ----------
-const VERSION = '1.9.125';
+const VERSION = '1.9.126';
 const SUBREDDIT = 'https://www.reddit.com/r/BookItSim/'; // the player community on Reddit
 const subBtn = (cls = 'btn block') => `<a class="${cls}" href="${SUBREDDIT}" target="_blank" rel="noopener noreferrer" data-act="subreddit">${ic('message')} Join r/BookItSim on Reddit</a>`;
 const WHATS_NEW = [
