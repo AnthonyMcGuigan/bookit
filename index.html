@@ -1432,6 +1432,9 @@ html[data-nw="2"] .cal-now { font-size: 8.5px; letter-spacing: 0; } html[data-nw
 .grp-acts { display: flex; gap: 8px; justify-content: flex-end; padding: 0 12px 10px; }
 .brand-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .brand-col { padding: 10px; margin: 0; min-width: 0; }
+.ex-box { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+.ex-box.on .todo span .i { color: var(--good); }
+.item.ex-on { box-shadow: inset 3px 0 0 var(--good); }
 .brand-n { font-family: var(--f-display); font-size: 17px; text-transform: uppercase; line-height: 1.1; overflow-wrap: anywhere; }
 /* draft war room: brand needs, pick reveal, trades */
 .bd-needs { padding: 8px 9px; }
@@ -3445,12 +3448,29 @@ const brandHere = () => onEv() ? mainShowId() : G.showId;
 const showById = id => id ? SHOWS().find(s => s.id === id) : null;
 const splitOn = () => manyShows() && !!G.split;
 const brandOf = w => showById(w?.brand) ? w.brand : mainShowId();
+// without the brand split, an extra show can still keep a roster of its own (x.excl), like ROH inside AEW.
+// Only its own wrestlers work it; everyone else is the main roster and works the other shows.
+// Its wrestlers can also turn up on the other shows, unless the show keeps them to itself (x.lock).
+// a show's exclusive roster settings, for saves, shared worlds and setup
+const exKeep = x => x?.excl ? { excl: true, ...(x.lock ? { lock: true } : {}) } : {};
+const exShow = x => !!x?.excl && manyShows() && !G.split && x.id !== mainShowId();
+const exShows = () => SHOWS().filter(exShow);
+const exOn = () => SHOWS().some(exShow);
+// some show has a roster of its own: the brand split, or one or more exclusive rosters
+const rostersOn = () => splitOn() || exOn();
+// the exclusive show a wrestler belongs to (null = main roster)
+const exOf = w => { const x = showById(w?.brand); return exShow(x) ? x.id : null; };
 // a wrestler on both brands (w.both) works every weekly show; their pay and merch are split between the shows
-const inBrand = (w, id) => !splitOn() || !!w?.both || brandOf(w) === id;
+const inBrand = (w, id) => { if (splitOn()) return !!w?.both || brandOf(w) === id; if (!exOn() || w?.both) return true;
+  const ex = exOf(w); return exShow(showById(id)) ? ex === id : !ex || !showById(ex).lock; };
+// the shows a wrestler works each week, for pay and merch shares
+const showsFor = w => SHOWS().filter(x => inBrand(w, x.id)).length || 1;
+// where a new signing goes: the brand (or exclusive show) being booked, else the main roster
+const signTo = w => { if (splitOn()) w.brand = brandHere(); else if (exOn()) { if (exShow(curShow())) w.brand = G.showId; else delete w.brand; } };
 // "Both brands" with two shows, "All brands" with three or more
 const allBrands = (cap = 1) => (SHOWS().length > 2 ? (cap ? 'All' : 'all') : (cap ? 'Both' : 'both')) + ' brands';
 // on rosters a wrestler on every brand shows as a free agent, like a TV free agent who can turn up on any show
-const brandLabel = w => w?.both && splitOn() ? 'Free agent' : brandName(brandOf(w));
+const brandLabel = w => w?.both && rostersOn() ? 'Free agent' : !splitOn() && !exOf(w) ? 'Main roster' : brandName(brandOf(w));
 // every brand has its own colour (x.col on the show). No pick yet: a different default for each slot.
 const BRAND_DEF = ['#ff5a5f', '#4c8dff', '#ffb547', '#2fbf71'];
 const BCOL_NAMES = { '#ffb547': 'Gold', '#ff5a5f': 'Red', '#e84393': 'Pink', '#a463f2': 'Purple', '#4c8dff': 'Blue', '#22b8cf': 'Teal', '#2fbf71': 'Green', '#c9d64a': 'Lime', '#d0d0d0': 'Silver' };
@@ -3459,9 +3479,11 @@ const bDot = id => `<i class="b-dot" style="background:${brandCol(id)}" aria-hid
 const bVar = id => `--bc:${brandCol(id)};--bci:${inkOn(brandCol(id))}`;
 const showRanNow = () => (curShow()?.ran || 0) >= G.week;
 // with the brand split on, a weekly show books its own brand; a big event can use anyone
-const onBrand = (w, wk = UI.selWeek ?? G.week) => !splitOn() || isBig(wk) || inBrand(w, G.showId);
+const onBrand = (w, wk = UI.selWeek ?? G.week) => !rostersOn() || isBig(wk) || inBrand(w, G.showId);
 const bookable = wk => signed().filter(w => !w.away && !offTV(w) && onBrand(w, wk) && !datesOut(w, wk ?? UI.selWeek ?? G.week));
-const titleOn = (t, wk = UI.selWeek ?? G.week) => !splitOn() || isBig(wk) || !showById(t.brand) || t.brand === G.showId;
+const titleOn = (t, wk = UI.selWeek ?? G.week) => { if (!rostersOn() || isBig(wk)) return true; if (splitOn()) return !showById(t.brand) || t.brand === G.showId;
+  // exclusive rosters: an exclusive show defends its own belts; the other shows defend the rest, and its belts too unless it is locked
+  const tb = exShow(showById(t.brand)) ? t.brand : null; return exShow(showById(G.showId)) ? tb === G.showId : !tb || !showById(tb).lock; };
 const brandName = id => showById(id)?.id === G.showId ? G.promo.show : showById(id)?.name || '';
 // history records carry the show they belong to (old records belong to the main show)
 // history records carry the show they belong to; big events (old ones too) belong to the event
@@ -3624,7 +3646,7 @@ const raidable = c => (c.roster || []).filter(w => !CON() || (w.contract?.weeks 
 function coBar() {
   const us = weekUnits(); if (us.length < 2) return '';
   const nu = us.find(u => !u.ran);
-  const chips = us.map(u => { const col = u.c === G && splitOn() && showById(u.sid) ? brandCol(u.sid) : safeColor(u.c.promo.color) || '#888', st = u.ran ? '✓' : u === nu ? 'Next' : '•';
+  const chips = us.map(u => { const col = u.c === G && rostersOn() && showById(u.sid) ? brandCol(u.sid) : safeColor(u.c.promo.color) || '#888', st = u.ran ? '✓' : u === nu ? 'Next' : '•';
     return `<button class="co-chip wk-chip ${u.on ? 'on' : ''} ${u === nu ? 'up' : ''}" ${u.on ? 'aria-current="true"' : `data-act="goUnit" data-id="${esc((u.co || '') + '|' + (u.sid || ''))}"`} aria-label="${esc(DAYS[u.day] + ' ' + unitLabel(u))}${u.ran ? ', done' : u === nu ? ', up next' : ', to come'}"><span class="co-dot" style="background:${esc(col)};color:${inkOn(col)}">${esc(DAYS[u.day].slice(0, 2))}</span><span class="wk-n">${esc(u.name)}${multi() ? `<small>${esc(abbr(u.c.promo.name))}</small>` : ''}</span><span class="co-st">${st}</span></button>`; }).join('');
   const me = us.find(u => u.on);
   let msg = '';
@@ -3645,18 +3667,28 @@ function modalShows() {
       <div class="seg-ctl" role="group" aria-label="Night">${DAYS.map((d, k) => `<button class="${k === +day ? 'on' : ''}" data-act="shDaySet" data-id="${esc(x.id)}|${k}">${d.slice(0, 3)}</button>`).join('')}</div>
       ${many ? `<div class="tiny muted" style="margin:8px 0 4px">Brand color</div>${bColRow(x.id)}` : ''}
       ${many ? `<div class="row small" style="margin-top:8px;gap:8px">${splitOn() ? `<span class="sp ${cnt(x.id) < 10 ? '' : 'muted'}" ${cnt(x.id) < 10 ? 'style="color:var(--warn)"' : ''}>${cnt(x.id)} wrestlers${cnt(x.id) < 10 ? ' (thin)' : ''}${G.titles.filter(t => t.brand === x.id).length ? ' · ' + G.titles.filter(t => t.brand === x.id).map(t => esc(t.short)).join(', ') : ''}</span><button class="link small" data-act="brandRoster" data-id="${esc(x.id)}">See roster</button>` : '<span class="sp"></span>'}<label class="todo" style="margin:0"><input type="checkbox" data-in="shAuto" data-id="${esc(x.id)}" ${x.auto ? 'checked' : ''}><span>Auto-book</span></label></div>` : ''}
+      ${many && i > 0 && !G.split ? exRow(x) : ''}
     </div>`; }).join('');
-  const titles = splitOn() && G.titles.length ? `<div class="sec">Championships</div><p class="small muted" style="margin-top:0">Pick which show defends each title. Shared titles can be defended on any show.</p>
-    ${G.titles.map(t => `<label class="f"><span>${esc(t.name)}</span><select data-in="tBrand" data-id="${esc(t.id)}"><option value="">Shared</option>${sh.map(x => `<option value="${esc(x.id)}" ${t.brand === x.id ? 'selected' : ''}>${esc(x.id === G.showId ? G.promo.show : x.name)}</option>`).join('')}</select></label>`).join('')}` : '';
+  const tSh = splitOn() ? sh : exShows();
+  const titles = rostersOn() && G.titles.length ? `<div class="sec">Championships</div><p class="small muted" style="margin-top:0">${splitOn() ? 'Pick which show defends each title. Shared titles can be defended on any show.' : 'Pick the belts that belong to a show with its own roster. Main roster belts are defended on the other shows.'}</p>
+    ${G.titles.map(t => `<label class="f"><span>${esc(t.name)}</span><select data-in="tBrand" data-id="${esc(t.id)}"><option value="">${splitOn() ? 'Shared' : 'Main roster'}</option>${tSh.map(x => `<option value="${esc(x.id)}" ${t.brand === x.id ? 'selected' : ''}>${esc(x.id === G.showId ? G.promo.show : x.name)}</option>`).join('')}</select></label>`).join('')}` : '';
   const body = `<p class="small muted" style="margin-top:0">Run more than one weekly show, like a Monday show and a Friday show. Each show is booked and run on its own night. Big events take the main show's place that week and can use everyone.</p>
     ${rows}
     ${sh.length < MAX_SHOWS ? '<button class="btn block" data-act="addShow">＋ Add a weekly show</button>' : `<div class="tiny muted">A company can have up to ${MAX_SHOWS} weekly shows.</div>`}
     ${many ? `<div class="sec">Brand split</div>
     <label class="todo"><input type="checkbox" data-in="split" ${G.split ? 'checked' : ''}><span>Each show has its own roster</span></label>
     <p class="small muted" style="margin-top:4px">${G.split ? 'Wrestlers only work their own show, except at big events. Move someone from their profile, or redo the draft to even things out.' : 'Off: everyone can work every show, and extra shows are B shows (smaller crowds, half a TV deal). Turn it on for separate brands with their own stars and champions; every brand then gets a full A show.'}</p>
-    ${G.split ? '<button class="btn pri block" data-act="goBrands">🎤 Brands: draft, shared wrestlers and titles</button>' : ''}` : '<div class="sec">Brand split</div><p class="small muted" style="margin-top:0">Add a second weekly show, then you can split your roster into brands, each with its own show.</p>'}
+    ${G.split ? `<button class="btn pri block" data-act="goBrands">${ic('mic')} Brands: draft, shared wrestlers and titles</button>` : exOn() ? `<button class="btn pri block" data-act="goBrands">${ic('lock')} Brands: exclusive rosters</button>` : ''}` : '<div class="sec">Brand split</div><p class="small muted" style="margin-top:0">Add a second weekly show, then you can split your roster into brands, each with its own show.</p>'}
     ${titles}`;
   return modal('Weekly shows', body);
+}
+// Weekly shows: an extra show can keep a roster of its own while the others share everyone (brand split off)
+function exRow(x) {
+  const on = exShow(x), n = on ? signed().filter(w => exOf(w) === x.id).length : 0, nm = esc(brandName(x.id));
+  return `<div class="ex-box ${on ? 'on' : ''}"><label class="todo" style="margin:0"><input type="checkbox" data-in="shExcl" data-id="${esc(x.id)}" ${on ? 'checked' : ''}><span>${ic('lock')} Exclusive roster</span></label>
+    <div class="tiny muted" style="margin:2px 0 0 28px">${on ? `Only ${nm}'s own wrestlers work ${nm}. The other shows use the main roster.` : `Off: ${nm} uses the main roster. Turn it on to give it a roster of its own, like a sister promotion.`}</div>
+    ${on ? `<label class="todo" style="margin:8px 0 0"><input type="checkbox" data-in="shLock" data-id="${esc(x.id)}" ${x.lock ? '' : 'checked'}><span>Its wrestlers can also work the other shows</span></label>
+    <div class="row small" style="margin:8px 0 0 28px;gap:8px"><span class="sp ${n < 8 ? '' : 'muted'}" ${n < 8 ? 'style="color:var(--warn)"' : ''}>${n} wrestler${n === 1 ? '' : 's'}${n < 8 ? ' (thin)' : ''}</span><button class="link small" data-act="goBrands">Pick the roster</button></div>` : ''}</div>`;
 }
 // the colour picker for one brand: the company palette plus any colour you like
 function bColRow(id) {
@@ -3729,7 +3761,7 @@ function brandsView() {
   const last = Object.fromEntries(sh.map(x => [x.id, G.history.filter(h => !h.big && (showById(h.bid) ? h.bid : mainShowId()) === x.id).at(-1)]));
   const bigLast = G.history.filter(h => h.big).at(-1);
   return `<label class="todo" style="margin-bottom:4px"><input type="checkbox" data-in="split" ${G.split ? 'checked' : ''}><span>Brand split: each show has its own roster</span></label>
-    <div class="small muted" style="margin-bottom:10px">${G.split ? 'Wrestlers work their own show. Big events use everyone.' : 'Off: everyone works every show, and extra shows are B shows (smaller crowds, half a TV deal). Turn it on for separate brands, each with a full A show.'}</div>
+    <div class="small muted" style="margin-bottom:10px">${G.split ? 'Wrestlers work their own show. Big events use everyone.' : exOn() ? 'Off: shows with an exclusive roster keep their own wrestlers, and the other shows share everyone else. Turn the split on to give every show its own roster.' : 'Off: everyone works every show, and extra shows are B shows (smaller crowds, half a TV deal). Turn it on for separate brands, each with a full A show.'}</div>
     ${G.split ? `<div class="brand-grid">${sh.map(col).join('')}</div>
     <div class="card" style="margin-top:10px;padding:10px 12px"><div class="row" style="gap:8px;align-items:flex-start"><span class="sp"><b>${ic('layers')} On ${allBrands(0)}</b><div class="tiny muted">They can work any show. Their pay and merch are split between the shows.</div></span></div>
       <div class="chips" style="margin-top:8px">${both.map(w => `<span class="chip">${esc(w.name)} <button data-act="brandBoth" data-id="${w.id}" aria-label="Take ${esc(w.name)} off ${allBrands(0)}">✕</button></span>`).join('')}<button class="chip add" data-act="brandBothPick">＋ Add</button></div></div>
@@ -3737,11 +3769,41 @@ function brandsView() {
     <div class="grid3" style="margin-top:8px"><button class="btn" data-act="brandTrade">🔁 Trade</button><button class="btn" data-act="brandDraft">🎲 Auto-split</button><button class="btn" data-act="shows">📺 Shows</button></div>
     ${G.titles.length ? `<div class="sec">Championships</div><div class="small muted" style="margin:-4px 0 8px">Pick which brand defends each title. Shared titles can be defended on any show.</div>
     ${G.titles.map(t => `<label class="f"><span>${esc(t.name)} <span class="muted">· ${esc(tierName(t))}</span></span><select data-in="tBrand" data-id="${esc(t.id)}"><option value="">Shared</option>${sh.map(x => `<option value="${esc(x.id)}" ${t.brand === x.id ? 'selected' : ''}>${esc(brandName(x.id))}</option>`).join('')}</select></label>`).join('')}` : ''}`
-    : `<button class="btn block" data-act="shows">📺 Shows and nights</button>`}
+    : exView()}
     ${MON() ? `<div class="sec">Money</div><div class="small muted" style="margin:-4px 0 8px">One company account pays for every brand. Payroll, TV deals and ticket money all go through it, so brands never run out on their own.</div>
     <div class="card" style="padding:4px 12px">${sh.map((x, i) => { const h = last[x.id]; return `<div class="row small" style="padding:7px 0;${i ? 'border-top:1px solid var(--line)' : ''}"><span class="sp">${bDot(x.id)}${esc(brandName(x.id))}</span>${h ? `<b style="color:${h.net >= 0 ? 'var(--good)' : 'var(--bad)'}">${h.net >= 0 ? '+' : '−'}${money(Math.abs(h.net))}</b><span class="tiny muted" style="margin-left:6px">wk ${h.wk}</span>` : '<span class="muted">No show yet</span>'}</div>`; }).join('')}
       ${bigLast ? `<div class="row small" style="padding:7px 0;border-top:1px solid var(--line)"><span class="sp">🎆 ${esc(bigLast.name)}</span><b style="color:${bigLast.net >= 0 ? 'var(--good)' : 'var(--bad)'}">${bigLast.net >= 0 ? '+' : '−'}${money(Math.abs(bigLast.net))}</b><span class="tiny muted" style="margin-left:6px">wk ${bigLast.wk}</span></div>` : ''}
       <div class="row small" style="padding:7px 0;border-top:1px solid var(--line)"><b class="sp">Company bank</b><b>${money(G.money)}</b></div></div>` : ''}`;
+}
+// Brands with the split off: give one or more extra shows an exclusive roster, and pick who is on it
+function exView() {
+  const ex = exShows(), main = signed().filter(w => !exOf(w) && !w.both).sort((a, b) => b.pop - a.pop), both = signed().filter(w => w.both);
+  const names = ws => ws.slice(0, 5).map(w => `<div class="small clip" style="padding:2px 0">${esc(w.name)}</div>`).join('') || '<div class="tiny muted" style="padding:2px 0">Nobody yet</div>';
+  const col = x => { const ws = signed().filter(w => exOf(w) === x.id).sort((a, b) => b.pop - a.pop), ts = G.titles.filter(t => t.brand === x.id), n = ws.length;
+    return `<div class="card brand-col bcol" style="${bVar(x.id)}"><div class="row" style="gap:6px;align-items:flex-start"><div class="brand-n sp">${esc(brandName(x.id))}</div><button class="b-colbtn" data-act="bColOpen" data-id="${esc(x.id)}" aria-label="Change the color of ${esc(brandName(x.id))}" title="Brand color">${bDot(x.id)}</button></div>
+      <div class="tiny ${n < 8 ? '' : 'muted'}" ${n < 8 ? 'style="color:var(--warn)"' : ''}>${esc(showNight(x))} · ${n} wrestler${n === 1 ? '' : 's'}${n < 8 ? ' (thin)' : ''}</div>
+      <div class="tiny muted">${x.lock ? `${ic('lock')} Stay on this show` : `${ic('swap')} Can also work the other shows`}</div>
+      ${ts.length ? `<div class="brand-t">${ts.map(t => `<span class="tag gold">${ic('trophy')} ${esc(t.short)}</span>`).join('')}</div>` : ''}
+      ${names(ws)}
+      <button class="btn sm pri" style="margin-top:6px" data-act="exPick" data-id="${esc(x.id)}">${ic('userplus')} Pick wrestlers</button>
+      ${n > 5 ? `<button class="link small" style="margin-top:4px" data-act="brandRoster" data-id="${esc(x.id)}">+ ${n - 5} more · See roster</button>` : ''}</div>`; };
+  const mainNames = SHOWS().filter(x => !exShow(x)).map(x => esc(brandName(x.id))).join(' and ');
+  return `${ex.length ? `<div class="brand-grid">
+    <div class="card brand-col"><div class="brand-n">Main roster</div><div class="tiny muted">${mainNames} · ${main.length + both.length} wrestlers</div>${names(main)}<button class="link small" style="margin-top:4px" data-act="brandRoster" data-id="+">See roster</button></div>
+    ${ex.map(col).join('')}</div>` : ''}
+    <div class="sec">Exclusive rosters</div><div class="small muted" style="margin:-4px 0 8px">Without a brand split, a show can still keep a roster of its own, like a sister promotion. Its wrestlers work that show, and the other shows use everyone else. Big events use everyone.</div>
+    ${SHOWS().slice(1).map(x => `<div class="card" style="padding:10px 12px;margin-bottom:8px;${bVar(x.id)}"><div class="row small" style="margin-bottom:6px"><b class="sp">${bDot(x.id)}${esc(brandName(x.id))}</b><span class="tiny muted">${esc(showNight(x))}</span></div>${exRow(x)}</div>`).join('')}
+    <button class="btn block" data-act="shows">${ic('tv')} Shows and nights</button>`;
+}
+function modalExPick(m) {
+  const x = showById(m.id); if (!exShow(x)) return modal('Exclusive roster', '<div class="empty">That show no longer has its own roster.</div>');
+  const q = (m.q || '').toLowerCase(), nm = esc(brandName(x.id)), n = signed().filter(w => exOf(w) === x.id).length;
+  const list = signed().filter(w => !q || w.name.toLowerCase().includes(q)).sort((a, b) => (exOf(b) === x.id) - (exOf(a) === x.id) || b.pop - a.pop);
+  return modal(`${ic('lock')} ${nm} roster`, `<div class="small muted" style="margin-top:0">Tap to put a wrestler on ${nm}, tap again to send them back to the main roster. ${x.lock ? `They only work ${nm}.` : `They can still turn up on the other shows.`}</div>
+    <div class="row small" style="margin:8px 0"><b class="sp">${n} on ${nm}</b></div>
+    <input type="search" data-in="exQ" value="${esc(m.q || '')}" placeholder="Search" aria-label="Search wrestlers" style="margin-bottom:8px">
+    <div class="list">${list.slice(0, 80).map(w => { const on = exOf(w) === x.id, other = exOf(w) && !on;
+      return `<button class="item ${on ? 'ex-on' : ''}" data-act="exTog" data-id="${w.id}" aria-pressed="${on}">${av(w)}<div class="main"><div class="t">${esc(w.name)}</div><div class="d">${on ? nm : w.both ? 'Free agent' : other ? esc(brandName(exOf(w))) : 'Main roster'} · Pop ${Math.round(w.pop)}</div></div>${on ? `<span class="tag good">${ic('checkc')} ${nm}</span>` : ''}</button>`; }).join('') || '<div class="empty">Nobody matches.</div>'}</div>`, '<button class="btn pri" data-act="closeModal">Done</button>');
 }
 // ---------- the draft war room: brands take turns (snake order) and you make every pick ----------
 // Brand needs show what each brand is short of, every pick gets a quick reveal with a commentary line and a crowd reaction,
@@ -4502,7 +4564,7 @@ function simSegment(seg, ctx) {
     const speakers = sp.length ? sp : people;
     // an open challenge with nobody named: someone free tonight answers it (the sim's pick)
     if (pt.open && !tg.length && !ctx.proj) { const busy = new Set((ctx.card || []).flatMap(segPeople)), sa = speakers[0];
-      const pool = G.wrestlers.filter(w => momOk(w) && !busy.has(w.id) && (!sa || sameG(w, sa)) && (!G.split || !sa || !w.brand || w.brand === sa.brand || w.both));
+      const pool = G.wrestlers.filter(w => momOk(w) && !busy.has(w.id) && (!sa || sameG(w, sa)) && (!G.split || !sa || !w.brand || w.brand === sa.brand || w.both) && (!exOn() || onEv() || inBrand(w, G.showId)));
       const ans = Math.random() < 0.9 ? pool.sort((a, b) => (b.pop + (sa && b.align !== sa.align ? 15 : 0) + rnd(0, 25)) - (a.pop + (sa && a.align !== sa.align ? 15 : 0) + rnd(0, 25)))[0] : null;
       if (ans) { tg.push(ans); out.ans = ans.id; } }
     const all = [...speakers, ...(seg.ptype === 'Face-off' || pt.debate ? tg : [])];
@@ -5020,7 +5082,7 @@ function runShow(opts = {}) {
   // the company's week ends with its last show; the world's week ends with the last show anywhere
   const coLast = coDoneBut();
   const world = coLast && (!multi() || !waitingCos().length);
-  const nS = SHOWS().length || 1, crew = splitOn() ? signed().filter(w => inBrand(w, G.showId)) : signed(), share = splitOn() ? 1 : 1 / nS, wsh = w => splitOn() && w.both ? 1 / nS : 1;
+  const nS = SHOWS().length || 1, crew = rostersOn() ? signed().filter(w => inBrand(w, G.showId)) : signed(), share = rostersOn() ? 1 : 1 / nS, wsh = w => splitOn() ? (w.both ? 1 / nS : 1) : exOn() ? 1 / showsFor(w) : 1;
   G.rankPrev = rankSnap();
   const big = isBig(G.week);
   const results = [], keys = [], holdersBefore = Object.fromEntries(G.titles.map(t => [t.id, t.holder.slice()]));
@@ -5654,7 +5716,7 @@ function goRival(w, name) {
 function fromRival(w, r, contract) {
   outOfRival(w, r);
   w.contract = contract; w.joined = G.week; w.lastBooked = G.week; w.morale = clamp(Math.max(w.morale || 60, 60), 0, 100);
-  if (splitOn()) w.brand = brandHere();
+  signTo(w);
   G.wrestlers.push(w);
 }
 // invaders go home when their 8 weeks are up
@@ -7927,6 +7989,7 @@ function attention() {
   const a = [];
   const bk = backupDue(); if (bk) a.push({ lv: 'warn', ic: '💾', t: 'Back up your save', d: `Last backup ${bk >= G.week - 1 ? 'never' : bk + ' weeks ago'}. Saves live only in this browser.`, act: 'export' });
   const big = isBig(G.week);
+  if (exOn()) for (const x of exShows()) { const n = signed().filter(w => exOf(w) === x.id || w.both).length; if (n < 8) a.push({ lv: 'warn', ic: '📺', t: `${brandName(x.id)} has only ${n} wrestlers`, d: 'Its roster is its own, so it needs about 8 or more for good shows. Add wrestlers in Office → Brands.', act: 'goBrands' }); }
   if (splitOn()) for (const x of SHOWS()) { const n = signed().filter(w => inBrand(w, x.id)).length; if (n < 10) a.push({ lv: 'warn', ic: '📺', t: `${brandName(x.id)} has only ${n} wrestlers`, d: 'A brand needs about 10 or more for good shows. Sign someone, or move wrestlers over in Weekly shows.', act: 'shows' }); }
   if (big) a.push({ lv: 'good', ic: '🎆', t: `${bigName(G.week)} is THIS week`, d: 'Big event. Blow off the feuds that are ready.', go: 'book' });
   if (!G.card.length) a.push({ lv: 'info', ic: '📋', t: 'This week\'s card is empty', d: 'Tap Book show to build it, or use Auto-fill.', go: 'book' });
@@ -9187,7 +9250,7 @@ function avImg(w, s, lazy) {
 function wTags(w) {
   const t = [`<span class="tag ${w.align}">${w.align === 'face' ? 'Face' : 'Heel'}</span>`];
   if (isNW(w)) t.push(roleTag(w));
-  if (splitOn() && w.contract) t.push(w.both ? `<span class="tag">${ic('layers')} ${esc(brandLabel(w))}</span>` : `<span class="tag btag" style="${bVar(brandOf(w))}">${bDot(brandOf(w))}${esc(brandLabel(w))}</span>`);
+  if (rostersOn() && w.contract && (splitOn() || w.both || exOf(w))) t.push(w.both ? `<span class="tag">${ic('layers')} ${esc(brandLabel(w))}</span>` : `<span class="tag btag" style="${bVar(brandOf(w))}">${bDot(brandOf(w))}${esc(brandLabel(w))}</span>`);
   for (const ti of titlesOf(w.id)) t.push(belt(ti.short));
   if (G.leader === w.id && w.contract) t.push('<span class="tag">👑 Leader</span>');
   if (w.creative >= G.week && w.contract) t.push('<span class="tag">💼 Creative control</span>');
@@ -9626,7 +9689,7 @@ function viewBookCard() {
   if (dup.length) warn.push(`↔️ Booked twice: ${dup.map(nameOf).join(', ')}`);
   const tired = [...new Set(ppl.filter(id => W(id)?.fatigue >= 60))];
   if (tired.length) warn.push(`😮‍💨 Tired: ${tired.map(nameOf).join(', ')}`);
-  const offB = splitOn() && !big ? [...new Set(ppl1.filter(id => W(id)?.contract && !onBrand(W(id), wk)))] : [];
+  const offB = rostersOn() && !big ? [...new Set(ppl1.filter(id => W(id)?.contract && !onBrand(W(id), wk)))] : [];
   if (offB.length) warn.push(`↔️ From another show: ${offB.map(nameOf).join(', ')}`);
   const sg = big && sigOf(wk), sgMiss = sg && !sigBooked(card, sg);
   const ideal = big ? [6, 10] : [4, 8];
@@ -9776,14 +9839,14 @@ function viewRoster() {
   if (f === 'champs') list = list.filter(w => titlesOf(w.id).length);
   if (f === 'teams') list = list.filter(w => teamFor(w) || factionsOfW(w.id).length);
   if (f === 'unhappy') list = list.filter(w => w.morale < 45);
-  if (String(f).startsWith('b:')) list = list.filter(w => f === 'b:*' ? w.both : inBrand(w, f.slice(2)));
+  if (String(f).startsWith('b:')) list = list.filter(w => f === 'b:*' ? w.both : f === 'b:+' ? !exOf(w) : inBrand(w, f.slice(2)));
   if (q) list = list.filter(w => (w.name + ' ' + w.nick + ' ' + w.style).toLowerCase().includes(q));
   let s = UI.rosterSort;
   if (s === 'contract' && !CON()) s = 'pop';
   const rd = revDir('roster');
   list.sort((a, b) => rd * (s === 'wins' ? b.record.w - a.record.w : s === 'winpct' ? winPct(b) - winPct(a) : s === 'streak' ? (b.streak || 0) - (a.streak || 0) : s === 'name' ? a.name.localeCompare(b.name) : s === 'contract' ? a.contract.weeks - b.contract.weeks : s === 'morale' ? a.morale - b.morale : s === 'fatigue' ? b.fatigue - a.fatigue : b[s] - a[s]));
   const divs = DIVISIONS.filter(d => signed().some(w => (w.division || 'Open') === d));
-  const filt = `<div class="filters">${[['all', 'All'], ['teams', 'Teams & factions'], ['face', 'Faces'], ['heel', 'Heels'], ['champs', 'Champions'], ['injured', 'Injured'], ['unhappy', 'Unhappy'], ...(splitOn() ? SHOWS().map(x => ['b:' + x.id, bDot(x.id) + esc(brandName(x.id))]) : []), ...(divs.length > 1 ? divs.map(d => [d, d]) : [])].map(([k, l]) => `<button class="${f === k ? 'on' : ''}" data-act="rosterF" data-id="${k}">${l}</button>`).join('')}</div>`;
+  const filt = `<div class="filters">${[['all', 'All'], ['teams', 'Teams & factions'], ['face', 'Faces'], ['heel', 'Heels'], ['champs', 'Champions'], ['injured', 'Injured'], ['unhappy', 'Unhappy'], ...(splitOn() ? SHOWS().map(x => ['b:' + x.id, bDot(x.id) + esc(brandName(x.id))]) : exOn() ? [['b:+', 'Main roster'], ...exShows().map(x => ['b:' + x.id, bDot(x.id) + esc(brandName(x.id))])] : []), ...(divs.length > 1 ? divs.map(d => [d, d]) : [])].map(([k, l]) => `<button class="${f === k ? 'on' : ''}" data-act="rosterF" data-id="${k}">${l}</button>`).join('')}</div>`;
   return `
   ${tools}${tabs}
   <div class="row" style="margin-bottom:10px"><input type="search" placeholder="Search roster" aria-label="Search roster" value="${esc(UI.rosterQ)}" data-in="rosterQ" style="flex:1">
@@ -10107,6 +10170,7 @@ function renderModal() {
     case 'shows': return modalShows();
     case 'bdraft': return modalBDraft(m);
     case 'bothPick': return modalBothPick(m);
+    case 'exPick': return modalExPick(m);
     case 'btrade': return modalBTrade(m.tr);
     case 'bcol': return modalBCol(m.id);
     case 'live': return liveScreen(m);
@@ -10873,7 +10937,7 @@ function renderPicker() {
   const onCard = new Set(BK().filter(s => s.id !== UI.modal?.draft?.id).flatMap(segPeople));
   const inDraft = p.others || new Set();
   let list = signed().filter(w => !w.away);
-  const brandF = splitOn() && !isBig(UI.selWeek) && !p.free;
+  const brandF = rostersOn() && !isBig(UI.selWeek) && !p.free;
   if (brandF && !p.allB) list = list.filter(w => onBrand(w));
   if (p.free) list = G.wrestlers.filter(w => !w.away);
   // per-appearance talent has its own tab in the match and segment picker
@@ -10937,6 +11001,7 @@ function modalWrestler(m) {
      ${w.rip ? '' : statLine('Mood', w.morale, w.morale < 35 ? 'var(--bad)' : 'var(--good)') + statLine('Fatigue', w.fatigue, w.fatigue >= 60 ? 'var(--bad)' : 'var(--info)')}
      <div class="row small" style="margin-top:8px"><span class="muted sp">Record</span><b>${w.record.w}W – ${w.record.l}L${w.record.d ? ' – ' + w.record.d + 'D' : ''} · ${Math.round(winPct(w) * 100)}%</b></div>
      <div class="row small"><span class="muted sp">Last 5</span>${formChips(w)}${w.streak >= 2 ? ` <b style="margin-left:6px;color:var(--good)">W${w.streak}</b>` : w.streak <= -2 ? ` <b style="margin-left:6px;color:var(--bad)">L${-w.streak}</b>` : ''}</div>
+     ${exOn() && w.contract ? `<div class="row small"><span class="muted sp">Roster</span><select data-in="wBrand" data-id="${w.id}" style="width:auto;padding:4px 8px"><option value="${esc(mainShowId())}" ${!w.both && !exOf(w) ? 'selected' : ''}>Main roster</option>${exShows().map(x => `<option value="${esc(x.id)}" ${!w.both && exOf(w) === x.id ? 'selected' : ''}>${esc(brandName(x.id))} only</option>`).join('')}<option value="*" ${w.both ? 'selected' : ''}>Free agent (every show)</option></select></div>` : ''}
      ${splitOn() && w.contract ? `<div class="row small"><span class="muted sp">Show</span><select data-in="wBrand" data-id="${w.id}" style="width:auto;padding:4px 8px">${SHOWS().map(x => `<option value="${esc(x.id)}" ${!w.both && brandOf(w) === x.id ? 'selected' : ''}>${esc(brandName(x.id))}</option>`).join('')}<option value="*" ${w.both ? 'selected' : ''}>Free agent (${allBrands(0)})</option></select></div>` : ''}
      ${w.retired ? '' : `<div class="row small" style="margin:6px 0 4px"><span class="muted sp">Job</span></div><div class="seg-ctl" style="margin-bottom:6px"><button class="${isNW(w) ? '' : 'on'}" data-act="roleSw" data-id="wrestler" aria-pressed="${!isNW(w)}">🤼 Wrestles</button><button class="${isNW(w) ? 'on' : ''}" data-act="roleSw" data-id="${isNW(w) ? roleOf(w) : 'manager'}" aria-pressed="${isNW(w)}">💼 Doesn't wrestle</button></div>
      ${isNW(w) ? `<label class="f" style="margin-bottom:4px"><span>Role</span><select data-in="wRole" data-id="${w.id}">${Object.entries(ROLES).filter(([k]) => k !== 'wrestler').map(([k, x]) => `<option value="${k}" ${roleOf(w) === k ? 'selected' : ''}>${x.n}</option>`).join('')}</select></label><div class="tiny muted" style="margin-bottom:8px">${esc(ROLES[roleOf(w)].d)} ${offTV(w) ? '' : 'Never booked in a match, auto-filled, ranked or given a title.'}</div>` : ''}`}
@@ -11774,6 +11839,8 @@ function bdPane(m) {
     ${!wiz && !m.isNew && G.titles.some(t => t.id === d.id) ? titleExtras(d) : ''}
     ${!wiz && splitOn() ? `<div class="bd-lab">Brand</div><div class="seg-ctl">${[...SHOWS().map(x => [x.id, brandName(x.id)]), ['', 'Shared']].map(([k, l]) => `<button class="${(showById(d.brand) ? d.brand : '') === k ? 'on' : ''}" data-act="trBrand" data-id="${esc(k)}" aria-pressed="${(showById(d.brand) ? d.brand : '') === k}">${esc(l)}</button>`).join('')}</div>
     <div class="tiny muted" style="margin-top:4px">${showById(d.brand) ? `Defended on ${esc(brandName(d.brand))} and at big events.` : 'Shared titles can be defended on any show.'}</div>` : ''}
+    ${!wiz && exOn() ? `<div class="bd-lab">Roster</div><div class="seg-ctl">${[['', 'Main roster'], ...exShows().map(x => [x.id, brandName(x.id)])].map(([k, l]) => { const cur = exShow(showById(d.brand)) ? d.brand : ''; return `<button class="${cur === k ? 'on' : ''}" data-act="trBrand" data-id="${esc(k)}" aria-pressed="${cur === k}">${esc(l)}</button>`; }).join('')}</div>
+    <div class="tiny muted" style="margin-top:4px">${exShow(showById(d.brand)) ? `Defended on ${esc(brandName(d.brand))}${showById(d.brand).lock ? '' : ', the other shows'} and at big events.` : 'Defended on the shows that use the main roster, and at big events.'}</div>` : ''}
     <div class="tiny muted" style="margin-top:10px">Prestige ${m.isNew ? 'starts at' : 'now'} <b>${Math.round(d.prestige)}</b>. It rises with great title matches and falls when the belt is ignored.</div>
     ${wiz ? '' : `<div class="side"><div class="lbl">Champion${tsz(d) > 1 ? 's' : ''}</div>${chipsFor(d.holder, 'holder', tsz(d))}</div>
     <div class="side"><div class="lbl">Contenders you pick</div>${chipsFor(d.contenders || [], 'contenders', 3)}<div class="tiny muted" style="margin-top:4px">Your picks go first, in order. The rest rank by record.</div></div>
@@ -12034,7 +12101,7 @@ const A = {
   rrMove(id, to) {
     const r = RV(UI.modal.id), w = r?.roster.find(x => x.id === id); if (!w || !to) return;
     outOfRival(w, r);
-    if (to === 'me') { w.contract = { salary: CON() ? askFor(w, 52) : 0, weeks: 52 }; w.joined = G.week; w.lastBooked = G.week; w.morale = 70; if (splitOn()) w.brand = brandHere(); G.wrestlers.push(w); }
+    if (to === 'me') { w.contract = { salary: CON() ? askFor(w, 52) : 0, weeks: 52 }; w.joined = G.week; w.lastBooked = G.week; w.morale = 70; signTo(w); G.wrestlers.push(w); }
     else { const x = RV(to); if (!x) { w.contract = null; G.wrestlers.push(w); } else { x.roster.push(rivWrestler(w, x)); setRivalChamp(x); } }
     commit(`${w.name} moved.`);
   },
@@ -12463,6 +12530,10 @@ const A = {
   bdFinish() { const m = UI.modal; if (bdPool(m).length && !bdAllDone(m)) return; bdApply(m); delete G.bdDraft; UI.modal = null; UI.tab = 'office'; UI.faTab = 'brands'; commit('The brand draft is done.'); },
   brandBoth(id) { const w = W(id); if (!w?.contract) return; const pick = UI.modal?.type === 'bothPick'; w.both = !w.both; if (!w.both) delete w.both; if (pick) UI.modal = null; commit(w.both ? `${w.name} now works ${allBrands(0)}.` : `${w.name} now works ${brandName(brandOf(w))} only.`); },
   brandBothPick() { openModal({ type: 'bothPick', q: '' }); },
+  exPick(id) { if (exShow(showById(id))) openModal({ type: 'exPick', id, q: '' }); },
+  exTog(id) { const m = UI.modal, w = W(id); if (m?.type !== 'exPick' || !w?.contract || !exShow(showById(m.id))) return; const on = exOf(w) === m.id; delete w.both;
+    if (on) delete w.brand; else w.brand = m.id;
+    commit(); },
   brandRoster(id) { UI.modal = null; UI.tab = 'roster'; UI.rosterF = 'b:' + id; render(); pageTop(); },
   coSwitch(id) { if (!G.cos?.some(c => c.coId === id)) return; switchCo(id); UI.modal = null; UI.tab = 'book'; UI.selWeek = G.week; UI.calMonth = UI.calWkv = null; save(); render(); pageTop(); toast(`Now booking ${G.promo.name}.`); },
   coAdd() { if ((G.cos || []).length + 1 >= MAX_COS) return toast(`A world can have up to ${MAX_COS} companies.`); confirmBox('Start another company?', `It joins this world and shares indie stars, rival promotions and the calendar with ${G.promo.name}. Every company you run puts on a show each week.`, 'Start it', () => { UI.modal = null; wizStart(true); }); },
@@ -14146,7 +14217,7 @@ function worldCo(r) {
   // a player's company keeps its show night, other weekly shows, by-month big events and signature matches
   if (r.day != null) c.day = clamp(+r.day || 0, 0, 6);
   if (r.months?.some(Boolean)) c.months = cleanMonths(r.months);
-  if (r.wkShows?.length) { c.wkShows = r.wkShows.map(x => ({ name: x.name, day: x.day, ...(safeColor(x.col) ? { col: x.col } : {}) })); c.split = !!r.split; if (safeColor(r.scol)) c.scol = r.scol; }
+  if (r.wkShows?.length) { c.wkShows = r.wkShows.map(x => ({ name: x.name, day: x.day, ...exKeep(x), ...(safeColor(x.col) ? { col: x.col } : {}) })); c.split = !!r.split; if (safeColor(r.scol)) c.scol = r.scol; }
   if (r.sigs?.length) c.sigs = r.sigs.map(x => ({ name: x.name, mt: x.mt || '', gm: x.gm || '' }));
   if (r.house) c.house = { n: clamp(Math.floor(+r.house.n) || 0, 0, HS_MAX), crew: Object.hasOwn(HS_CREW, r.house.crew) ? r.house.crew : 'dev' };
   // tag teams, trios teams and factions travel as member ids from this company's roster
@@ -14166,17 +14237,17 @@ function coAsRival(g) {
   const r = { id: uid(), name: g.promo.name, short: abbr(g.promo.name), color: g.promo.color, prestige: clamp(+g.promo.prestige || 40, 1, 100), fans: +g.fans || 20000, show: shs[0].name || g.promo.show, day: clamp(+shs[0].day || 0, 0, 6), roster: [], champId: null, last: 0, hist: [], custom: true, born: 1, money: MON() ? +g.money || 0 : (+g.fans || 20000) * 5, ppvs: (g.bigEvents || []).slice(0, 12) };
   if (r.ppvs.length) r.bigOne = g === G ? bigOne() : r.ppvs.includes(g.bigOne) ? g.bigOne : r.ppvs[r.ppvs.length - 1];
   if (monthMode(g.bigMonths, g.settings || G.settings)) r.months = cleanMonths(g.bigMonths);
-  r.wkShows = shs.slice(1, MAX_SHOWS).map(x => ({ name: x.name || 'Weekly Show', day: clamp(+x.day || 0, 0, 6), ...(safeColor(x.col) ? { col: x.col } : {}) })); r.split = !!g.split;
+  r.wkShows = shs.slice(1, MAX_SHOWS).map(x => ({ name: x.name || 'Weekly Show', day: clamp(+x.day || 0, 0, 6), ...(g.split ? {} : exKeep(x)), ...(safeColor(x.col) ? { col: x.col } : {}) })); r.split = !!g.split;
   if (safeColor(shs[0].col)) r.scol = shs[0].col; // brand colours come along with the brands
   if (g.house?.n || (g.house?.crew && g.house.crew !== 'dev')) r.house = { n: g.house.n || 0, crew: g.house.crew || 'dev' }; // its house show plan
   r.sigs = (g.ppvSig || []).filter(x => x && (x.mt || x.gm)).slice(0, 24).map(x => ({ name: x.name, mt: x.mt || '', gm: x.gm || '' }));
   const a = k => avg(ros.map(w => +w[k] || 0));
   r.phil = a('ring') > a('cha') + 6 ? 'work' : a('cha') + a('mic') > a('ring') * 2 + 8 ? 'ent' : avg(ros.map(w => +w.age || 28)) < 27 ? 'stars' : 'vets';
   // with the brand split on, each wrestler and belt remembers its show by position, since show ids are new in every game
-  const brandAt = id => g.split && shs.length > 1 ? Math.max(0, shs.findIndex(s => s.id === id)) : null;
+  const brandAt = id => { if (shs.length < 2) return null; const i = shs.findIndex(s => s.id === id); return g.split ? Math.max(0, i) : i > 0 && shs[i].excl ? i : null; };
   for (const w of ros) { const x = JSON.parse(JSON.stringify(w)); x.rival = r.id; x.rWeeks = clamp(w.contract?.weeks || 52, 8, 156); x.rSal = w.contract?.salary || 0; if (w.contract?.indie) x.rIndie = true; if (w.contract?.dates) x.rDates = w.contract.dates; delete x.contract; const bi = brandAt(w.brand); if (bi != null) { x.bi = bi; if (w.both) x.both = true; } r.roster.push(x); }
   const sing = (g.titles || []).filter(t => !t.tag), teamT = (g.titles || []).filter(t => tsz(t) > 1).slice(0, WORLD_TITLES / 2);
-  const look = t => ({ ...(t.belt ? { belt: t.belt } : {}), ...(safePhoto(t.photo) ? { photo: t.photo } : {}), ...titleRules(t), ...(g.split && shs.length > 1 && shs.some(s => s.id === t.brand) ? { bi: shs.findIndex(s => s.id === t.brand) } : {}) });
+  const look = t => ({ ...(t.belt ? { belt: t.belt } : {}), ...(safePhoto(t.photo) ? { photo: t.photo } : {}), ...titleRules(t), ...(brandAt(t.brand) != null && shs.some(s => s.id === t.brand) ? { bi: brandAt(t.brand) } : {}) });
   r.titles = sing.slice(0, WORLD_TITLES - teamT.length).map((t, i) => ({ id: t.id, name: t.name, short: t.short, ...look(t), ...(+t.prestige ? { pres: clamp(Math.round(+t.prestige), 1, 100) } : {}), div: /wom[ae]n/i.test(t.name) || t.division === "Women's" ? "Women's" : '', mid: i > 0 && !/wom[ae]n/i.test(t.name), holder: t.holder.filter(id => r.roster.some(w => w.id === id)).slice(0, 1), since: 1, d: 0, reigns: (t.reigns || []).map(x => ({ nm: x.nm, from: 1, to: x.to ? 1 : 0, d: x.d || 0 })).slice(-10) }));
   if (r.titles.length && r.titles.every(t => t.mid || t.div)) r.titles[0].mid = false;
   if (r.titles.length) r.tset = true; // the company's own belts: don't add generic ones on top
@@ -14241,7 +14312,7 @@ function cleanWorld(raw) {
     // show names and big event setup, so whoever takes this company over keeps them
     if (r.day != null) r.day = clamp(Math.floor(+r.day) || 0, 0, 6); else delete r.day;
     if (Array.isArray(r.months) && r.months.some(Boolean)) r.months = cleanMonths(r.months.map(x => maskRude(String(x || '')))); else delete r.months;
-    r.wkShows = (Array.isArray(r.wkShows) ? r.wkShows : []).slice(0, MAX_SHOWS - 1).map(x => ({ name: maskRude(ppvList(x?.name)[0] || ''), day: clamp(Math.floor(+x?.day) || 0, 0, 6), ...(safeColor(x?.col) ? { col: x.col } : {}) })).filter(x => x.name);
+    r.wkShows = (Array.isArray(r.wkShows) ? r.wkShows : []).slice(0, MAX_SHOWS - 1).map(x => ({ name: maskRude(ppvList(x?.name)[0] || ''), day: clamp(Math.floor(+x?.day) || 0, 0, 6), ...exKeep(x), ...(safeColor(x?.col) ? { col: x.col } : {}) })).filter(x => x.name);
     if (!safeColor(r.scol)) delete r.scol;
     if (!r.wkShows.length) { delete r.wkShows; delete r.split; } else r.split = !!r.split;
     r.sigs = (Array.isArray(r.sigs) ? r.sigs : []).slice(0, 24).map(x => ({ name: ppvList(x?.name)[0] || '', mt: cmName(x?.mt), gm: cmName(x?.gm) })).filter(x => x.name && (x.mt || x.gm));
@@ -14744,7 +14815,7 @@ function wizTake(z, take) {
   if (take.day != null) z.day = clamp(+take.day || 0, 0, 6);
   const mo = !!take.months?.some(Boolean);
   z.mode = mo ? 'month' : 'weeks'; z.months = mo ? cleanMonths(take.months) : Array(12).fill(''); z.ppv = mo ? '' : (take.ppvs || []).join('\n');
-  z.extra = (take.wkShows || []).slice(0, MAX_SHOWS - 1).map(x => ({ name: x.name, day: clamp(+x.day || 0, 0, 6), ...(safeColor(x.col) ? { col: x.col } : {}) })); z.split = !!take.split && z.extra.length > 0; z.showCol = safeColor(take.scol);
+  z.extra = (take.wkShows || []).slice(0, MAX_SHOWS - 1).map(x => ({ name: x.name, day: clamp(+x.day || 0, 0, 6), ...exKeep(x), ...(safeColor(x.col) ? { col: x.col } : {}) })); z.split = !!take.split && z.extra.length > 0; z.showCol = safeColor(take.scol);
   z.sig = Object.fromEntries((take.sigs || []).map(x => [x.name, x.mt ? 'mt:' + x.mt : 'gm:' + x.gm]));
   if (take.house && typeof take.house === 'object') z.house = { n: take.house.n, crew: take.house.crew }; else delete z.house;
   z.step = 'budget';
@@ -14752,8 +14823,8 @@ function wizTake(z, take) {
 // a company taken over from a shared world keeps its brand rosters and title brands, which travel by show position.
 // Returns true when anyone was placed (so there's no brand draft); always clears the travel fields.
 function worldBrands() {
-  const sh = SHOWS(), on = splitOn(), at = v => on && Number.isInteger(v) && v > 0 && sh[v] ? sh[v].id : null; let n = 0;
-  for (const w of G.wrestlers) { if (w.bi != null) { const id = at(w.bi); if (id) { w.brand = id; n++; } else if (on && w.bi === 0) { w.brand = sh[0].id; n++; } if (!on) delete w.both; delete w.bi; } }
+  const sh = SHOWS(), on = splitOn(), at = v => (on || exShow(sh[v])) && Number.isInteger(v) && v > 0 && sh[v] ? sh[v].id : null; let n = 0;
+  for (const w of G.wrestlers) { if (w.bi != null) { const id = at(w.bi); if (id) { w.brand = id; n++; } else if (on && w.bi === 0) { w.brand = sh[0].id; n++; } if (!on && !exOn()) delete w.both; delete w.bi; } }
   for (const t of G.titles) if (t.bi != null) { const id = at(t.bi); if (id) t.brand = id; else if (on && t.bi === 0) t.brand = sh[0].id; delete t.bi; }
   return n > 0 && sh.slice(1).some(x => G.wrestlers.some(w => w.brand === x.id));
 }
@@ -14894,7 +14965,7 @@ function scrubGame(raw) {
     if (!g.promo || typeof g.promo !== 'object' || Array.isArray(g.promo)) g.promo = { name: 'Promotion', show: 'Weekly Show', prestige: 40 };
     const fixFut = f => { const o = {}; if (f && typeof f === 'object') for (const k of Object.keys(f)) if (/^\d{1,6}$/.test(k)) o[k] = fixCard(f[k]); return o; };
     g.shows = (Array.isArray(g.shows) ? g.shows : []).filter(x => x && typeof x === 'object' && !Array.isArray(x) && x.id).slice(0, MAX_SHOWS)
-      .map(x => ({ id: x.id, name: String(x.name || 'Weekly Show').slice(0, 40), day: clamp(Math.floor(+x.day) || 0, 0, 6), ...(x.nextDay != null && Number.isFinite(+x.nextDay) ? { nextDay: clamp(Math.floor(+x.nextDay), 0, 6) } : {}), ran: +x.ran || 0, auto: !!x.auto, ...(safeColor(x.col) ? { col: x.col } : {}), ...(x.card ? { card: fixCard(x.card) } : {}), ...(x.future ? { future: fixFut(x.future) } : {}), ...(x.wk != null ? { wk: +x.wk || 0 } : {}), ...(tvClean(x.tv) ? { tv: tvClean(x.tv) } : {}), ...(Array.isArray(x.tvO) && x.tvO.length ? { tvO: x.tvO.slice(0, 3).map(tvClean).filter(Boolean), tvOWk: Math.floor(+x.tvOWk) || 0 } : {}) }));
+      .map(x => ({ id: x.id, name: String(x.name || 'Weekly Show').slice(0, 40), day: clamp(Math.floor(+x.day) || 0, 0, 6), ...(x.nextDay != null && Number.isFinite(+x.nextDay) ? { nextDay: clamp(Math.floor(+x.nextDay), 0, 6) } : {}), ran: +x.ran || 0, auto: !!x.auto, ...exKeep(x), ...(safeColor(x.col) ? { col: x.col } : {}), ...(x.card ? { card: fixCard(x.card) } : {}), ...(x.future ? { future: fixFut(x.future) } : {}), ...(x.wk != null ? { wk: +x.wk || 0 } : {}), ...(tvClean(x.tv) ? { tv: tvClean(x.tv) } : {}), ...(Array.isArray(x.tvO) && x.tvO.length ? { tvO: x.tvO.slice(0, 3).map(tvClean).filter(Boolean), tvOWk: Math.floor(+x.tvOWk) || 0 } : {}) }));
     if (!g.shows.length) delete g.shows;
     if (g.bigShow && typeof g.bigShow === 'object') { const b = g.bigShow; g.bigShow = { ran: +b.ran || 0, ...(b.card ? { card: fixCard(b.card) } : {}), ...(b.future ? { future: fixFut(b.future) } : {}), ...(b.wk != null ? { wk: +b.wk || 0 } : {}), name: String(b.name || 'Big Event').slice(0, 40), day: bigDayOf({ bigDay: b.day }) }; } else delete g.bigShow;
     g.split = !!g.split; if (g.ord != null) g.ord = +g.ord || 0;
@@ -17811,7 +17882,7 @@ function graduate(w) {
   delete w.trainee;
   w.joined = G.week; w.lastBooked = G.week; w.morale = clamp(w.morale + 10, 0, 100); w.division ||= 'Open';
   w.contract = { salary: CON() ? Math.max(500, Math.round(asking(w) * 0.6 / 100) * 100) : 0, weeks: 104 };
-  if (splitOn()) w.brand = brandHere();
+  signTo(w);
   G.wrestlers.push(w);
   news(`🎓 ${w.name} graduated from the ${G.promo.name} school and signed a 2-year rookie deal.`, 'contract');
 }
@@ -18600,7 +18671,7 @@ function wizFinish() {
   const names = new Set([G.promo.show]);
   for (const x of (z.extra || []).slice(0, MAX_SHOWS - 1)) {
     let n = String(x.name || '').trim().replace(/[<>`"]/g, '').slice(0, 40) || SHOW_WORDS.map(w => `${DAYS[x.day]} Night ${w}`).find(w => !names.has(w)) || `${DAYS[x.day]} Show`;
-    names.add(n); G.shows.push({ id: uid(), name: n, day: clamp(+x.day || 0, 0, 6), ran: 0, card: [], future: {}, wk: G.week, ...(safeColor(x.col) ? { col: x.col } : {}) });
+    names.add(n); G.shows.push({ id: uid(), name: n, day: clamp(+x.day || 0, 0, 6), ran: 0, card: [], future: {}, wk: G.week, ...exKeep(x), ...(safeColor(x.col) ? { col: x.col } : {}) });
   }
   if (safeColor(z.showCol)) SHOWS()[0].col = z.showCol;
   if (manyShows()) { G.split = !!z.split; if (!worldBrands() && G.split) brandDraft(); news(`📺 ${G.promo.name} runs ${SHOWS().length} weekly shows: ${SHOWS().map(x => x.name).join(', ')}.`, 'office'); }
@@ -19235,6 +19306,7 @@ document.addEventListener('input', e => {
     const k = el.dataset.in, v = el.value;
     if (k === 'rosterQ') { UI.rosterQ = v; debRender(el, e); }
     else if (k === 'bothQ' && UI.modal?.type === 'bothPick') { UI.modal.q = v; debRender(el, e); }
+    else if (k === 'exQ' && UI.modal?.type === 'exPick') { UI.modal.q = v; debRender(el, e); }
     else if (k === 'faQ') { UI.faQ = v; debRender(el, e); }
     else if (k === 'pickQ') { UI.picker.q = v; debRender(el, e); }
     else if (k === 'bdQ' && UI.modal?.type === 'bdraft') { UI.modal.q = v; debRender(el, e); }
@@ -19328,11 +19400,20 @@ document.addEventListener('change', e => {
     else if (k === 'faSort') { UI.faSort = el.value; try { localStorage.setItem('bookit-faSort', el.value); } catch (e) { } render(); }
     else if (k === 'shDay') { const x = showById(el.dataset.id); if (x) { const nm = x.id === G.showId ? G.promo.show : x.name; commit(setNight(x, el.value) === 'later' ? `${nm} moves to ${DAYS[x.nextDay]}s from next week. That night has already gone by this week.` : undefined); } }
     else if (k === 'bColOwn') { const x = showById(el.dataset.id), c = safeColor(el.value.toLowerCase()); if (x && c) { x.col = c; commit(); } }
+    else if (k === 'shExcl') { const x = showById(el.dataset.id); if (x && x.id !== mainShowId()) { const was = exOn(); x.excl = el.checked; if (!x.excl) { delete x.excl; delete x.lock; }
+        // a fresh exclusive roster starts empty (no leftovers from an old brand split); turning it off sends its wrestlers back to the main roster
+        for (const w of G.wrestlers) if (w.brand === x.id) delete w.brand;
+        if (!x.excl) for (const t of G.titles) if (t.brand === x.id) t.brand = '';
+        if (!was && exOn()) UI.rosterF = 'all';
+        commit(x.excl ? `${brandName(x.id)} now has its own roster. Add wrestlers to it in Office → Brands.` : `${brandName(x.id)} uses the main roster again.`); } }
+    else if (k === 'shLock') { const x = showById(el.dataset.id); if (x) { x.lock = !el.checked; if (!x.lock) delete x.lock; commit(x.lock ? `${brandName(x.id)} wrestlers stay on ${brandName(x.id)}.` : `${brandName(x.id)} wrestlers can also work the other shows.`); } }
     else if (k === 'shAuto') { const x = showById(el.dataset.id); if (x) { if (el.checked && weekUnits().filter(u => !u.auto).length <= 1) { el.checked = false; return toast('Keep at least one show to book yourself.'); } x.auto = el.checked; commit(el.checked ? `${x.id === G.showId ? G.promo.show : x.name} will book itself.` : ''); } }
     else if (k === 'split') { G.split = el.checked; if (G.split && !signed().some(w => showById(w.brand) && w.brand !== mainShowId())) brandDraft(); commit(G.split ? 'Brand split on. Each show has its own roster.' : 'Brand split off. Everyone works every show.'); }
     else if (k === 'tBrand') { const t = G.titles.find(x => x.id === el.dataset.id); if (t) { t.brand = showById(el.value) ? el.value : ''; commit(); } }
     else if (k === 'wRole') { const r = setRole(W(el.dataset.id), el.value); if (r?.no) { toast(r.no); render(); } else if (r) commit(r.msg); }
     else if (k === 'wBrand') { const w = W(el.dataset.id); if (w && el.value === '*') { w.both = true; commit(`${w.name} now works ${allBrands(0)}.`); }
+      else if (w && showById(el.value) && exOn()) { delete w.both; w.brand = el.value; const ex = exOf(w);
+        commit(ex ? `${w.name} now works ${brandName(ex)}.` : `${w.name} joins the main roster.`); }
       else if (w && showById(el.value)) { delete w.both; w.brand = el.value; for (const t of titlesOf(w.id)) if (showById(t.brand) && t.brand !== w.brand && t.holder.length === 1) t.brand = w.brand; commit(`${w.name} now works ${brandName(w.brand)}.`); } }
     else if (k === 'bigEvery') {
       if (el.value === 'month') { G.settings.bigMode = 'month'; G.bigMonths = cleanMonths(G.bigMonths); if (!G.bigMonths.some(Boolean)) { G.bigMonths = cleanMonths(G.bigEvents.slice(0, 12)); G.bigEvents = monthNames(G.bigMonths); } }
@@ -19571,7 +19652,7 @@ const MUSIC = (() => {
 document.addEventListener('visibilitychange', () => MUSIC.sync());
 
 // ---------- crash safety ----------
-const VERSION = '1.9.122';
+const VERSION = '1.9.123';
 const SUBREDDIT = 'https://www.reddit.com/r/BookItSim/'; // the player community on Reddit
 const subBtn = (cls = 'btn block') => `<a class="${cls}" href="${SUBREDDIT}" target="_blank" rel="noopener noreferrer" data-act="subreddit">${ic('message')} Join r/BookItSim on Reddit</a>`;
 const WHATS_NEW = [
