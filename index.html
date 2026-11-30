@@ -2306,7 +2306,7 @@ function newGame(opts) {
     money: BUDG(diff).money, difficulty: diff,
     fans: BUDG(diff).fans, tv: BUDG(diff).tv, tvWeeks: 26,
     wrestlers: [], titles: [], stories: [], card: [], future: {}, news: [], history: [], todos: [], notebook: '',
-    settings: { injuries: true, finances: opts.finances !== false, contracts: opts.contracts !== false, persona: opts.persona !== false, deep: !!opts.deep, bigEvery: 4, less: {}, difficulty: Object.hasOwn(DIFF, String(opts.challenge)) ? opts.challenge : 'normal' }, bigEvents: BIG_EVENTS.slice(),
+    settings: { injuries: true, finances: opts.finances !== false, contracts: opts.contracts !== false, persona: opts.persona !== false, ...(opts.shared === false ? { shared: false } : {}), deep: !!opts.deep, bigEvery: 4, less: {}, difficulty: Object.hasOwn(DIFF, String(opts.challenge)) ? opts.challenge : 'normal' }, bigEvents: BIG_EVENTS.slice(),
     booker: { xp: 0, trophies: {}, goals: [], goalsWk: 0, done: 0, events: 0, cxp: 0, coPaid: 1, perks: [] }, event: null,
     teams: [], factions: [], tourneys: [], awards: [], prizes: [], popAt: {}, rankPrev: {}
   };
@@ -5258,7 +5258,7 @@ function endOfWeek(card, world = true) {
   if (world) tvRivWeek();
   tvWeek();
   teamPayWeek();
-  relWeek(booked); personaWeek(booked);
+  relWeek(booked); personaWeek(booked); nxWeek();
   // to-dos about one week, or about the first big event, tidy themselves away once that moment has passed
   for (const t of G.todos || []) { if (t.done) continue; if (t.auto === 'bigEvent' && G.history.some(h => h.big)) t.done = true; else if (!t.auto && /this week/.test(t.t)) { if (t.wk == null) t.wk = G.week; else if (G.week > t.wk) t.done = true; } }
   // the phone keeps its badge for things that need you: old chit-chat and offers that ran out are filed as read
@@ -5649,9 +5649,9 @@ function setRivalChamp(r) {
   r.champId = r.titles.find(t => !t.mid && !t.div && rN(t) === 1)?.holder[0] || null;
 }
 const pushB = (r, w) => r.push?.some(p => p.id === w.id) ? 22 : 0;
-function rivWrestler(w, r) { w.contract = null; delete w.courted; delete w._ask; delete w.loan; delete w.loanUntil; w.rival = r.id; w.rWeeks = rint(26, 156); w.division ||= 'Open'; w.rSal = rSalFor(r, w); w.record ||= { w: 0, l: 0, d: 0 }; return w; }
+function rivWrestler(w, r) { w.contract = null; delete w.rNx; delete w.nxSince; delete w.nxWith; delete w.courted; delete w._ask; delete w.loan; delete w.loanUntil; w.rival = r.id; w.rWeeks = rint(26, 156); w.division ||= 'Open'; w.rSal = rSalFor(r, w); w.record ||= { w: 0, l: 0, d: 0 }; return w; }
 // a wrestler leaves an AI company: for a free agent pool, another company, or your roster
-function outOfRival(w, r) { r.roster = r.roster.filter(x => x !== w); delete w.rival; delete w.rWeeks; delete w.rSal; r.feuds = r.feuds.filter(f => f.a !== w.id && f.b !== w.id); r.push = r.push.filter(p => p.id !== w.id); setRivalChamp(r); }
+function outOfRival(w, r) { r.roster = r.roster.filter(x => x !== w); delete w.rNx; delete w.rival; delete w.rWeeks; delete w.rSal; r.feuds = r.feuds.filter(f => f.a !== w.id && f.b !== w.id); r.push = r.push.filter(p => p.id !== w.id); setRivalChamp(r); }
 function fillRival(r, n) { for (let i = 0; i < n; i++) r.roster.push(rivWrestler(makeWrestler(randomName(), '', null, null, rnd(0.1, 0.8)), r)); setRivalChamp(r); }
 const syncRivals = () => { G.rivals = (G.rivalPromos || []).map(r => r.name); };
 function ensureRivals() {
@@ -5849,9 +5849,11 @@ function rivalMoves(r) {
     const pool = freeAgents().filter(w => canSignR(r, w)), list = needs.length ? pool.filter(w => needs.some(n => n.f(w))) : pool;
     const w = (list.length ? list : pool).sort((a, b) => wantR(r, b, needs) - wantR(r, a, needs))[0];
     if (w && wantR(r, w, needs) > 35) {
-      G.wrestlers = G.wrestlers.filter(x => x !== w); r.roster.push(rivWrestler(w, r)); rivTitles(r); setRivalChamp(r);
+      G.wrestlers = G.wrestlers.filter(x => x !== w); r.roster.push(rivWrestler(w, r));
+      if (nxShares(r) && Math.random() < .5) { w.rNx = 1; w.nxSince = G.week; w.rSal = Math.round(w.rSal * NX_PAY); }
+      rivTitles(r); setRivalChamp(r);
       const n = needs.find(n => n.f(w));
-      wnews(`🖊️ ${r.name} signed indie star ${w.name}${n ? `. They needed ${n.l}` : ''}.`, r, w.pop >= 55);
+      wnews(`🖊️ ${r.name} signed indie star ${w.name}${w.rNx ? ' to a non-exclusive deal' : ''}${n ? `. They needed ${n.l}` : ''}.`, r, w.pop >= 55);
     }
   }
   // a rich company that needs a star goes shopping at a smaller rival
@@ -5882,6 +5884,7 @@ function rivalBooks(r, big) {
   r.fans = Math.max(500, Math.round(r.fans * (1 + (r.last - par) / 1500 + (big ? (r.last - par) / 2500 : 0))));
   r.red = r.money < 0 ? r.red + 1 : 0;
   const t1 = tierOf(r);
+  if (t1 !== t0 && tierIx(r) > NX_TOP && r.roster.some(w => w.rNx)) { for (const w of r.roster) delete w.rNx; wnews(`🖊️ ${r.name} is too big for shared talent now. Its non-exclusive wrestlers are exclusive from here on.`, r); }
   if (t1 !== t0) wnews(TIERS.findIndex(t => t[0] === t1) > TIERS.findIndex(t => t[0] === t0) ? `📈 ${r.name} has grown into a ${t1.toLowerCase()} promotion.` : `📉 ${r.name} has shrunk to a ${t1.toLowerCase()} promotion.`, r, true);
 }
 function closeRival(r, why) {
@@ -6035,6 +6038,134 @@ function guestTick() {
     if (d.until < G.week) { news(`💰 ${w.name}'s per-appearance deal ended after ${d.apps || 0} appearance${d.apps === 1 ? '' : 's'}.`, 'contract'); return false; }
     return true;
   });
+}
+// ---------- non-exclusive contracts ----------
+// Small companies (Indie and Regional) can sign wrestlers non-exclusive: the deal costs about 30% less, and the wrestler
+// can also sign non-exclusive deals with other companies the same size or smaller, never bigger ones. Each company
+// chooses whether it shares talent (G.settings.shared for you, r.nxOk for AI companies).
+// Your deals: w.contract.nx = the size you were when you signed (0 Indie, 1 Regional), w.contract.nxWk = signing week.
+// w.nxWith [{id, wk}] = AI companies that also have them on a non-exclusive deal, and since when.
+// An AI company's non-exclusive wrestler: w.rNx on their roster, w.nxSince. They're listed in your Indie Stars.
+// The first contract wins a double booking: the other company loses them that night, gets a text, and a card that
+// was booked in advance loses hype for the replacement.
+const NX_TOP = 1, NX_PAY = 0.7;
+const myTier = () => tierIx({ fans: G.fans });
+const sharedOn = () => CON() && G.settings?.shared !== false;
+const nxOffer = () => sharedOn() && myTier() <= NX_TOP;
+const nxOn = w => CON() && w?.contract?.nx != null;
+const nxDownTxt = i => TIERS.slice(0, clamp(i, 0, NX_TOP) + 1).map(t => t[0]).join(' and ');
+const nxShares = r => !!r && tierIx(r) <= NX_TOP && (r.nxOk ??= Math.random() < .65 ? 1 : 0) === 1;
+// a non-exclusive wrestler on an AI company's roster (they aren't in G.wrestlers until you sign them)
+function nxRW(id) { if (id == null) return null; for (const r of G?.rivalPromos || []) for (const w of r.roster) if (w.id === id && w.rNx) return w; return null; }
+const WN = id => W(id) || nxRW(id);
+const nxCan = r => !!r && myTier() <= tierIx(r);
+const rHolds = (r, w) => (r.titles || []).some(t => t.holder.includes(w.id));
+// AI companies' non-exclusive wrestlers, for Indie Stars: the ones you can sign and the ones you're too big for
+function nxPool() {
+  const out = [];
+  for (const r of G.rivalPromos || []) for (const w of r.roster) if (w.rNx && !w.retired && !w.rip && !rHolds(r, w)) out.push({ w, r, ok: nxCan(r) });
+  return out.sort((a, b) => b.ok - a.ok || b.w.pop - a.w.pop);
+}
+// older saves: small AI companies that share talent already have some wrestlers on non-exclusive deals
+function nxSeed() {
+  if (G.nxMig) return; G.nxMig = 1;
+  for (const r of G.rivalPromos || []) if (nxShares(r)) for (const w of r.roster) if (!rHolds(r, w) && w.pop < 70 && Math.random() < .35) { w.rNx = 1; w.nxSince = G.week - rint(2, 40); }
+}
+const nxCos = w => (w.nxWith || []).map(e => ({ e, r: RV(e.id) })).filter(x => x.r);
+const nxFirst = (w, e) => e.wk < (w.contract?.nxWk ?? G.week); // did that company sign them before you?
+// take them off one week's cards because another company's deal came first. Cards booked in advance lose hype.
+function nxPull(w, wk) {
+  const cards = [wk === G.week ? G.card : null, G.future?.[wk]];
+  for (const s of G.shows || []) { if (wk === G.week && Array.isArray(s.card)) cards.push(s.card); if (s.future?.[wk]) cards.push(s.future[wk]); }
+  let n = 0, hype = 0;
+  for (const c of new Set(cards)) {
+    if (!Array.isArray(c) || !c.some(seg => segPeople(seg).includes(w.id))) continue;
+    for (const seg of c) if (!segPeople(seg).includes(w.id) && seg.hype > 0) { const d = Math.min(seg.hype, 2); seg.hype -= d; hype += d; }
+    for (let i = c.length - 1; i >= 0; i--) {
+      const seg = c[i]; if (!segPeople(seg).includes(w.id)) continue;
+      n++; const d = Math.max(3, Math.round((seg.hype || 0) * .5)); seg.hype = Math.max(0, (seg.hype || 0) - d); hype += d; removeFromSeg(seg, w.id);
+      if (!segPeople(seg).length || (seg.kind === 'match' && seg.sides.filter(sd => sd.length).length < 2)) c.splice(i, 1);
+    }
+  }
+  return { n, hype };
+}
+// once a week: your non-exclusive wrestlers work for the other companies that signed them, and nights can clash
+function nxWeek() {
+  if (!CON()) return;
+  ensureRivals(); nxSeed(); if (!Array.isArray(G.phone)) G.phone = [];
+  // a deal with you ended: they go back to the first company that still has them
+  for (const w of G.wrestlers.filter(w => !w.contract && w.nxWith?.length)) {
+    const x = nxCos(w).filter(x => tierIx(x.r) <= NX_TOP).sort((a, b) => a.e.wk - b.e.wk)[0]; delete w.nxWith;
+    if (!x || guestDeal(w.id) || w.retired) continue;
+    G.wrestlers = G.wrestlers.filter(y => y !== w); x.r.roster.push(rivWrestler(w, x.r)); w.rNx = 1; w.nxSince = x.e.wk; setRivalChamp(x.r);
+    news(`🖊️ ${w.name} is back with ${x.r.name} full time on their non-exclusive deal.`, 'contract');
+  }
+  const nx = G.week + 1, went = [];
+  for (const w of signed().filter(w => nxOn(w) && !w.loan)) {
+    // companies that grew too big, or closed, drop out
+    if (w.nxWith) { w.nxWith = w.nxWith.filter(e => { const r = RV(e.id); return r && tierIx(r) <= NX_TOP; }); if (!w.nxWith.length) delete w.nxWith; }
+    // another small company that shares talent signs them too
+    const room = (G.rivalPromos || []).filter(r => nxShares(r) && tierIx(r) <= w.contract.nx && !(w.nxWith || []).some(e => e.id === r.id));
+    if (room.length && (w.nxWith || []).length < 2 && w.pop >= 20 && Math.random() < .04) {
+      const r = pick(room); (w.nxWith ||= []).push({ id: r.id, wk: G.week });
+      news(`🖊️ ${r.name} signed ${w.name} to a non-exclusive deal. Your deal came first, so your shows come first.`, 'contract');
+      textFrom(w, pick([`Heads up: I signed a non-exclusive deal with ${r.name} too. You signed me first, so your shows come first.`, `${r.name} offered me some dates on a non-exclusive deal and I said yes. Don't worry, you have first call on me.`]));
+      continue;
+    }
+    if (w.away || w.injury > 0 || !inRing(w)) continue;
+    const xs = nxCos(w);
+    if (!xs.length) { if (Math.random() < .15) { const r = pick((G.rivalPromos || []).filter(r => tierIx(r) <= w.contract.nx)); indieGig(w, r ? r.name : indieName()); went.push(w); } continue; }
+    const { e, r } = pick(xs);
+    if (Math.random() > .3) continue;
+    if (G.week - (w.gigClash ?? -99) >= 6 && Math.random() < .15) {
+      w.gigClash = G.week;
+      const big = bigWk(nx), sh = big ? bigNameOf(G, nx) : G.promo.show;
+      if (nxFirst(w, e)) {
+        // their deal came first: you lose them that night
+        const { n, hype } = nxPull(w, nx); w.away = { k: 'gig', until: nx + 1, from: nx, m: 1 };
+        textFrom(w, `${r.name} booked me on the same night as ${sh} in week ${nx}. My deal with them came first, so I have to work their show.${n ? ` I'm off your card that week. Sorry, boss.` : ''}`);
+        news(`🖊️ Double booking: ${w.name} works ${r.name} in week ${nx}, because their deal came first.${n ? ` ${w.name} is off the ${sh} card${hype ? ' and the replacement cost it some hype' : ''}.` : ''}`, 'contract');
+      } else {
+        // yours came first: they have to replace them
+        r.fans = Math.max(500, r.fans - rint(50, 300)); r.log?.unshift({ wk: G.week, t: `Lost ${w.name} for a show: ${G.promo.name}'s deal came first.` });
+        news(`🖊️ Double booking: ${r.name} wanted ${w.name} on ${sh} night in week ${nx}. Your deal came first, so they had to find a replacement.`, 'contract');
+      }
+      continue;
+    }
+    indieGig(w, r.name); went.push(w); r.fans += Math.round(w.pop * rnd(1, 3));
+  }
+  if (went.length) news(`🤼 Non-exclusive dates: ${went.map(w => w.name).join(', ')} worked other shows this week.`, 'office');
+}
+// contract talks: exclusive or non-exclusive, while your company is small enough to offer it
+function nxBox(ws, m) {
+  const x = ws[0], r = x.rival && RV(x.rival);
+  if (r) return `<div class="card" style="margin-top:10px"><div class="small"><b>${ic('briefcase')} Non-exclusive only</b><div class="tiny muted" style="margin-top:4px">${esc(lastName(x))} is on a non-exclusive deal with <b>${esc(r.name)}</b> (${tierOf(r)}). ${pn(x).They} keep${pn(x).s} working for them, and their deal came first: if both of you book ${pn(x).them} on the same night, they get ${pn(x).them}, and a card you booked in advance loses some hype.</div></div></div>`;
+  if (!nxOffer()) return '';
+  const one = ws.length === 1, nm = one ? esc(lastName(x)) : esc(ws.map(lastName).join(' & ')), P = pn(one ? x : ws);
+  return `<div class="card" style="margin-top:10px"><div class="small" style="margin-bottom:8px"><b>${ic('briefcase')} Contract type</b><div class="tiny muted">You're a${myTier() === 0 ? 'n' : ''} <b>${TIERS[myTier()][0]}</b> company, so you can offer a non-exclusive deal.</div></div>
+    <div class="seg-ctl"><button class="${m.nx ? '' : 'on'}" data-act="negNx" data-id="0" aria-pressed="${!m.nx}">Exclusive</button><button class="${m.nx ? 'on' : ''}" data-act="negNx" data-id="1" aria-pressed="${!!m.nx}">Non-exclusive</button></div>
+    <div class="tiny muted" style="margin-top:8px">${m.nx ? `${nm} ${one ? 'asks' : 'ask'} about 30% less, and stay${one ? P.s : ''} listed in Indie Stars. Other <b>${nxDownTxt(myTier())}</b> companies can sign ${P.them} non-exclusive too, never bigger ones. Your deal comes first, so a double booking goes your way.` : `${P.They} only work${one ? P.s : ''} for you, and ${one ? 'asks' : 'ask'} full price.`}</div>
+    ${m.nx ? `<div class="tiny" style="margin-top:6px;color:var(--good)">More likely to say yes${ws.some(wantsIndie) ? '. Workhorses love it' : ''}.</div>` : ''}</div>`;
+}
+// chance change for a non-exclusive offer (the price is already lower)
+const nxChance = (w, nx) => nx ? .05 + (wantsIndie(w) ? .08 : 0) : 0;
+function nxBlock(w) {
+  if (!nxOn(w)) return '';
+  const xs = nxCos(w);
+  return `<div class="sec">Deal</div><div class="card"><div class="row small"><span class="sp muted">Contract</span><b>Non-exclusive · since week ${w.contract.nxWk ?? '?'}</b></div>
+    ${xs.length ? xs.map(({ e, r }) => `<div class="row small"><span class="sp muted">Also with</span><b>${esc(r.name)} · ${nxFirst(w, e) ? 'they signed first' : 'you signed first'}</b></div>`).join('') : `<div class="tiny muted" style="margin-top:4px">No other company has signed ${pn(w).them} yet.</div>`}
+    <div class="tiny muted" style="margin:6px 0">Other companies that can sign ${pn(w).them}:</div><div class="row wrap" style="gap:6px">${TIERS.map((t, i) => `<span class="tag ${i <= w.contract.nx ? 'good' : ''}" style="${i <= w.contract.nx ? '' : 'opacity:.55'}">${ic(i <= w.contract.nx ? 'checkc' : 'lock')} ${t[0]}</span>`).join('')}</div>
+    ${w.gigs && !PER() ? `<div class="row small" style="margin-top:8px"><span class="sp muted">Outside dates so far</span><b>${w.gigs}</b></div>` : ''}</div>`;
+}
+// Indie Stars: wrestlers on non-exclusive deals with AI companies. Sign them non-exclusive too, if you're not bigger.
+function nxList() {
+  if (!CON()) return '';
+  const pool = nxPool(); if (!pool.length) return '';
+  const ok = pool.filter(x => x.ok), no = pool.filter(x => !x.ok), n = UI.nxAll ? 99 : 6, on = sharedOn();
+  return `<div class="sec">${ic('briefcase')} On non-exclusive deals (${pool.length})</div><div class="small muted" style="margin-bottom:8px">${on ? `Signed by small companies that share talent. You can sign ${ok.length ? 'them' : 'them once your company is no bigger than theirs'} non-exclusive too, for a lot less. Their deal came first, so they get ${ok.length ? 'them' : 'them'} on a double booking.` : 'Signed by small companies that share talent. Your company doesn\'t share talent: turn it on in Menu → Settings → Money &amp; contracts.'}</div>
+  <div class="list" style="margin-bottom:12px">${ok.slice(0, n).map(({ w, r }) => on ? `<button class="item" data-act="nxSign" data-id="${w.id}">${av(w)}<div class="main"><div class="t">${esc(w.name)}</div><div class="d">OVR <b>${overall(w)}</b> · ${esc(w.style)} · Pop ${Math.round(w.pop)} · with ${esc(r.name)} (${tierOf(r)}) · asks about <b>${money(Math.ceil(askFor(w, prefLen(w)) * NX_PAY / 100) * 100)}</b>/wk</div><div class="row wrap" style="gap:4px;margin-top:4px">${wTags(w)}</div></div></button>` : `<div class="item" style="opacity:.55">${av(w)}<div class="main"><div class="t">${esc(w.name)}</div><div class="d">With ${esc(r.name)} (${tierOf(r)})</div></div></div>`).join('')}
+  ${no.slice(0, Math.max(0, n - ok.length)).map(({ w, r }) => `<div class="item" style="opacity:.55">${av(w)}<div class="main"><div class="t">${esc(w.name)} <span class="tag">${ic('lock')} Too big</span></div><div class="d">With ${esc(r.name)} (${tierOf(r)}). You're ${TIERS[myTier()][0]}, so ${pn(w).they} can't sign with you.</div></div></div>`).join('')}</div>
+  ${pool.length > n ? `<button class="btn block sm" style="margin:-4px 0 12px" data-act="nxAll">Show all ${pool.length}</button>` : ''}`;
 }
 function removeFromSeg(seg, id) {
   if (seg.sides) seg.sides = seg.sides.map(s => s.filter(x => x !== id));
@@ -7458,8 +7589,8 @@ const prodFans = (f = G.fans) => f <= 45000 ? f : 45000 + (f - 45000) * 0.5;
 const fanCap = () => Math.round((140000 + G.promo.prestige * 6000) * DF().cap);
 const askFor = (w, wk) => Math.max(500, Math.round(asking(w) * lenMult(wk) * (w.courted ? 1.15 : 1) * relPay(w) * cmPay(w) * DF().ask * (perk('deals') ? 0.9 : 1) / 100) * 100);
 function offerChance(w, salary, weeks, o) {
-  const ask = o?.ask || askFor(w, weeks);
-  let c = (salary / ask - 0.7) / 0.45;
+  const ask = (o?.ask || askFor(w, weeks)) * (o?.nx ? NX_PAY : 1);
+  let c = (salary / ask - 0.7) / 0.45 + nxChance(w, o?.nx);
   c += (w.morale - 55) / (w.contract ? 150 : 400);
   c += (G.promo.prestige - 45) / 250;
   c += ((w.trust ?? 50) - 50) / 200;
@@ -7512,8 +7643,8 @@ function teamAsk(m, ws, wk) {
   if (m.pers === 'team' || m.pers === 'loyal') return Math.min(avgA, own);
   return (avgA + own) / 2;
 }
-function teamChance(ws, salary, wk, indie, dates) {
-  const each = ws.map(x => offerChance(x, salary, wk, { team: true, ask: teamAsk(x, ws, wk), indie, dates, mc: UI.modal?.type === 'negotiate' ? UI.modal.mc : 0 }));
+function teamChance(ws, salary, wk, indie, dates, nx) {
+  const each = ws.map(x => offerChance(x, salary, wk, { team: true, ask: teamAsk(x, ws, wk), indie, dates, nx, mc: UI.modal?.type === 'negotiate' ? UI.modal.mc : 0 }));
   return { each, c: clamp(Math.min(...each) + 0.05, 0, 1) };
 }
 // what the partners say to each other about the offer
@@ -9272,6 +9403,8 @@ function wTags(w) {
   const sk = streakTag(w); if (sk) t.push(sk);
   if (CON() && w.contract && w.contract.weeks <= TALKS_OPEN) t.push(`<span class="tag ${w.contract.weeks <= 4 ? 'warn' : ''}">📝 ${w.contract.weeks}wk</span>`);
   if (CON() && w.courted && w.contract) t.push(`<span class="tag bad">🗞️ courted</span>`);
+  if (nxOn(w)) t.push(`<span class="tag">${ic('briefcase')} Non-exclusive</span>`);
+  else if (w.rNx && RV(w.rival)) t.push(`<span class="tag">${ic('users')} Shared · ${esc(RV(w.rival).short || RV(w.rival).name)}</span>`);
   { const g = !w.contract && guestDeal(w.id); if (g) t.push(`<span class="tag ${g.excl ? 'gold' : ''}">💰 ${money(g.fee)}/show${g.excl ? ' · excl.' : ''}</span>`); }
   if (w.morale < 35) t.push(`<span class="tag warn">😠</span>`);
   if (w.fatigue >= 60) t.push(`<span class="tag warn">😮‍💨 tired</span>`);
@@ -9297,6 +9430,7 @@ function faView(all) {
   const gl = CON() ? guestList() : [];
   return `<div class="small muted" style="margin-bottom:8px">Unsigned talent. Rivals sign them over time.${CON() ? ' Tag teams sign together. Anyone can also work per appearance: you pay only for the shows they\'re on.' : ''}</div>
   ${gl.length ? `<div class="sec">💰 Your per-appearance talent (${gl.length})</div><div class="list" style="margin-bottom:12px">${gl.map(({ w, d }) => wItem(w, 'guestDeal', `${d.excl ? 'exclusive' : 'non-exclusive'} · until week ${d.until} · ${d.apps} appearance${d.apps === 1 ? '' : 's'}${w.retired ? ' · legend' : ''}`)).join('')}</div>` : ''}
+  ${nxList()}
   ${all.length ? `<div class="row" style="margin-bottom:10px"><input type="search" placeholder="Search indie stars" aria-label="Search indie stars" value="${esc(UI.faQ || '')}" data-in="faQ" style="flex:1">
     <select data-in="faSort" style="width:auto;max-width:45%" aria-label="Sort indie stars by">${FA_SORTS().map(([k, l]) => `<option value="${k}" ${s === k ? 'selected' : ''}>${l}</option>`).join('')}</select>${revBtn('fa', 'indie star')}</div>
   ${divs.length > 1 ? `<div class="filters">${[['all', 'All'], ...divs.map(d => [d, d])].map(([k, l]) => `<button class="${dv === k ? 'on' : ''}" data-act="faDiv" data-id="${esc(k)}">${l}</button>`).join('')}</div>` : ''}
@@ -10416,9 +10550,10 @@ const ST_SECS = [
   { id: 'depth', save: 1, ic: 'layers', t: 'Sim depth', sum: () => `Deep sim ${onOff(G.settings.deep)} · ${chName()} challenge`, keys: ['deep', 'difficulty'], items: () => [
     ['deep sim skills psychology selling consistency potential', `<label class="todo"><input type="checkbox" data-in="deep" ${G.settings.deep ? 'checked' : ''}><span>Deep sim<br><span class="tiny muted">Show every skill (psychology, selling, consistency and more) and potential.</span></span></label>`],
     ['challenge difficulty easy relaxed normal hard tough', `<label class="f" style="margin-top:12px"><span>Challenge</span><select data-in="difficulty">${CHALLENGES.map(([k, l, d]) => `<option value="${k}" ${simNow().difficulty === k ? 'selected' : ''}>${l}: ${d}</option>`).join('')}</select></label>`]] },
-  { id: 'money', save: 1, ic: 'coin', t: 'Money & contracts', sum: () => `Money ${onOff(MON())} · Contracts ${onOff(CON())}`, keys: ['finances', 'contracts'], items: () => [
+  { id: 'money', save: 1, ic: 'coin', t: 'Money & contracts', sum: () => `Money ${onOff(MON())} · Contracts ${onOff(CON())}`, keys: ['finances', 'contracts', 'shared'], items: () => [
     ['money payroll tickets tv deals finances', `<label class="todo"><input type="checkbox" data-in="finances" ${MON() ? 'checked' : ''}><span>Money: payroll, tickets and TV deals</span></label>`],
-    ['contracts deals run out leave', `<label class="todo"><input type="checkbox" data-in="contracts" ${CON() ? 'checked' : ''}><span>Contracts: deals run out and wrestlers can leave</span></label>`]] },
+    ['contracts deals run out leave', `<label class="todo"><input type="checkbox" data-in="contracts" ${CON() ? 'checked' : ''}><span>Contracts: deals run out and wrestlers can leave</span></label>`],
+    ['non-exclusive contracts talent sharing shared', `<label class="todo"><input type="checkbox" data-in="shared" ${G.settings.shared !== false ? 'checked' : ''}><span>Offer non-exclusive contracts<br><span class="tiny muted">Indie and Regional companies only. Cheaper deals, and other companies your size or smaller can sign the same wrestlers. Off: exclusive deals only.</span></span></label>`]] },
   { id: 'people', save: 1, ic: 'users', t: 'Wrestlers & locker room', sum: () => [PER() && 'Personalities', G.settings.injuries && 'injuries', G.settings.aging !== false && 'aging'].filter(Boolean).join(', ').replace(/^./, c => c.toUpperCase()) || 'All off', keys: ['persona', 'injuries', 'aging'], items: () => [
     ['personalities texts demands memory indie dates workhorse', `<label class="todo"><input type="checkbox" data-in="persona" ${PER() ? 'checked' : ''}><span>Personalities<br><span class="tiny muted">Texts, demands, memory, and workhorses who ask for indie dates.</span></span></label>`],
     ['injuries happen hurt', `<label class="todo"><input type="checkbox" data-in="injuries" ${G.settings.injuries ? 'checked' : ''}><span>Injuries happen</span></label>`],
@@ -11071,13 +11206,13 @@ function modalWrestler(m) {
      ${isNW(w) ? `<label class="f" style="margin-bottom:4px"><span>Role</span><select data-in="wRole" data-id="${w.id}">${Object.entries(ROLES).filter(([k]) => k !== 'wrestler').map(([k, x]) => `<option value="${k}" ${roleOf(w) === k ? 'selected' : ''}>${x.n}</option>`).join('')}</select></label><div class="tiny muted" style="margin-bottom:8px">${esc(ROLES[roleOf(w)].d)} ${offTV(w) ? '' : 'Never booked in a match, auto-filled, ranked or given a title.'}</div>` : ''}`}
      ${(() => { const mg = mgrOf(w), mine = managing(w.id); return `${isNW(w) ? '' : `<div class="row small"><span class="muted sp">Manager</span>${w.retired ? `<b>${mg ? esc(mg.name) : 'None'}</b>` : `<button class="link" data-act="setMgr">${mg ? esc(mg.name) : 'Choose'}</button>`}</div>`}${mine.length ? `<div class="row small"><span class="muted sp">Manages</span><b class="clip">${mine.map(x => esc(x.name)).join(', ')}</b></div>` : ''}`; })()}
      ${w.rip ? '' : `<div class="row small"><span class="muted sp">Momentum</span><b style="color:${w.momentum > 5 ? 'var(--good)' : w.momentum < -5 ? 'var(--bad)' : 'inherit'}">${w.momentum > 5 ? '🔥 Hot' : w.momentum < -5 ? '❄️ Cold' : 'Neutral'} (${Math.round(w.momentum)})</b></div>`}
-     ${w.rip ? `<div class="row small"><span class="muted sp">Status</span><b>In Memoriam${CON() ? ' · no salary' : ''}</b></div>` : CON() ? `<div class="row small"><span class="muted sp">Contract</span><b>${w.contract ? `${money(w.contract.salary)}/wk · ${lenLabel(w.contract.weeks)} left` : 'Indie star'}</b></div>
+     ${w.rip ? `<div class="row small"><span class="muted sp">Status</span><b>In Memoriam${CON() ? ' · no salary' : ''}</b></div>` : CON() ? `<div class="row small"><span class="muted sp">Contract</span><b>${w.contract ? `${money(w.contract.salary)}/wk · ${lenLabel(w.contract.weeks)} left${nxOn(w) ? ' · non-exclusive' : ''}` : 'Indie star'}</b></div>
      <div class="row small"><span class="muted sp">Would ask for</span><b>${money(askFor(w, prefLen(w)))}/wk · ${lenLabel(prefLen(w))}</b></div>` : `<div class="row small"><span class="muted sp">Status</span><b>${w.contract ? 'On your roster' : 'Indie star'}</b></div>`}
    </div>
    ${w.retired ? '' : gimBlock(w)}
    ${w.retired ? '' : skillsBlock(w)}
    ${w.retired ? '' : medBlock(w)}
-   ${w.contract ? relBlock(w) + personaBlock(w) : ''}${indieBlock(w)}${datesBlock(w)}
+   ${w.contract ? relBlock(w) + personaBlock(w) : ''}${nxBlock(w)}${indieBlock(w)}${datesBlock(w)}
    ${(() => { const st = STATS(w), ranks = G.titles.filter(t => !t.tag).map(t => [t, contenders(t, 10).findIndex(x => x.id === w.id)]).filter(x => x[1] >= 0);
      return cmBlock(w) + `<div class="sec">Career stats</div><div class="grid3 cstats"><div><b>${st.m}</b><span>matches</span></div><div><b>${st.m ? Math.round(st.sum / st.m) : '–'}</b><span>avg rating</span></div><div><b>${st.best || '–'}</b><span>best match</span></div><div><b>${st.tw}</b><span>title wins</span></div><div><b>${st.def}</b><span>defenses</span></div><div><b>${st.motn}</b><span>match of the night</span></div></div>
      ${ranks.length ? `<div class="small" style="margin-top:6px">${ranks.map(([t, i]) => `🏆 <b>#${i + 1}</b> contender for the ${esc(t.short)} title`).join('<br>')}</div>` : ''}${shotsOf(w.id).length ? `<div class="small" style="margin-top:6px">${shotsOf(w.id).map(x => esc(shotLine(x))).join('<br>')}</div>` : ''}`; })()}
@@ -11172,7 +11307,7 @@ function cmTalk(w, m) {
 }
 const remOf = (w, m) => { const x = m?.rem && cmOf(w).find(y => cmKey(y) === m.rem); return x ? remindPct(w, x) : 0; };
 function modalNegotiate(m) {
-  const w = W(m.id); if (!w) return '';
+  const w = WN(m.id); if (!w) return '';
   const ps = partnersFor(w), team = !!(m.team && ps.length), ws = team ? [w, ...ps] : [w], tm = teamFor(w);
   const ask = team ? Math.max(...ws.map(x => asking(x))) : asking(w);
   const buyout = w.contract ? Math.round(w.contract.salary * w.contract.weeks * 0.25) : 0;
@@ -11187,19 +11322,19 @@ function modalNegotiate(m) {
   const indieBox = iw.length ? `<div class="card" style="margin-top:10px"><div class="small" style="margin-bottom:8px"><b>🤼 Indie dates clause</b><div class="tiny muted">${esc(iw.map(x => lastName(x)).join(' & '))} ${iw.length === 1 ? 'is a Workhorse and wants' : 'are Workhorses and want'} to keep wrestling outside shows on nights off. It gives a small boost and they might win titles elsewhere. Now and then a booking lands on your show night, and you'd have to say no.</div></div>
      <div class="seg-ctl"><button class="${m.indie ? 'on' : ''}" data-act="negIndie" data-id="1">Allow indie dates</button><button class="${m.indie ? '' : 'on'}" data-act="negIndie" data-id="0">No outside bookings</button></div>
      <div class="tiny ${m.indie ? 'muted' : ''}" style="margin-top:6px${m.indie ? '' : ';color:var(--bad)'}">${m.indie ? 'They\'re more likely to say yes.' : 'Harder to sign, and they\'ll remember you said no.'}</div></div>` : '';
-  const body = `${!w.contract ? paSwitch(w, false) : ''}<div class="row" style="margin-bottom:12px">${team ? ws.map(x => av(x, 44)).join('') : av(w, 48)}<div class="sp"><b>${team ? esc(tm?.name || ws.map(x => x.name).join(' & ')) : esc(w.name)}</b><div class="small muted">${team ? ws.map(x => `${esc(lastName(x))}: pop ${Math.round(x.pop)}, asks ${money(askFor(x, m.weeks))}`).join(' · ') : `Pop ${Math.round(w.pop)} · Mood ${Math.round(w.morale)}${relMine(w) ? ` · ${relLv(w).n} with you` : ''} · Age ${w.age}`}</div></div></div>
-   <div class="card"><div class="row small"><span class="sp muted">Current deal</span><b>${w.contract ? money(w.contract.salary) + '/wk · ' + lenLabel(w.contract.weeks) + ' left' + (indieOn(w) ? ' · indie dates' : '') + (datesFor(w) ? ` · ${datesFor(w)} dates a month` : '') : 'None (indie star)'}</b></div>
+  const body = `${!w.contract && !w.rival ? paSwitch(w, false) : ''}<div class="row" style="margin-bottom:12px">${team ? ws.map(x => av(x, 44)).join('') : av(w, 48)}<div class="sp"><b>${team ? esc(tm?.name || ws.map(x => x.name).join(' & ')) : esc(w.name)}</b><div class="small muted">${team ? ws.map(x => `${esc(lastName(x))}: pop ${Math.round(x.pop)}, asks ${money(askFor(x, m.weeks))}`).join(' · ') : `Pop ${Math.round(w.pop)} · Mood ${Math.round(w.morale)}${relMine(w) ? ` · ${relLv(w).n} with you` : ''} · Age ${w.age}`}</div></div></div>
+   <div class="card"><div class="row small"><span class="sp muted">Current deal</span><b>${w.contract ? money(w.contract.salary) + '/wk · ' + lenLabel(w.contract.weeks) + ' left' + (nxOn(w) ? ' · non-exclusive' : '') + (indieOn(w) ? ' · indie dates' : '') + (datesFor(w) ? ` · ${datesFor(w)} dates a month` : '') : 'None (indie star)'}</b></div>
    ${team && w.contract ? ps.map(p => `<div class="row small"><span class="sp muted">${esc(lastName(p))}'s deal</span><b>${money(p.contract.salary)}/wk · ${lenLabel(p.contract.weeks)} left</b></div>`).join('') : ''}
    ${w.contract ? `<div class="row small"><span class="sp muted">Signed through</span><b>Week ${G.week + w.contract.weeks} · ${monthLabel(monthKey(G.week + w.contract.weeks))}</b></div>` : ''}
    <div class="row small"><span class="sp muted">Wants</span><b>${lenLabel(prefLen(w))} deal</b></div>
    <div class="tiny muted" style="margin-top:4px">${STAGE[careerStage(w)].why}${w.contract && w.contract.weeks > TALKS_OPEN ? ` Talks normally open in ${w.contract.weeks - TALKS_OPEN} weeks. To re-sign now, offer at least 10% over ${pn(w).their} price.` : ''}${w.courted ? ` <b style="color:var(--bad)">${esc(w.courted)} is also bidding.</b>` : ''}</div>
-   <div class="row small"><span class="sp muted">${team ? 'Team asks, each' : 'Asking for this length'}</span><b id="negAsk">${money(team ? Math.ceil(Math.max(...ws.map(x => teamAsk(x, ws, m.weeks))) / 100) * 100 : askFor(w, m.weeks))}/wk</b></div>
+   <div class="row small"><span class="sp muted">${team ? 'Team asks, each' : 'Asking for this length'}</span><b id="negAsk">${money(Math.ceil((team ? Math.max(...ws.map(x => teamAsk(x, ws, m.weeks))) : askFor(w, m.weeks)) * (m.nx ? NX_PAY : 1) / 100) * 100)}/wk${m.nx ? ' · non-exclusive' : ''}</b></div>
    ${tp ? `<div class="tiny muted" style="margin-top:4px">👥 Partner ${esc(tp.w.name)} earns ${money(tp.sal)}/wk. ${esc(lastName(w))} will compare.</div>` : ''}
    ${!w.contract && blastOn() ? `<div class="tiny" style="color:var(--bad);margin-top:4px">📢 Indie stars saw ${esc(nameOf(G.blast.wid))}'s posts about you. They're a little warier until week ${G.blast.until}.</div>` : ''}
    ${ws.some(x => x.refusedWk === G.week) ? '<div class="small" style="color:var(--bad);margin-top:6px">They said no. Try again next week.</div>' : ''}</div>
    ${m.counter && !team ? `<div class="card" style="margin-top:10px;border-color:var(--accent)"><div class="row small"><span class="sp"><b>💬 Counter-offer</b><div class="tiny muted">${esc(lastName(w))} won't take ${money(m.salary)}, but would sign for ${money(m.counter.sal)}/wk over ${lenLabel(m.counter.weeks)}. It stands until you make another offer.</div></span><button class="btn sm pri" data-act="takeCounter">Accept ${money(m.counter.sal)}</button></div></div>` : ''}
    ${w.contract && !team && m.salary < w.contract.salary ? `<div class="tiny" style="color:var(--bad);margin-top:6px">This is a pay cut. Even if ${pn(w).they} sign${pn(w).s}, ${pn(w).they} won't be happy about it.</div>` : ''}
-   ${team ? '' : cmTalk(w, m)}${teamBox}${indieBox}${datesBox(ws, m)}${mcBox(w, m)}
+   ${team ? '' : cmTalk(w, m)}${teamBox}${nxBox(ws, m)}${indieBox}${datesBox(ws, m)}${mcBox(w, m)}
    <label class="f"><span id="negSalLbl">Weekly salary${team ? ', each' : ''}: ${money(m.salary)}</span><input type="range" min="${Math.max(300, Math.round(ask * 0.4 / 100) * 100)}" max="${Math.round(ask * 2 / 100) * 100}" step="100" value="${m.salary}" data-in="negSal" style="width:100%"></label>
    <label class="f"><span>Length</span><div class="seg-ctl">${DEAL_LENS.map(([n, l]) => `<button class="${m.weeks === n ? 'on' : ''}" data-act="negLen" data-id="${n}">${l}${n === prefLen(w) ? ' ★' : ''}</button>`).join('')}</div></label>
    <div id="negChance">${negChanceHTML(w, m)}</div>
@@ -11244,7 +11379,7 @@ function teamTalkHTML(ws, m) {
 }
 function negChanceHTML(w, m) {
   const ws = m.team ? [w, ...partnersFor(w)] : [w], team = ws.length > 1;
-  const c = team ? teamChance(ws, m.salary, m.weeks, m.indie, m.dates).c : offerChance(w, m.salary, m.weeks, { indie: m.indie, dates: m.dates, rem: remOf(w, m), mc: m.mc });
+  const c = team ? teamChance(ws, m.salary, m.weeks, m.indie, m.dates, m.nx).c : offerChance(w, m.salary, m.weeks, { indie: m.indie, dates: m.dates, rem: remOf(w, m), mc: m.mc, nx: m.nx });
   const [lbl, cls] = chanceLabel(c), n = ws.length;
   return `<div class="alert ${cls}"><span class="ic">🤝</span><div><b>${lbl}</b> <span class="muted small">(${Math.round(c * 100)}%)</span><div class="small muted">${lenLabel(m.weeks)}, through week ${G.week + m.weeks}. Total cost ${money(m.salary * m.weeks * n)}${team ? ` for ${n}` : ''}.${m.weeks < 52 ? ' Short deals cost more per week.' : m.weeks > 104 ? ' Long deals get a small discount per week.' : ''}${PER() && ws.some(x => m.salary < askFor(x, m.weeks) * 0.8 && BLAST_ODDS[x.pers] >= .3) ? ' <b style="color:var(--bad)">A lowball like this could end up on social media.</b>' : ''}</div></div></div>`;
 }
@@ -12727,7 +12862,7 @@ const A = {
   negotiate(id) {
     const w = W(id); if (!w) return;
     if (!w.contract && CON()) { const ex = exclElsewhere(id); if (ex) return toast(`${w.name} is on an exclusive deal with ${ex}.`); }
-    if (CON()) { const ps = partnersFor(w), wk = prefLen(w), team = ps.length > 0, ws = [w, ...ps]; return openModal({ type: 'negotiate', id, salary: team ? Math.ceil(Math.max(...ws.map(x => teamAsk(x, ws, wk))) / 100) * 100 : askFor(w, wk), weeks: wk, team }); }
+    if (CON()) { const ps = partnersFor(w), wk = prefLen(w), team = ps.length > 0, ws = [w, ...ps], nx = nxOffer() && nxOn(w); return openModal({ type: 'negotiate', id, salary: Math.ceil((team ? Math.max(...ws.map(x => teamAsk(x, ws, wk))) : askFor(w, wk)) * (nx ? NX_PAY : 1) / 100) * 100, weeks: wk, team, nx }); }
     if (!CON()) {
       if (w.contract) return confirmBox('Release ' + w.name + '?', `${pn(w).They} become${pn(w).s} an indie star.`, 'Release', () => { leaveCompany(w, 'released'); UI.modal = null; commit(w.name + ' released.'); }, true);
       w.contract = { salary: asking(w), weeks: prefLen(w) }; w.joined = G.week; w.lastBooked = G.week; w.morale = clamp(w.morale + 8, 0, 100);
@@ -12775,14 +12910,16 @@ const A = {
     if (p.max === 1) A.pickDone();
   },
   pickTab(t) { UI.picker.tab = t === 'guests' ? 'guests' : 'roster'; render(); },
-  negLen(n) { const m = UI.modal, w = W(m.id), old = askFor(w, m.weeks); m.weeks = +n; m.salary = Math.round(m.salary * askFor(w, m.weeks) / old / 100) * 100; render(); },
+  negLen(n) { const m = UI.modal, w = WN(m.id), old = askFor(w, m.weeks); m.weeks = +n; m.salary = Math.round(m.salary * askFor(w, m.weeks) / old / 100) * 100; render(); },
   negIndie(v) { const m = UI.modal; if (!m) return; m.indie = v === '1'; render(); },
+  negNx(v) { const m = UI.modal; if (!m || !nxOffer() || WN(m.id)?.rival) return; const on = v === '1'; if (on !== !!m.nx) m.salary = Math.max(300, Math.round(m.salary * (on ? NX_PAY : 1 / NX_PAY) / 100) * 100); m.nx = on; delete m.counter; render(); },
   negDates(v) { const m = UI.modal; if (!m) return; m.dates = clamp(Math.floor(+v) || 0, 0, DATES_MAX); render(); },
-  negTeam(v) { const m = UI.modal, w = W(m.id); if (!w) return; m.team = v === '1' && partnersFor(w).length > 0; const ws = [w, ...partnersFor(w)]; m.salary = m.team ? Math.ceil(Math.max(...ws.map(x => teamAsk(x, ws, m.weeks))) / 100) * 100 : askFor(w, m.weeks); render(); },
+  negTeam(v) { const m = UI.modal, w = WN(m.id); if (!w) return; m.team = v === '1' && partnersFor(w).length > 0; const ws = [w, ...partnersFor(w)]; m.salary = Math.ceil((m.team ? Math.max(...ws.map(x => teamAsk(x, ws, m.weeks))) : askFor(w, m.weeks)) * (m.nx ? NX_PAY : 1) / 100) * 100; render(); },
   offer() {
-    const m = UI.modal, w = W(m.id); if (!w) return;
+    const m = UI.modal, w = WN(m.id); if (!w) return;
+    if (w.rival && (!sharedOn() || !nxCan(RV(w.rival)))) { UI.modal = null; return commit(`${w.name} can't sign with you right now.`); }
     const ws = m.team ? [w, ...partnersFor(w)] : [w], team = ws.length > 1;
-    const c = m.sure ? 1 : team ? teamChance(ws, m.salary, m.weeks, m.indie, m.dates).c : offerChance(w, m.salary, m.weeks, { indie: m.indie, dates: m.dates, rem: remOf(w, m), mc: m.mc });
+    const c = m.sure ? 1 : team ? teamChance(ws, m.salary, m.weeks, m.indie, m.dates, m.nx).c : offerChance(w, m.salary, m.weeks, { indie: m.indie, dates: m.dates, rem: remOf(w, m), mc: m.mc, nx: m.nx });
     delete m.sure;
     const newbies = ws.filter(x => !x.contract);
     if (G.settings.finances && newbies.length && G.money < m.salary * 2 * newbies.length) return toast(`Not enough money to cover their first weeks.`);
@@ -12790,14 +12927,15 @@ const A = {
     if (Math.random() < c) {
       for (const x of ws) {
         const was = !!x.contract, old = x.contract?.salary || 0, ask = team ? teamAsk(x, ws, m.weeks) : askFor(x, m.weeks);
-        x.contract = { salary: m.salary, weeks: m.weeks, ...(wantsIndie(x) && m.indie ? { indie: true } : {}), ...(wantsDates(x) && m.dates > 0 ? { dates: m.dates } : {}), ...(MON() && m.mc > 0 ? { mc: m.mc } : {}) };
+        x.contract = { salary: m.salary, weeks: m.weeks, ...(wantsIndie(x) && m.indie ? { indie: true } : {}), ...(wantsDates(x) && m.dates > 0 ? { dates: m.dates } : {}), ...(MON() && m.mc > 0 ? { mc: m.mc } : {}), ...(x.rival ? { nx: Math.min(tierIx(RV(x.rival)), NX_TOP), nxWk: G.week } : m.nx && nxOffer() ? { nx: myTier(), nxWk: G.week } : {}) };
+        if (x.rival) { const r = RV(x.rival), since = x.nxSince ?? G.week - 1; outOfRival(x, r); delete x.nxSince; G.wrestlers.push(x); x.nxWith = [{ id: r.id, wk: since }]; news(`🖊️ ${x.name} keeps working for ${r.name} too. Their deal came first, so they get ${pn(x).them} on a double booking.`, 'contract'); }
         // a pay cut is signed, not loved: they take the deal and hold it against you
         if (was && m.salary < old) { x.morale = clamp(x.morale - 6, 0, 100); remember(x, -5, 'You cut my pay'); }
         else x.morale = clamp(x.morale + (m.salary >= ask ? 10 : 3), 0, 100);
         delete x.courted; delete x.payGap;
         if (G.guests) G.guests = G.guests.filter(d => d.id !== x.id);
         if (!was) { x.joined = G.week; x.lastBooked = G.week; cmAdd(x, 'sg', { ev: G.promo.name }); }
-        if (!team) news(`✍️ ${x.name} ${was ? 're-signed' : 'signed'} a ${lenLabel(m.weeks)} deal at ${money(m.salary)}/wk (through week ${G.week + m.weeks})${x.contract.indie ? ', with indie dates' : ''}${x.contract.dates ? `, for ${dPlural(x.contract.dates)}` : ''}.`, 'contract');
+        if (!team) news(`✍️ ${x.name} ${was ? 're-signed' : 'signed'} a ${lenLabel(m.weeks)} deal at ${money(m.salary)}/wk (through week ${G.week + m.weeks})${x.contract.nx != null ? ', non-exclusive' : ''}${x.contract.indie ? ', with indie dates' : ''}${x.contract.dates ? `, for ${dPlural(x.contract.dates)}` : ''}.`, 'contract');
       }
       if (team) news(`✍️ ${tn} (${ws.map(x => x.name).join(' & ')}) ${ws.every(x => newbies.includes(x)) ? 'signed' : 're-signed'} together: ${lenLabel(m.weeks)} at ${money(m.salary)}/wk each (through week ${G.week + m.weeks}).`, 'contract');
       for (const x of ws) if (wantsIndie(x) && !m.indie) remember(x, -3, 'You said no to indie dates in my deal');
@@ -12805,7 +12943,7 @@ const A = {
       UI.modal = null; commit(team ? `${tn} said yes!` : `${w.name} said yes!`);
     } else {
       // a near miss gets a counter-offer once, instead of a flat no
-      const ask1 = askFor(w, m.weeks);
+      const ask1 = askFor(w, m.weeks) * (m.nx ? NX_PAY : 1);
       if (!team && !m.countered && c >= 0.15 && m.salary >= ask1 * 0.7) {
         const sal = Math.max(m.salary + 100, Math.round((m.salary + ask1 * (w.pers === 'money' && PER() ? 1.1 : 1)) / 2 / 100) * 100);
         m.countered = true; m.counter = { sal, weeks: m.weeks }; w.morale = clamp(w.morale - 1, 0, 100);
@@ -12831,6 +12969,9 @@ const A = {
     }, true);
   },
   faTab(t) { UI.faTab = t; render(); },
+  nxAll() { UI.nxAll = 1; render(); },
+  nxSign(id) { const w = nxRW(id), r = w && RV(w.rival); if (!w || !CON()) return; if (!sharedOn()) return toast('Your company doesn\'t share talent. Turn it on in Menu → Settings.'); if (!nxCan(r)) return toast(`${w.name}'s deal with ${r.name} only lets ${pn(w).them} sign with ${nxDownTxt(tierIx(r))} companies.`);
+    const wk = prefLen(w); openModal({ type: 'negotiate', id, salary: Math.ceil(askFor(w, wk) * NX_PAY / 100) * 100, weeks: wk, team: false, nx: true }); },
   faTabGo(t) { UI.tab = 'office'; UI.faTab = t; UI.modal = null; render(); pageTop(); },
   // TV deals: sign an offer, or push for more money or an easier target (each push risks the network walking away)
   tvSignO(id) { const [sid, i] = String(id).split('|'), sh = showById(sid), o = sh?.tvO?.[+i]; if (!o) return;
@@ -14898,7 +15039,7 @@ function applyWorld(z) {
   const taken = new Set([...cos.flatMap(c => c.roster), ...wd.fa].map(w => w.name));
   if (take) {
     G.wrestlers = [];
-    for (const w of take.roster) { const x = { ...w }; x.contract = { salary: CON() ? Math.max(500, x.rSal || asking(x)) : 0, weeks: clamp(x.rWeeks || 52, 8, 156), ...(x.rIndie ? { indie: true } : {}), ...(x.rDates ? { dates: x.rDates } : {}) }; delete x.rival; delete x.rWeeks; delete x.rSal; delete x.rIndie; delete x.rDates; x.joined = 1; x.lastBooked = 0; G.wrestlers.push(x); }
+    for (const w of take.roster) { const x = { ...w }; x.contract = { salary: CON() ? Math.max(500, x.rSal || asking(x)) : 0, weeks: clamp(x.rWeeks || 52, 8, 156), ...(x.rIndie ? { indie: true } : {}), ...(x.rDates ? { dates: x.rDates } : {}) }; delete x.rival; delete x.rWeeks; delete x.rSal; delete x.rIndie; delete x.rDates; delete x.rNx; x.joined = 1; x.lastBooked = 0; G.wrestlers.push(x); }
     const tag = G.titles.find(t => t.tag);
     G.titles = take.titles.map(t => ({ id: t.id, name: t.name, short: t.short, tag: rN(t) > 1, ...(rN(t) === 3 ? { size: 3 } : {}), prestige: +t.pres || (rN(t) > 1 ? 45 : t.mid ? 50 : t.div ? 55 : 70), holder: t.holder.filter(id => W(id)).slice(0, rN(t)), since: 1, defenses: 0, lastDefense: 1, ...(t.div ? { division: t.div } : {}), ...(t.belt ? { belt: t.belt } : {}), ...(t.photo ? { photo: t.photo } : {}),
       ...(t.tier ? { tier: t.tier, cl: 1 } : {}), ...(t.every ? { every: t.every } : {}), ...(t.dq ? { dq: true } : {}), ...tExtra(t), ...(t.bi != null ? { bi: t.bi } : {}) }));
@@ -15046,7 +15187,7 @@ function scrubGame(raw) {
   if (g.rivalPromos !== undefined) g.rivalPromos = (Array.isArray(g.rivalPromos) ? g.rivalPromos : []).filter(r => r && r.id).slice(0, 12).map(r => ({ ...r, name: r.name || 'Rival', short: r.short || 'RIV', show: r.show || 'Weekly Show', hist: Array.isArray(r.hist) ? r.hist.slice(-12) : [],
     roster: (Array.isArray(r.roster) ? r.roster : []).filter(w => w && w.id && w.name).slice(0, CO_ROSTER_MAX).map(w => ({ ...w, contract: null, align: w.align === 'heel' ? 'heel' : 'face', style: STYLES.includes(w.style) ? w.style : 'Brawler', pop: clamp(+w.pop || 30, 0, 100), ring: clamp(+w.ring || 40, 0, 100), mic: clamp(+w.mic || 40, 0, 100), cha: clamp(+w.cha || 40, 0, 100), stam: clamp(+w.stam || 50, 0, 100) })) }));
   if (!g.settings || typeof g.settings !== 'object' || Array.isArray(g.settings)) g.settings = {};
-  for (const k of ['injuries', 'finances', 'contracts', 'organic', 'aging']) if (k in g.settings) g.settings[k] = g.settings[k] !== false;
+  for (const k of ['injuries', 'finances', 'contracts', 'organic', 'aging', 'shared']) if (k in g.settings) g.settings[k] = g.settings[k] !== false;
   return g;
 }
 function sanitizeGame(g) {
@@ -15069,7 +15210,8 @@ function sanitizeGame(g) {
     if (w.merch != null) { const mz = merchClean(w.merch); if (mz.length) w.merch = mz; else delete w.merch; }
     for (const k of ['pop', 'ring', 'mic', 'cha', 'stam', 'morale', 'fatigue']) w[k] = clamp(+w[k] || 0, 0, 100);
     w.age = clamp(+w.age || 25, 16, 70); w.injury = clamp(+w.injury || 0, 0, 52); w.momentum = clamp(+w.momentum || 0, -50, 50);
-    if (w.contract) w.contract = { salary: Math.max(0, +w.contract.salary || 0), weeks: clamp(Math.floor(+w.contract.weeks) || 1, 1, 520), ...(w.contract.indie === true ? { indie: true } : {}), ...(+w.contract.dates >= 1 ? { dates: clamp(Math.floor(+w.contract.dates), 1, DATES_MAX) } : {}), ...(+w.contract.mc > 0 ? { mc: clamp(Math.round(+w.contract.mc), 0, 50) } : {}) };
+    if (w.contract) w.contract = { salary: Math.max(0, +w.contract.salary || 0), weeks: clamp(Math.floor(+w.contract.weeks) || 1, 1, 520), ...(w.contract.indie === true ? { indie: true } : {}), ...(+w.contract.dates >= 1 ? { dates: clamp(Math.floor(+w.contract.dates), 1, DATES_MAX) } : {}), ...(+w.contract.mc > 0 ? { mc: clamp(Math.round(+w.contract.mc), 0, 50) } : {}), ...(w.contract.nx === 0 || w.contract.nx === 1 ? { nx: w.contract.nx, nxWk: Math.floor(+w.contract.nxWk) || 0 } : {}) };
+    if (w.nxWith != null) { const l = (Array.isArray(w.nxWith) ? w.nxWith : []).filter(e => e && typeof e.id === 'string').slice(0, 3).map(e => ({ id: e.id.slice(0, 40), wk: Math.floor(+e.wk) || 0 })); if (l.length && w.contract?.nx != null) w.nxWith = l; else delete w.nxWith; }
     if (w.xt) w.xt = w.xt && typeof w.xt === 'object' ? { n: String(w.xt.n || 'Indie Championship').slice(0, 80), p: String(w.xt.p || 'an indie').slice(0, 60), wk: Math.floor(+w.xt.wk) || 0, d: clamp(Math.floor(+w.xt.d) || 0, 0, 999) } : undefined;
     if (!w.xt) delete w.xt;
     if (w.xtPast) w.xtPast = (Array.isArray(w.xtPast) ? w.xtPast : []).filter(x => x && typeof x === 'object').slice(0, 5).map(x => ({ n: String(x.n || 'Indie Championship').slice(0, 80), p: String(x.p || '').slice(0, 60), wk: Math.floor(+x.wk) || 0, to: Math.floor(+x.to) || 0, d: clamp(Math.floor(+x.d) || 0, 0, 999) }));
@@ -16433,9 +16575,9 @@ function indieWeek() {
   if (went.length) news(`🤼 Indie dates: ${went.map(w => w.name).join(', ')} worked outside shows on ${went.length === 1 ? 'a night' : 'nights'} off.`, 'office');
 }
 // an outside booking on the same night as one of your shows: they're out that week unless you say no
-function indieClash(w, wk) {
+function indieClash(w, wk, p0) {
   w.gigClash = G.week;
-  const p = indieName(), big = bigWk(wk), sh = big ? bigNameOf(G, wk) : G.promo.show;
+  const p = p0 || indieName(), big = bigWk(wk), sh = big ? bigNameOf(G, wk) : G.promo.show;
   const pulled = pullFromWeek(w, wk);
   w.away = { k: 'gig', until: wk + 1, from: wk, m: 1 };
   const t = big
@@ -18604,7 +18746,7 @@ function wzColRow(z, i) {
 }
 function wizStart(add, chain) {
   add = add === true && !!G;
-  UI.wiz = { step: add ? 'company' : 'welcome', add, count: chain?.of || 1, nth: chain?.n || 1, name: '', show: '', day: add ? ((G.promo.day ?? 0) + 3) % 7 : 0, color: BRAND[add ? 3 : 0], budget: 'normal', money: add ? MON() : true, contracts: add ? CON() : true, persona: add ? PER() : true, challenge: add ? G.settings.difficulty : undefined, ppv: '', every: add ? G.settings.bigEvery : 4, mode: add ? G.settings.bigMode : 'weeks', months: Array(12).fill(''), extra: [], split: false, slot: [1, 2, 3].find(n => !slotInfo(n)) || meta.slot || 1, source: 'draft', titles: wizTitles() };
+  UI.wiz = { step: add ? 'company' : 'welcome', add, count: chain?.of || 1, nth: chain?.n || 1, name: '', show: '', day: add ? ((G.promo.day ?? 0) + 3) % 7 : 0, color: BRAND[add ? 3 : 0], budget: 'normal', money: add ? MON() : true, contracts: add ? CON() : true, shared: true, persona: add ? PER() : true, challenge: add ? G.settings.difficulty : undefined, ppv: '', every: add ? G.settings.bigEvery : 4, mode: add ? G.settings.bigMode : 'weeks', months: Array(12).fill(''), extra: [], split: false, slot: [1, 2, 3].find(n => !slotInfo(n)) || meta.slot || 1, source: 'draft', titles: wizTitles() };
   render(); pageTop();
 }
 function wizPool() {
@@ -18710,7 +18852,7 @@ function wizFinish() {
   const tr = z.rtake && host ? (host.rivalPromos || []).find(r => r.id === z.rtake) : null;
   if (z.rtake && !tr) { UI.wiz = null; render(); return toast('That company is gone.'); }
   if (!host) meta.slot = z.slot;
-  newGame({ name: z.name.trim() || 'My Wrestling Promotion', show: z.show.trim() || 'Weekly Warfare', difficulty: z.budget, challenge: z.challenge, roster: z.source === 'starter' ? 'starter' : 'empty', finances: z.money !== false, contracts: z.contracts !== false, persona: z.persona !== false, deep: !!z.deep, via: z.rtake ? 'takeover' : z.world ? 'world' : z.quick ? 'quick' : z.source });
+  newGame({ name: z.name.trim() || 'My Wrestling Promotion', show: z.show.trim() || 'Weekly Warfare', difficulty: z.budget, challenge: z.challenge, roster: z.source === 'starter' ? 'starter' : 'empty', finances: z.money !== false, contracts: z.contracts !== false, shared: z.shared !== false, persona: z.persona !== false, deep: !!z.deep, via: z.rtake ? 'takeover' : z.world ? 'world' : z.quick ? 'quick' : z.source });
   if (host) { G.week = host.week; G.settings = host.settings; G.titles.forEach(t => { t.since = t.lastDefense = host.week; }); G.stories.forEach(s => s.start = host.week); }
   // the championships made in the setup's Titles step
   if (z.titles?.length && !(z.world && z.take) && !tr) {
@@ -18804,7 +18946,7 @@ function takeRivalInto(r, host) {
   G.fromRival = r.id;
   G.wrestlers = JSON.parse(JSON.stringify(r.roster)).map(w => {
     w.contract = { salary: CON() ? Math.max(500, Math.round((w.rSal || asking(w)) / 100) * 100) : 0, weeks: clamp(Math.round(+w.rWeeks) || 52, 4, 156), ...(w.rIndie ? { indie: true } : {}), ...(w.rDates ? { dates: w.rDates } : {}) };
-    for (const k of ['rival', 'rWeeks', 'rSal', 'rIndie', 'rDates', 'bi', 'both', 'courted', 'cutBy', 'cutWk']) delete w[k];
+    for (const k of ['rival', 'rWeeks', 'rSal', 'rIndie', 'rDates', 'rNx', 'bi', 'both', 'courted', 'cutBy', 'cutWk']) delete w[k];
     w.joined = host.week; w.lastBooked = host.week - 1; return w; });
   const byName = nm => String(nm || '').split(' & ').map(n => G.wrestlers.find(w => w.name === n)?.id).filter(Boolean);
   G.titles = r.titles.map(t => {
@@ -18933,7 +19075,7 @@ function viewWizard() {
   if (z.step === 'budget') {
     return `<div class="app wz">${wizSteps('budget')}
       <div class="wz-k">Step ${z.take ? 1 : 2} · Sim settings</div><h2 class="wz-h">How do you want to run ${esc(z.name)}?</h2>
-      ${z.add ? `<p class="muted small" style="margin-top:0">This company joins ${esc(G.promo.name)}'s world and uses its rules and challenge level.</p>` : `<div class="list" style="margin-bottom:14px">${[['deep', '🧠 Deep sim', 'See every skill (psychology, selling, consistency, safety and more) and each wrestler\'s potential. Off: the simple six stats.'], ['money', '💰 Money', 'Payroll, tickets and TV deals. Off: unlimited budget.'], ['contracts', '📝 Contracts', 'Deals run out and wrestlers can leave. Off: everyone stays.'], ['persona', '💬 Personalities', 'Wrestlers text you, make demands and remember how you treat them. Off: they just do their job.'], ['sandbox', '🛠️ Sandbox', 'Build the whole world: edit every company, title and roster, and move anyone anywhere. Share it when it\'s ready. Switch it on or off any time.']].map(([k, l, d]) => { const lock = false; return `<button class="pick wz-opt ${z[k] ? 'sel' : ''}" data-act="wzRule" data-id="${k}" role="switch" aria-checked="${!!z[k]}" ${lock ? 'disabled aria-disabled="true" style="opacity:.5"' : ''}><span class="ck">${z[k] ? '✓' : ''}</span><div class="sp"><b>${l}</b> <span class="muted small">· ${z[k] ? 'On' : 'Off'}</span><div class="small muted">${d}${lock ? ' Turn on Deep sim to use this.' : ''}</div></div></button>`; }).join('')}</div>
+      ${z.add ? `<p class="muted small" style="margin-top:0">This company joins ${esc(G.promo.name)}'s world and uses its rules and challenge level.</p>` : `<div class="list" style="margin-bottom:14px">${[['deep', '🧠 Deep sim', 'See every skill (psychology, selling, consistency, safety and more) and each wrestler\'s potential. Off: the simple six stats.'], ['money', '💰 Money', 'Payroll, tickets and TV deals. Off: unlimited budget.'], ['contracts', '📝 Contracts', 'Deals run out and wrestlers can leave. Off: everyone stays.'], ...(z.contracts ? [['shared', '💼 Non-exclusive contracts', 'Offer cheaper non-exclusive deals while you\'re an Indie or Regional company. Other companies your size or smaller can sign the same wrestlers, and the first deal wins a double booking. Off: exclusive deals only.']] : []), ['persona', '💬 Personalities', 'Wrestlers text you, make demands and remember how you treat them. Off: they just do their job.'], ['sandbox', '🛠️ Sandbox', 'Build the whole world: edit every company, title and roster, and move anyone anywhere. Share it when it\'s ready. Switch it on or off any time.']].map(([k, l, d]) => { const lock = false; return `<button class="pick wz-opt ${z[k] ? 'sel' : ''}" data-act="wzRule" data-id="${k}" role="switch" aria-checked="${!!z[k]}" ${lock ? 'disabled aria-disabled="true" style="opacity:.5"' : ''}><span class="ck">${z[k] ? '✓' : ''}</span><div class="sp"><b>${l}</b> <span class="muted small">· ${z[k] ? 'On' : 'Off'}</span><div class="small muted">${d}${lock ? ' Turn on Deep sim to use this.' : ''}</div></div></button>`; }).join('')}</div>
       ${z.world ? '' : `<div class="sec">Rival companies</div>
       <div class="seg-ctl" style="margin-bottom:6px">${[2, 3, 4, 5, 6].map(n => `<button class="${(z.rivN || 4) === n ? 'on' : ''}" data-act="wzSet" data-f="rivN" data-id="${n}">${n}</button>`).join('')}</div>
       <p class="muted tiny" style="margin:0 0 14px">How many AI companies share your world at the start. More open and close over time. Edit any of them in Office → Companies.</p>`}
@@ -19275,7 +19417,7 @@ const WIZ_ACTIONS = {
     const l = shuffle(BIG_EVENTS).slice(0, 12); UI.wiz.ppv = l.join('\n'); if (!Object.values(UI.wiz.sig || {}).some(Boolean)) UI.wiz.sig = { [l[0]]: 'mt:Rumble' }; render(); },
   wzSet(v, el) { const f = el.dataset.f; UI.wiz[f] = f === 'day' || f === 'every' || f === 'count' || f === 'rivN' ? +v : v; if (f === 'color') applyBrand(v); render(); },
   wzBack() { UI.wiz = null; applyBrand(''); render(); },
-  wzQuick() { const z = UI.wiz; meta.slot = z.slot; newGame({ name: z.name.trim() || 'Thunder Valley Wrestling', show: z.show.trim() || 'Monday Mayhem', difficulty: z.budget, challenge: z.challenge, finances: z.money !== false, contracts: z.contracts !== false, persona: z.persona !== false, deep: !!z.deep, via: 'starter' }); tutStart(); UI.wiz = null; UI.tab = 'book'; UI.selWeek = G.week; UI.modal = null; save(); render(); },
+  wzQuick() { const z = UI.wiz; meta.slot = z.slot; newGame({ name: z.name.trim() || 'Thunder Valley Wrestling', show: z.show.trim() || 'Monday Mayhem', difficulty: z.budget, challenge: z.challenge, finances: z.money !== false, contracts: z.contracts !== false, shared: z.shared !== false, persona: z.persona !== false, deep: !!z.deep, via: 'starter' }); tutStart(); UI.wiz = null; UI.tab = 'book'; UI.selWeek = G.week; UI.modal = null; save(); render(); },
   wzDraft() { if (!UI.wiz.show.trim()) UI.wiz.show = DAYS[UI.wiz.day] + ' Mayhem'; wizBeginDraft(); },
   wzPick(id) { const y = window.scrollY; draftPick(id); if (UI.wiz?.step === 'draft') window.scrollTo(0, y); },
   wzAuto() { draftAuto(false); },
@@ -19408,7 +19550,7 @@ document.addEventListener('input', e => {
     else if (k === 'notebook') { G.notebook = v; debSave(); }
     else if (k === 'wNotes') { W(el.dataset.id).notes = v; debSave(); }
     else if (k === 'sNotes') { G.stories.find(s => s.id === el.dataset.id).notes = v; debSave(); }
-    else if (k === 'negSal') { UI.modal.salary = +v; const w = W(UI.modal.id), tm = UI.modal.team && partnersFor(w).length; document.getElementById('negSalLbl').textContent = 'Weekly salary' + (tm ? ', each' : '') + ': ' + money(+v); document.getElementById('negChance').innerHTML = iconize(negChanceHTML(w, UI.modal)); const tt = document.getElementById('negTalk'); if (tt && tm) tt.innerHTML = iconize(teamTalkHTML([w, ...partnersFor(w)], UI.modal)); }
+    else if (k === 'negSal') { UI.modal.salary = +v; const w = WN(UI.modal.id), tm = UI.modal.team && partnersFor(w).length; document.getElementById('negSalLbl').textContent = 'Weekly salary' + (tm ? ', each' : '') + ': ' + money(+v); document.getElementById('negChance').innerHTML = iconize(negChanceHTML(w, UI.modal)); const tt = document.getElementById('negTalk'); if (tt && tm) tt.innerHTML = iconize(teamTalkHTML([w, ...partnersFor(w)], UI.modal)); }
     else if (k === 'gFee') { UI.modal.fee = +v; const w = W(UI.modal.id); document.getElementById('gFeeLbl').textContent = 'Fee per appearance: ' + money(+v); document.getElementById('gChance').innerHTML = iconize(guestChanceHTML(w, UI.modal)); }
     else if (k === 'promoName') { G.promo.name = v || 'My Promotion'; debSave(); }
     else if (k === 'showName' && onEv()) { toast('Name big events in Big events below.'); render(); }
@@ -19523,6 +19665,7 @@ document.addEventListener('change', e => {
     else if (k === 'wPers') { const w = W(el.dataset.id); if (w && Object.hasOwn(PERS, el.value)) { w.pers = el.value; commit(`${w.name} is now a ${PERS[w.pers].n.toLowerCase()}.`); } }
     else if (k === 'difficulty') { G.settings.difficulty = Object.hasOwn(DIFF, el.value) ? el.value : 'normal'; commit('Challenge set to ' + CHALLENGES.find(c => c[0] === G.settings.difficulty)[1] + '.'); }
     else if (k === 'finances') { G.settings.finances = el.checked; commit(); }
+    else if (k === 'shared') { G.settings.shared = el.checked; commit(el.checked ? 'Your company offers non-exclusive contracts.' : 'Exclusive contracts only. Deals you already signed run as normal.'); }
     else if (k === 'cNotes') { UI.modal.notes = el.checked; }
     else if (k === 'cMine') { UI.modal.mine = el.checked; render(); }
     else if (k === 'deaths') { if (el.checked) delete G.settings.deaths; else G.settings.deaths = false; commit(el.checked ? 'Sudden passings can happen (extremely rare).' : 'Sudden passings are off.'); }
@@ -19739,10 +19882,11 @@ const MUSIC = (() => {
 document.addEventListener('visibilitychange', () => MUSIC.sync());
 
 // ---------- crash safety ----------
-const VERSION = '1.9.124';
+const VERSION = '1.9.125';
 const SUBREDDIT = 'https://www.reddit.com/r/BookItSim/'; // the player community on Reddit
 const subBtn = (cls = 'btn block') => `<a class="${cls}" href="${SUBREDDIT}" target="_blank" rel="noopener noreferrer" data-act="subreddit">${ic('message')} Join r/BookItSim on Reddit</a>`;
 const WHATS_NEW = [
+  ['💼 Non-exclusive contracts', 'Indie and Regional companies can offer non-exclusive deals in contract talks. The wrestler asks about 30% less, and other companies the same size or smaller can sign them non-exclusive too, never bigger ones. AI companies that share talent do it as well: their non-exclusive wrestlers show up in Office → Indie Stars. The first contract wins a double booking. If yours came second, the wrestler texts you, misses your show that night, and a card you booked in advance loses some hype. Each company chooses: turn it on or off when you set up a company, or in Menu → Settings.'],
   ['💰 Major promotions and huge rosters', 'New start size: Major promotion. You begin with 150k fans, 75 prestige, a national TV deal and $5M in the bank, made for importing a big real-world roster. Bigger companies now fill bigger arenas, charge more for tickets, sell more merch and spend less per fan on production. Office → Money shows what a normal week brings in, and Fit payroll to my budget scales new arrivals\' contracts to what you can afford. In Sandbox you can turn an existing save into a Major promotion from the same page.'],
   ['🕯️ In Memoriam and Legends on the roster', 'Open any wrestler and tap Mark In Memoriam to honour someone who has passed away, for example when the real person behind them has died. They leave the active roster, cost nothing, can\'t be booked and keep their records. The locker room grieves, and from their card you can schedule a memorial show on any date: it opens with a ten-bell salute and brings everyone together. Very rarely, a wrestler may pass away suddenly (turn this off in Settings → Sandbox). Retired legends and In Memoriam now have their own tabs on the Roster screen.'],
   ['💬 Join us on Reddit', 'BookIt has a home on Reddit: r/BookItSim. Post your shows, share rosters, get booking help and suggest features. Find it under Community on the start screen, in Community and in How to play.'],
