@@ -3475,6 +3475,10 @@ const exShows = () => SHOWS().filter(exShow);
 const exOn = () => SHOWS().some(exShow);
 // some show has a roster of its own: the brand split, or one or more exclusive rosters
 const rostersOn = () => splitOn() || exOn();
+// split off: what happens to the shows. Split on: which shows go back to an exclusive roster if it is turned off.
+const exNote = () => { const kept = SHOWS().slice(1).filter(x => x.excl), nm = kept.map(x => esc(brandName(x.id))).join(' and ');
+  return G.split ? (kept.length ? ` Turn it off and ${nm} go${kept.length === 1 ? 'es' : ''} back to ${kept.length === 1 ? 'its' : 'their'} exclusive roster.` : '')
+    : `Off: ${kept.length ? `${nm} keep${kept.length === 1 ? 's' : ''} ${kept.length === 1 ? 'its' : 'their'} exclusive roster, and the other shows share everyone else.` : 'everyone can work every show.'} Extra shows are B shows (smaller crowds, half a TV deal). Turn the split on to give every show its own roster and a full A show.`; };
 // the exclusive show a wrestler belongs to (null = main roster)
 const exOf = w => { const x = showById(w?.brand); return exShow(x) ? x.id : null; };
 // a wrestler on both brands (w.both) works every weekly show; their pay and merch are split between the shows
@@ -3694,7 +3698,7 @@ function modalShows() {
     ${sh.length < MAX_SHOWS ? '<button class="btn block" data-act="addShow">＋ Add a weekly show</button>' : `<div class="tiny muted">A company can have up to ${MAX_SHOWS} weekly shows.</div>`}
     ${many ? `<div class="sec">Brand split</div>
     <label class="todo"><input type="checkbox" data-in="split" ${G.split ? 'checked' : ''}><span>Each show has its own roster</span></label>
-    <p class="small muted" style="margin-top:4px">${G.split ? 'Wrestlers only work their own show, except at big events. Move someone from their profile, or redo the draft to even things out.' : 'Off: everyone can work every show, and extra shows are B shows (smaller crowds, half a TV deal). Turn it on for separate brands with their own stars and champions; every brand then gets a full A show.'}</p>
+    <p class="small muted" style="margin-top:4px">${G.split ? 'Wrestlers only work their own show, except at big events. Move someone from their profile, or redo the draft to even things out.' + exNote() : exNote() + (exOn() ? '' : ' Or leave it off and switch on Exclusive roster for just one show.')}</p>
     ${G.split ? `<button class="btn pri block" data-act="goBrands">${ic('mic')} Brands: draft, shared wrestlers and titles</button>` : exOn() ? `<button class="btn pri block" data-act="goBrands">${ic('lock')} Brands: exclusive rosters</button>` : ''}` : '<div class="sec">Brand split</div><p class="small muted" style="margin-top:0">Add a second weekly show, then you can split your roster into brands, each with its own show.</p>'}
     ${titles}`;
   return modal('Weekly shows', body);
@@ -3720,17 +3724,39 @@ function modalBCol(id) {
   return modal(`🎨 ${esc(brandName(id))} color`, `<p class="small muted" style="margin-top:0">Shown on roster tags, the Brands tab, the draft and the week's show strip.</p>${bColRow(id)}${sample}`, '<button class="btn pri" data-act="closeModal">Done</button>');
 }
 // split the roster across the shows like a draft: best first, snake order, tag teams stay together
-function brandDraft() {
-  const sh = SHOWS(); if (sh.length < 2) return;
-  const n = sh.length, pool = signed().slice().sort((a, b) => b.pop - a.pop), done = new Set();
+function brandDraft(sh = SHOWS(), from = signed()) {
+  if (sh.length < 2) return;
+  const n = sh.length, pool = from.slice().sort((a, b) => b.pop - a.pop), done = new Set(), inPool = new Set(from.map(w => w.id));
   let k = 0;
   for (const w of pool) {
     if (done.has(w.id) || w.both) continue;
     const r = Math.floor(k / n), slot = r % 2 ? n - 1 - (k % n) : k % n; k++;
-    const grp = [w, ...(G.teams || []).filter(t => t.members.includes(w.id)).flatMap(t => t.members.map(W))].filter(x => x?.contract && !x.both && !done.has(x.id));
+    const grp = [w, ...(G.teams || []).filter(t => t.members.includes(w.id)).flatMap(t => t.members.map(W))].filter(x => x?.contract && !x.both && !done.has(x.id) && inPool.has(x.id));
     for (const x of grp) { x.brand = sh[slot].id; done.add(x.id); }
   }
   for (const t of G.titles) { const h = W(t.holder[0]); t.brand = h && !h.both ? brandOf(h) : (showById(t.brand) ? t.brand : ''); }
+}
+// the brand split and exclusive rosters are one system: w.brand is the show a wrestler belongs to.
+// Split on: every show has its own roster. Split off: only shows with an exclusive roster (x.excl) keep one.
+// Turning the split on keeps each exclusive roster as that brand's roster and splits the main roster between the other shows
+// (or brings back an earlier split of it). Turning it off sends everyone on a non-exclusive show back to the main roster.
+function setSplit(on) {
+  if (!manyShows() || !!G.split === !!on) { G.split = !!on && manyShows(); return ''; }
+  if (on) {
+    const ex = exShows(), rest = SHOWS().filter(x => !ex.includes(x)), pool = signed().filter(w => !w.both && !exOf(w));
+    G.split = true;
+    // someone on the main roster still carries a brand from an earlier split: keep that split. Otherwise draft them.
+    if (!pool.some(w => showById(w.brand) && w.brand !== mainShowId())) {
+      // main roster belts go with their holder's new brand; exclusive belts stay where they are
+      const keep = new Map(G.titles.filter(t => ex.some(x => x.id === t.brand)).map(t => [t, t.brand]));
+      if (rest.length > 1) brandDraft(rest, pool); else for (const w of pool) w.brand = rest[0]?.id || mainShowId();
+      for (const [t, b] of keep) t.brand = b;
+    }
+    return ex.length ? `Brand split on. Every show has its own roster: ${ex.map(x => brandName(x.id)).join(' and ')} keep${ex.length === 1 ? 's' : ''} ${ex.length === 1 ? 'its' : 'their'} exclusive roster, and the main roster is split between ${rest.map(x => brandName(x.id)).join(' and ')}.` : 'Brand split on. Each show has its own roster.';
+  }
+  G.split = false;
+  const ex = exShows();
+  return ex.length ? `Brand split off. ${ex.map(x => brandName(x.id)).join(' and ')} keep${ex.length === 1 ? 's' : ''} ${ex.length === 1 ? 'its' : 'their'} exclusive roster; everyone else works the other shows.` : 'Brand split off. Everyone works every show.';
 }
 // ---------- Office → Brands: the split at a glance, wrestlers on both brands, brand titles and the draft ----------
 const showNight = x => DAYS[+(x.id === G.showId ? G.promo.day : x.day) || 0];
@@ -3778,7 +3804,7 @@ function brandsView() {
   const last = Object.fromEntries(sh.map(x => [x.id, G.history.filter(h => !h.big && (showById(h.bid) ? h.bid : mainShowId()) === x.id).at(-1)]));
   const bigLast = G.history.filter(h => h.big).at(-1);
   return `<label class="todo" style="margin-bottom:4px"><input type="checkbox" data-in="split" ${G.split ? 'checked' : ''}><span>Brand split: each show has its own roster</span></label>
-    <div class="small muted" style="margin-bottom:10px">${G.split ? 'Wrestlers work their own show. Big events use everyone.' : exOn() ? 'Off: shows with an exclusive roster keep their own wrestlers, and the other shows share everyone else. Turn the split on to give every show its own roster.' : 'Off: everyone works every show, and extra shows are B shows (smaller crowds, half a TV deal). Turn it on for separate brands, each with a full A show.'}</div>
+    <div class="small muted" style="margin-bottom:10px">${G.split ? 'Wrestlers work their own show. Big events use everyone.' + exNote() : exNote()}</div>
     ${G.split ? `<div class="brand-grid">${sh.map(col).join('')}</div>
     <div class="card" style="margin-top:10px;padding:10px 12px"><div class="row" style="gap:8px;align-items:flex-start"><span class="sp"><b>${ic('layers')} On ${allBrands(0)}</b><div class="tiny muted">They can work any show. Their pay and merch are split between the shows.</div></span></div>
       <div class="chips" style="margin-top:8px">${both.map(w => `<span class="chip">${esc(w.name)} <button data-act="brandBoth" data-id="${w.id}" aria-label="Take ${esc(w.name)} off ${allBrands(0)}">✕</button></span>`).join('')}<button class="chip add" data-act="brandBothPick">＋ Add</button></div></div>
@@ -19670,7 +19696,7 @@ document.addEventListener('change', e => {
         commit(x.excl ? `${brandName(x.id)} now has its own roster. Add wrestlers to it in Office → Brands.` : `${brandName(x.id)} uses the main roster again.`); } }
     else if (k === 'shLock') { const x = showById(el.dataset.id); if (x) { x.lock = !el.checked; if (!x.lock) delete x.lock; commit(x.lock ? `${brandName(x.id)} wrestlers stay on ${brandName(x.id)}.` : `${brandName(x.id)} wrestlers can also work the other shows.`); } }
     else if (k === 'shAuto') { const x = showById(el.dataset.id); if (x) { if (el.checked && weekUnits().filter(u => !u.auto).length <= 1) { el.checked = false; return toast('Keep at least one show to book yourself.'); } x.auto = el.checked; commit(el.checked ? `${x.id === G.showId ? G.promo.show : x.name} will book itself.` : ''); } }
-    else if (k === 'split') { G.split = el.checked; if (G.split && !signed().some(w => showById(w.brand) && w.brand !== mainShowId())) brandDraft(); commit(G.split ? 'Brand split on. Each show has its own roster.' : 'Brand split off. Everyone works every show.'); }
+    else if (k === 'split') commit(setSplit(el.checked));
     else if (k === 'tBrand') { const t = G.titles.find(x => x.id === el.dataset.id); if (t) { t.brand = showById(el.value) ? el.value : ''; commit(); } }
     else if (k === 'wRole') { const r = setRole(W(el.dataset.id), el.value); if (r?.no) { toast(r.no); render(); } else if (r) commit(r.msg); }
     else if (k === 'wBrand') { const w = W(el.dataset.id); if (w && el.value === '*') { w.both = true; commit(`${w.name} now works ${allBrands(0)}.`); }
@@ -19915,7 +19941,7 @@ const MUSIC = (() => {
 document.addEventListener('visibilitychange', () => MUSIC.sync());
 
 // ---------- crash safety ----------
-const VERSION = '1.9.126';
+const VERSION = '1.9.127';
 const SUBREDDIT = 'https://www.reddit.com/r/BookItSim/'; // the player community on Reddit
 const subBtn = (cls = 'btn block') => `<a class="${cls}" href="${SUBREDDIT}" target="_blank" rel="noopener noreferrer" data-act="subreddit">${ic('message')} Join r/BookItSim on Reddit</a>`;
 const WHATS_NEW = [
