@@ -7650,7 +7650,7 @@ function offerChance(w, salary, weeks, o) {
   if (MON() && o?.mc > 0) c += o.mc / 100 * w.pop / 100 * (w.pers === 'money' && PER() ? .8 : .5);
   if (careerStage(w) === 'vet' && weeks > 104) c -= 0.3; // won't promise three more years of bumps
   // renewing early: they'd rather wait and see what the market says, unless you pay up
-  if (w.contract && w.contract.weeks > TALKS_OPEN) c -= salary >= ask * 1.1 ? 0.05 : 0.3;
+  if (w.contract && w.contract.weeks > TALKS_OPEN && !w.payGap) c -= salary >= ask * 1.1 ? 0.05 : 0.3;
   if (w.courted) c -= 0.08;
   if (w.refusedWk === G.week) c -= 0.5;
   // tag partners compare pay, and want to sign together
@@ -7710,7 +7710,12 @@ function teamTalkLines(ws, salary, wk) {
     return [x, t, ok];
   });
 }
-// once a week: partners who find out one earns a lot more than the other
+// once a week: partners who find out one earns a lot more than the other.
+// Only some wrestlers care (payCares, fixed per wrestler), and even they take a while to find out.
+// When they do, they text you once (with Renegotiate / Talk / Ignore), then again only if it's still unfixed half a year later.
+const PAY_CARE = { money: .6, ego: .55, hot: .35, star: .3, work: .12, loyal: .06, team: 0 };
+const idRoll = id => { let h = 2166136261; for (const c of String(id) + 'pay') h = Math.imul(h ^ c.charCodeAt(0), 16777619); return (h >>> 0) / 4294967296; };
+const payCares = w => idRoll(w.id) < (PER() ? (PAY_CARE[w.pers] ?? .2) : .2);
 function teamPayWeek() {
   if (!CON()) return;
   for (const t of G.teams || []) {
@@ -7718,15 +7723,35 @@ function teamPayWeek() {
     const hi = ms.slice().sort((a, b) => b.contract.salary - a.contract.salary)[0];
     for (const w of ms) {
       if (w === hi || w.contract.salary >= hi.contract.salary * 0.7) { if (w.payGap) delete w.payGap; continue; }
-      if (w.pers === 'team' && PER()) continue;
+      if (!payCares(w)) continue;
+      // they haven't found out yet: about one week in ten
+      if (!w.payGap && Math.random() > 0.1) continue;
+      // a sit-down calms it for a few weeks
+      if (w.sitWk != null && G.week - w.sitWk < 6) continue;
       w.morale = clamp(w.morale - (w.pers === 'money' || w.pers === 'ego' ? 1.5 : 0.8), 0, 100);
       if (!w.payGap || G.week - w.payGap >= 26) {
-        w.payGap = G.week;
-        if (PER()) { textFrom(w, `I found out ${lastName(hi)} makes ${money(hi.contract.salary)} a week and I get ${money(w.contract.salary)}. We're a team. Fix it.`); remember(w, -3, `${lastName(hi)} earns much more than me`); }
-        else news(`💬 ${w.name} found out ${hi.name} earns far more. ${pn(w).Re} not happy about it.`, 'contract');
+        w.payGap = G.week; ensurePhone();
+        for (const o of G.phone) if (o.pay && o.wid === w.id && o.ans == null) o.ans = -2; // the older text is replaced by this one
+        textFrom(w, pick([`I found out ${lastName(hi)} makes ${money(hi.contract.salary)} a week and I get ${money(w.contract.salary)}. We're a team. Fix it.`, `${lastName(hi)} gets ${money(hi.contract.salary)} a week. I get ${money(w.contract.salary)}. Same team, same matches. That's not right.`, `Why is ${lastName(hi)} on ${money(hi.contract.salary)} and I'm on ${money(w.contract.salary)}? We need to talk about my deal.`]), null, { pay: { hi: hi.id } });
+        if (PER()) remember(w, -3, `${lastName(hi)} earns much more than me`);
       }
     }
   }
+}
+// a pay complaint waits on you until you fix the gap, sit down with them, or ignore it
+const payOpen = (m, w = W(m.wid)) => !!(m.pay && m.ans == null && CON() && w?.contract && !w.loan && w.payGap && !(w.sitWk != null && w.sitWk >= m.wk));
+function payMsgState(m, w) {
+  if (m.ans === -1) return 'You ignored it';
+  if (m.ans === -2) return 'They texted again later';
+  if (!w.contract) return `${pn(w).They} left the company`;
+  if (!w.payGap) return 'The pay gap is fixed';
+  if (w.sitWk != null && w.sitWk >= m.wk) return 'You sat down with them';
+  return '';
+}
+function payIgnore(m) {
+  const w = W(m.wid); m.ans = -1; if (!w?.contract) return 'Ignored.';
+  remember(w, -4, 'You ignored my pay complaint'); w.morale = clamp(w.morale - 3, 0, 100);
+  return `Ignored. ${w.name} is not happy about it.`;
 }
 
 // ---------- going public (personalities on) ----------
@@ -11376,7 +11401,7 @@ function modalNegotiate(m) {
    ${team && w.contract ? ps.map(p => `<div class="row small"><span class="sp muted">${esc(lastName(p))}'s deal</span><b>${money(p.contract.salary)}/wk · ${lenLabel(p.contract.weeks)} left</b></div>`).join('') : ''}
    ${w.contract ? `<div class="row small"><span class="sp muted">Signed through</span><b>Week ${G.week + w.contract.weeks} · ${monthLabel(monthKey(G.week + w.contract.weeks))}</b></div>` : ''}
    <div class="row small"><span class="sp muted">Wants</span><b>${lenLabel(prefLen(w))} deal</b></div>
-   <div class="tiny muted" style="margin-top:4px">${STAGE[careerStage(w)].why}${w.contract && w.contract.weeks > TALKS_OPEN ? ` Talks normally open in ${w.contract.weeks - TALKS_OPEN} weeks. To re-sign now, offer at least 10% over ${pn(w).their} price.` : ''}${w.courted ? ` <b style="color:var(--bad)">${esc(w.courted)} is also bidding.</b>` : ''}</div>
+   <div class="tiny muted" style="margin-top:4px">${STAGE[careerStage(w)].why}${w.contract && w.contract.weeks > TALKS_OPEN && w.payGap ? ` ${pn(w).They} asked to talk about ${pn(w).their} pay, so ${pn(w).they} ${pn(w).s ? 'is' : 'are'} open to a new deal now.` : ''}${w.contract && w.contract.weeks > TALKS_OPEN && !w.payGap ? ` Talks normally open in ${w.contract.weeks - TALKS_OPEN} weeks. To re-sign now, offer at least 10% over ${pn(w).their} price.` : ''}${w.courted ? ` <b style="color:var(--bad)">${esc(w.courted)} is also bidding.</b>` : ''}</div>
    <div class="row small"><span class="sp muted">${team ? 'Team asks, each' : 'Asking for this length'}</span><b id="negAsk">${money(Math.ceil((team ? Math.max(...ws.map(x => teamAsk(x, ws, m.weeks))) : askFor(w, m.weeks)) * (m.nx ? NX_PAY : 1) / 100) * 100)}/wk${m.nx ? ' · non-exclusive' : ''}</b></div>
    ${tp ? `<div class="tiny muted" style="margin-top:4px">👥 Partner ${esc(tp.w.name)} earns ${money(tp.sal)}/wk. ${esc(lastName(w))} will compare.</div>` : ''}
    ${!w.contract && blastOn() ? `<div class="tiny" style="color:var(--bad);margin-top:4px">📢 Indie stars saw ${esc(nameOf(G.blast.wid))}'s posts about you. They're a little warier until week ${G.blast.until}.</div>` : ''}
@@ -16412,7 +16437,7 @@ function textFrom(w, t, ask, x) {
 const phoneNew = () => Array.isArray(G.phone) ? G.phone.filter(m => !m.read).length : 0;
 // a message still waiting on you: an open ask from a wrestler, or a backstage moment you haven't decided
 const talksOpen = (m, w = W(m.wid)) => m.act === 'talks' && CON() && !!w?.contract && !w.loan && w.contract.weeks <= TALKS_OPEN;
-const msgOpen = m => m.coach ? coachOpen(m) : m.from === 'asst' ? (m.feud ? feudMsgOpen(m) : evOpen(m)) : !!(m.ask && m.ans == null && W(m.wid)?.contract) || talksOpen(m) || !!(m.social && m.ans == null && W(m.wid) && G.week - m.wk < 2) || gigOpen(m);
+const msgOpen = m => m.coach ? coachOpen(m) : m.from === 'asst' ? (m.feud ? feudMsgOpen(m) : evOpen(m)) : !!(m.ask && m.ans == null && W(m.wid)?.contract) || talksOpen(m) || payOpen(m) || !!(m.social && m.ans == null && W(m.wid) && G.week - m.wk < 2) || gigOpen(m);
 const openAsk = w => (G.phone || []).some(m => m.wid === w.id && m.ask && m.ans == null) || (G.promises || []).some(p => p.wid === w.id);
 const mainedIn = (w, n) => G.history.filter(h => h.wk > G.week - n).some(h => h.results.length > 1 && segPeople(h.results.at(-1).seg).includes(w.id));
 const promoIn = (w, n) => G.history.filter(h => h.wk > G.week - n).some(h => h.results.some(r => r.seg.kind === 'promo' && (r.seg.who || []).includes(w.id)));
@@ -16787,6 +16812,18 @@ function phoneMsg(m) {
         : `<div class="ph-you">${m.ans === 0 ? 'You let them go' : m.ans === 1 ? 'You said no' : 'You didn\'t answer, so they went'}</div>`}
     </div></div>`;
   }
+  if (m.pay) {
+    const op = payOpen(m, w), st = op ? '' : payMsgState(m, w);
+    return `<div class="ph-m${m.read ? '' : ' new'}${op ? ' open' : ''}"><button class="ph-av" data-act="openW" data-id="${w.id}" aria-label="${esc(w.name)}">${av(w, 36)}</button><div class="sp">
+      <div class="ph-h"><b>${esc(w.name)}</b><span class="tiny muted">Week ${m.wk}</span>${del}</div>
+      <div class="ph-b"><b class="ph-tt">💸 Pay gap</b>${esc(m.t)}</div>
+      ${op ? `<div class="bs-c">
+        <button class="btn pri" data-act="payAns" data-id="${m.id}:neg"><b>📝 Renegotiate</b><span>Open ${pn(w).their} contract. ${pn(w).They} earn${pn(w).s} ${money(w.contract.salary)}/wk</span></button>
+        <button class="btn" data-act="payAns" data-id="${m.id}:talk" ${w.sitWk === G.week || !sitLeft() ? 'disabled' : ''}><b>💬 Talk</b><span>${w.sitWk === G.week ? 'You already sat down with them this week' : sitLeft() ? `Sit down with ${pn(w).them}. Calms it for a few weeks` : 'No sit-downs left this week'}</span></button>
+        <button class="btn" data-act="payAns" data-id="${m.id}:ign"><b>🔇 Ignore</b><span>${pn(w).They}'ll remember. Morale and trust drop</span></button>
+      </div>` : st ? `<div class="ph-you">${esc(st)}</div>` : ''}
+    </div></div>`;
+  }
   const open = !!(m.ask && m.ans == null && w.contract), ch = open ? phoneChoices(m) : [];
   const talks = talksOpen(m, w);
   return `<div class="ph-m${m.read ? '' : ' new'}${open || talks ? ' open' : ''}"><button class="ph-av" data-act="openW" data-id="${w.id}" aria-label="${esc(w.name)}">${av(w, 36)}</button><div class="sp">
@@ -17107,7 +17144,15 @@ Object.assign(A, {
     if (m.from !== 'asst' && m.ask && m.ans == null) { m.ans = -1; const w = W(m.wid); if (w?.contract) { remember(w, -4, 'You ignored my message'); msg = `Deleted. ${w.name} feels ignored.`; } }
     else if (evOpen(m)) msg = 'Deleted. You can still decide on the Shows screen.';
     else if (gigOpen(m)) msg = `Deleted. ${nameOf(m.wid)} takes the indie booking.`;
+    else if (payOpen(m)) msg = `Deleted. ${payIgnore(m)}`;
     G.phone.splice(G.phone.indexOf(m), 1); commit(msg);
+  },
+  payAns(v) {
+    const [id, k] = String(v).split(':'), m = (G.phone || []).find(x => x.id === id); if (!m?.pay || !payOpen(m)) return;
+    const w = W(m.wid); if (!w) return; m.read = true;
+    if (k === 'neg') return A.negotiate(w.id);
+    if (k === 'talk') { return openModal({ type: 'sit', id: w.id }); }
+    if (k === 'ign') { const msg = payIgnore(m); G.booker.xp += 1; return commit(msg); }
   },
   phoneClear() { const n = G.phone.length; G.phone = G.phone.filter(msgOpen); commit(`Deleted ${n - G.phone.length} message${n - G.phone.length === 1 ? '' : 's'}.`); }
 });
@@ -19941,10 +19986,11 @@ const MUSIC = (() => {
 document.addEventListener('visibilitychange', () => MUSIC.sync());
 
 // ---------- crash safety ----------
-const VERSION = '1.9.127';
+const VERSION = '1.9.128';
 const SUBREDDIT = 'https://www.reddit.com/r/BookItSim/'; // the player community on Reddit
 const subBtn = (cls = 'btn block') => `<a class="${cls}" href="${SUBREDDIT}" target="_blank" rel="noopener noreferrer" data-act="subreddit">${ic('message')} Join r/BookItSim on Reddit</a>`;
 const WHATS_NEW = [
+  ['💸 Fewer pay gap complaints', 'Not every tag team partner minds earning less than the other. Only some care, and they take a while to notice. When one texts you about it, answer right on the message: Renegotiate opens their contract (they\'ll talk early), Talk opens a sit-down that calms it for a few weeks, or Ignore it and they\'ll remember.'],
   ['💼 Non-exclusive contracts', 'Indie and Regional companies can offer non-exclusive deals in contract talks. The wrestler asks about 30% less, and other companies the same size or smaller can sign them non-exclusive too, never bigger ones. AI companies that share talent do it as well: their non-exclusive wrestlers show up in Office → Indie Stars. The first contract wins a double booking. If yours came second, the wrestler texts you, misses your show that night, and a card you booked in advance loses some hype. Each company chooses: turn it on or off when you set up a company, or in Menu → Settings.'],
   ['💰 Major promotions and huge rosters', 'New start size: Major promotion. You begin with 150k fans, 75 prestige, a national TV deal and $5M in the bank, made for importing a big real-world roster. Bigger companies now fill bigger arenas, charge more for tickets, sell more merch and spend less per fan on production. Office → Money shows what a normal week brings in, and Fit payroll to my budget scales new arrivals\' contracts to what you can afford. In Sandbox you can turn an existing save into a Major promotion from the same page.'],
   ['🕯️ In Memoriam and Legends on the roster', 'Open any wrestler and tap Mark In Memoriam to honour someone who has passed away, for example when the real person behind them has died. They leave the active roster, cost nothing, can\'t be booked and keep their records. The locker room grieves, and from their card you can schedule a memorial show on any date: it opens with a ten-bell salute and brings everyone together. Very rarely, a wrestler may pass away suddenly (turn this off in Settings → Sandbox). Retired legends and In Memoriam now have their own tabs on the Roster screen.'],
