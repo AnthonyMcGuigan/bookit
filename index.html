@@ -1079,6 +1079,9 @@ img.av.px { image-rendering: pixelated; image-rendering: crisp-edges; }
 .bf-cs .cs-rec { color: #ff5a64; }
 .bf-cs .cs-line { border-left-color: #ff3b48; }
 .pd-strip { display: flex; gap: 4px; margin: 10px 0 6px; }
+.pd-min { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+.pd-min .btn { min-width: 56px; font-size: 22px; }
+.pd-min-v { flex: 1; text-align: center; color: var(--dim); font-size: 14px; } .pd-min-v b { font-family: var(--f-display); font-weight: 400; font-size: 30px; color: var(--ink); margin-right: 2px; font-variant-numeric: tabular-nums; }
 .pd-strip > div { flex: 1; min-width: 0; border-radius: 8px; padding: 5px 3px; background: rgba(255,255,255,.07); font-size: 10.5px; text-align: center; line-height: 1.25; color: #ddd; overflow-wrap: anywhere; }
 .pd-strip > div b { display: block; font-size: 9px; text-transform: uppercase; letter-spacing: 0; color: #aaa; margin-bottom: 2px; font-weight: 800; }
 .pd-strip > div.hot { background: rgba(255,180,70,.22); color: #fff; }
@@ -1885,10 +1888,14 @@ const segLen = s => Object.hasOwn(SEG_LENS, s.span || '') ? s.span || '' : '';
 const segEnd = s => Object.hasOwn(SEG_ENDS, s.outro || '') ? s.outro || '' : '';
 const segSay = s => String(s.line || '').replace(/[\u0000-\u001f<>`"]/g, '').trim().slice(0, 140);
 // ---------- match producer: plan a match beat by beat, then make live calls from the headset ----------
-// seg.prod = { t: template, len, pace, open, hold (who controls the heat), fire, spot, falls, live }. Key names stay clear of the save scrubber's number keys (heat, d, l). No seg.prod means the road agent lays it out (the old behavior).
+// seg.prod = { t: template, len, mins (exact match time, optional), pace, open, hold (who controls the heat), fire, spot, falls, live }. Key names stay clear of the save scrubber's number keys (heat, d, l). No seg.prod means the road agent lays it out (the old behavior).
 // The plan never changes who wins. It changes how good the match is, how tired and banged up they get, and what the live show plays.
-const PROD_LENS = { quick: { n: 'Quick', m: 6, desc: 'About 6 minutes. Short, safe and easy on the body.' }, std: { n: 'Standard', m: 12, desc: 'About 12 minutes.' },
-  long: { n: 'Long', m: 20, desc: 'About 20 minutes. Needs stamina. Great workers shine, tired ones fade.' }, epic: { n: 'Epic', m: 30, desc: 'Half an hour or more. Made for big nights and the very best workers. Very tiring.' } };
+const PROD_LENS = { quick: { n: 'Quick', m: 6, desc: 'About 6 minutes. Short, safe and easy on the body.', tip: 'Short, safe and easy on the body.' }, std: { n: 'Standard', m: 12, desc: 'About 12 minutes.', tip: 'A solid, normal length.' },
+  long: { n: 'Long', m: 20, desc: 'About 20 minutes. Needs stamina. Great workers shine, tired ones fade.', tip: 'Needs stamina. Great workers shine, tired ones fade.' }, epic: { n: 'Epic', m: 30, desc: 'Half an hour or more. Made for big nights and the very best workers. Very tiring.', tip: 'Made for big nights and the very best workers. Very tiring.' } };
+// exact match time: any whole minute from 2 to 60. The length bucket follows the minutes (Quick up to 8, Standard 9-17, Long 18-27, Epic 28+).
+const PROD_MIN = 2, PROD_MAX = 60, prodLenOf = m => m <= 8 ? 'quick' : m <= 17 ? 'std' : m <= 27 ? 'long' : 'epic';
+// how tiring a match is by the minute: 6 min 0.7, 12 min 1, 20 min 1.25, 30 min 1.55, then a little more for each minute past that
+const prodFat = m => m <= 6 ? .7 - (6 - m) * .03 : m <= 12 ? .7 + (m - 6) * .05 : m <= 20 ? 1 + (m - 12) * .03125 : m <= 30 ? 1.25 + (m - 20) * .03 : 1.55 + (m - 30) * .02;
 const PROD_PACE = { slow: { n: 'Slow burn', desc: 'Rewards psychology and selling.' }, bal: { n: 'Balanced', desc: 'A bit of everything.' }, sprint: { n: 'Sprint', desc: 'Non-stop action. Suits high flyers with stamina.' } };
 const PROD_OPEN = { feel: ['Feeling out', 'Chain wrestling. Technicians shine.'], hot: ['Hot start', 'A brawl at the bell. Brawlers shine.'], jump: ['Jumped at the bell', 'The heel attacks before the bell. Best with a feud.'] };
 const PROD_HEAT = { heel: ['Heel in control', 'The heel beats down the face. Good sellers make fans care.'], even: ['Back and forth', 'Nobody stays on top for long.'], face: ['Face in control', 'The face stays on top. Fans have less to rally behind.'], win: ['Winner dominates', 'One-sided from start to finish.'] };
@@ -1908,7 +1915,8 @@ function prodOf(s) {
   const p = s && s.kind === 'match' && s.prod; if (!p || typeof p !== 'object' || isFFA(s)) return null;
   const t = Object.hasOwn(PROD_TPL, p.t) ? p.t : 'custom', b = PROD_TPL[t].p || PROD_TPL.classic.p;
   const k = (o, v, d) => Object.hasOwn(o, v ?? '') ? v ?? '' : d;
-  return { t, len: k(PROD_LENS, p.len, b.len), pace: k(PROD_PACE, p.pace, b.pace), open: k(PROD_OPEN, p.open, b.open), hold: k(PROD_HEAT, p.hold, b.hold), fire: k(PROD_FIRE, p.fire, b.fire), spot: k(PROD_SPOT, p.spot, b.spot),
+  const len0 = k(PROD_LENS, p.len, b.len), mins = Number.isInteger(p.mins) && p.mins >= PROD_MIN && p.mins <= PROD_MAX ? p.mins : PROD_LENS[len0].m;
+  return { t, len: prodLenOf(mins), mins, pace: k(PROD_PACE, p.pace, b.pace), open: k(PROD_OPEN, p.open, b.open), hold: k(PROD_HEAT, p.hold, b.hold), fire: k(PROD_FIRE, p.fire, b.fire), spot: k(PROD_SPOT, p.spot, b.spot),
     falls: [0, 1, 2, 3].includes(p.falls) ? p.falls : b.falls, live: p.live !== false };
 }
 const prodSquash = p => !!p && p.hold === 'win' && p.fire === 'none' && p.falls === 0;
@@ -1921,8 +1929,8 @@ function prodScore(seg, P, sides, wi, ctx, fk, stip, st) {
   const ln = n => n.map(w => lastName(w)).join(' & ');
   // length
   if (P.len === 'quick') add(big ? -3 : 1, big ? 'Quick match in a big spot' : 'Quick and tight');
-  else if (P.len === 'long') { const v = (S - 62) * 0.12 + (R - 62) * 0.1 + (big ? 1 : 0); add(v, v >= 0 ? 'Long match: they had the gas tank' : 'Long match: they ran out of gas'); }
-  else if (P.len === 'epic') { const v = (S - 68) * 0.18 + (R - 66) * 0.15 + (ctx.big ? 3 : ctx.main ? 0 : -4); add(v, v >= 0 ? 'Epic: they held the crowd the whole way' : ctx.big || ctx.main ? 'Epic: too long for them' : 'Epic length on a regular spot dragged'); }
+  else if (P.len === 'long') { const v = (S - 62 - (P.mins - 20) * 0.6) * 0.12 + (R - 62) * 0.1 + (big ? 1 : 0); add(v, v >= 0 ? 'Long match: they had the gas tank' : 'Long match: they ran out of gas'); }
+  else if (P.len === 'epic') { const v = (S - 68 - (P.mins - 30) * 0.4) * 0.18 + (R - 66) * 0.15 + (ctx.big ? 3 : ctx.main ? 0 : -4); add(v, v >= 0 ? 'Epic: they held the crowd the whole way' : ctx.big || ctx.main ? 'Epic: too long for them' : 'Epic length on a regular spot dragged'); }
   // pace
   if (P.pace === 'slow') { const v = ((A('psych') + A('sell')) / 2 - 60) * 0.12; add(v, v >= 0 ? 'Slow burn: smart, patient work' : 'Slow burn: the crowd got restless'); }
   else if (P.pace === 'sprint') { const v = ((Math.max(...ppl.map(w => BR.stat(w, 'air'))) + S) / 2 - 62) * 0.12; add(v, v >= 0 ? 'Sprint: non-stop action' : 'Sprint: sloppy and blown up'); }
@@ -1949,7 +1957,7 @@ function prodScore(seg, P, sides, wi, ctx, fk, stip, st) {
   else if (!prodSquash(P) && big) add(-1, 'No near falls: the finish came out of nowhere');
   // keep it a nudge, not the whole match
   let tot = sum(items.map(x => x[0])); const k = tot > 9 ? 9 / tot : tot < -8 ? -8 / tot : 1;
-  return { items: items.map(([v, t]) => [v * k, t]), fat: { quick: 0.7, std: 1, long: 1.25, epic: 1.55 }[P.len] + (P.pace === 'sprint' ? 0.1 : 0), risk: P.spot === 'dive' || P.spot === 'top' ? 0.015 : P.spot === 'table' ? 0.02 : 0 };
+  return { items: items.map(([v, t]) => [v * k, t]), fat: prodFat(P.mins) + (P.pace === 'sprint' ? 0.1 : 0), risk: P.spot === 'dive' || P.spot === 'top' ? 0.015 : P.spot === 'table' ? 0.02 : 0 };
 }
 // ---- live calls: the agent asks you on the headset while a produced match is happening ----
 // Made when the show runs (h.calls), answered during the live show. Option 0 is always the plan as booked, and it's what an
@@ -1971,7 +1979,7 @@ function callMake(k, r, P, big, main) {
   const sides = r.seg.sides.map(sd => sd.map(W).filter(Boolean)).filter(sd => sd.length); if (sides.length < 2) return null;
   const ppl = sides.flat(), win = sides.find(sd => sd.some(w => r.winners.includes(w.id))) || sides[0], lose = sides.find(sd => sd !== win) || sides[1];
   const face = sides.find(sd => sd[0].align === 'face'), heel = sides.find(sd => sd[0].align === 'heel');
-  const nm = sd => sd.map(w => lastName(w)).join(' & '), M = PROD_LENS[P.len].m, S = avg(ppl.map(w => +w.stam || 50));
+  const nm = sd => sd.map(w => lastName(w)).join(' & '), M = P.mins, S = avg(ppl.map(w => +w.stam || 50));
   const st = (sd, s) => avg(sd.map(w => s === 'cha' ? +w.cha || 50 : BR.stat(w, s))), j = () => rnd(-2.5, 2.5);
   const ag = staffQ('agent'), o = [];
   if (k === 'mid') {
@@ -2015,7 +2023,7 @@ function callDo(h, j, i) {
 }
 // the match as the live show tells it: a few timed calls and a crowd line
 function prodBeats(seg, P, sides, wi, rating) {
-  const M = PROD_LENS[P.len].m, fi = sides.findIndex(sd => sd[0].align === 'face'), hi = sides.findIndex(sd => sd[0].align === 'heel');
+  const M = P.mins, fi = sides.findIndex(sd => sd[0].align === 'face'), hi = sides.findIndex(sd => sd[0].align === 'heel');
   const nm = sd => sd.map(w => lastName(w)).join(' & '), W0 = wi >= 0 ? sides[wi] : sides[0], L0 = sides.find(sd => sd !== W0) || sides[1];
   const F = fi >= 0 ? sides[fi] : sides[0], H = hi >= 0 ? sides[hi] : sides.find(sd => sd !== F) || sides[1];
   const tm = f => { const s = Math.round(M * 60 * f); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
@@ -7383,7 +7391,7 @@ function lvProd(h, r, i, d) {
     for (const [, j] of due) { lines.push(callCard(h, j, d)); d += 1.2; }
   });
   const m = r.meter || [];
-  return { t: d, html: `${prodStrip(P)}${m.length ? meterHtml(m, start, (d - start) / m.length) + `<div class="pd-ml"><span>Crowd</span><span>${PROD_LENS[P.len].m} min</span></div>` : ''}<div class="pd-pbp">${lines.join('')}</div>` };
+  return { t: d, html: `${prodStrip(P)}${m.length ? meterHtml(m, start, (d - start) / m.length) + `<div class="pd-ml"><span>Crowd</span><span>${P.mins} min</span></div>` : ''}<div class="pd-pbp">${lines.join('')}</div>` };
 }
 function callCard(h, j, d) {
   const c = h.calls[j]; if (!c) return '';
@@ -9968,7 +9976,7 @@ function matchRow(s, i, n, o) {
     if (s.cash && !o.past) chips.push('💼 Cash-in');
     if (!o.past && finOf(s) !== 'Clean') chips.push(esc(finOf(s)));
     if (!o.past && s.turn && W(s.turn)) chips.push('🔄 turn');
-    { const P = !o.past && prodOf(s); if (P) chips.push(`${ic('wrestle')} ${esc(PROD_TPL[P.t].n)}${PROD_LENS[P.len].n !== PROD_TPL[P.t].n ? ' · ' + esc(PROD_LENS[P.len].n) : ''}${P.live ? ' · ' + ic('mic') : ''}`); }
+    { const P = !o.past && prodOf(s); if (P) chips.push(`${ic('wrestle')} ${esc(PROD_TPL[P.t].n)} · ${P.mins} min${P.live ? ' · ' + ic('mic') : ''}`); }
     const st = storyBetween(s.sides[0] || [], s.sides.slice(1).flat()); if (st) chips.push(`🔥 ${esc(st.title)}`);
     if (!o.past) chips.push(s.winner >= 0 && s.sides[s.winner]?.length ? `👑 ${esc(s.sides[s.winner].map(shortOf).join(' & '))}` : s.winner === -2 ? '🤝 draw' : '🎲 sim decides');
   } else {
@@ -11060,7 +11068,9 @@ function prodEditor(s) {
   if (!P) { const q = staffQ('agent');
     return h + `<div class="tiny muted" style="margin:-2px 0 12px">Your road agent lays the match out. ${q ? `${esc(staffOf('agent').n)} (${q} star${q > 1 ? 's' : ''}) adds to every match.` : 'Hire a road agent in Office → Staff for better matches.'} Pick a plan to produce it yourself, beat by beat.</div>`; }
   h += `<div class="tiny muted" style="margin:-2px 0 6px">${esc(PROD_TPL[P.t].desc)}${P.t !== 'custom' ? ' Tap Custom to change any beat.' : ''}</div>${prodStrip(P, 'ed')}`;
-  h += `<label class="f" style="margin-top:10px"><span>Length</span><div class="seg-ctl" role="group" aria-label="Length">${Object.entries(PROD_LENS).map(([k, v]) => `<button class="${k === P.len ? 'on' : ''}" aria-pressed="${k === P.len}" data-act="prodSet" data-id="len:${k}">${esc(v.n)}</button>`).join('')}</div><div class="tiny muted" style="margin-top:4px">${esc(PROD_LENS[P.len].desc)}${P.len === 'long' || P.len === 'epic' ? ` Stamina: ${s.sides.flat().map(W).filter(Boolean).map(w => `${esc(lastName(w))} ${Math.round(w.stam)}`).join(', ')}.` : ''}</div></label>`;
+  h += `<label class="f" style="margin-top:10px"><span>Length</span><div class="seg-ctl" role="group" aria-label="Length">${Object.entries(PROD_LENS).map(([k, v]) => `<button class="${k === P.len ? 'on' : ''}" aria-pressed="${k === P.len}" data-act="prodSet" data-id="len:${k}">${esc(v.n)}</button>`).join('')}</div>
+    <div class="pd-min" role="group" aria-label="Match time"><button class="btn" data-act="prodMin" data-id="-1" aria-label="One minute shorter" ${P.mins <= PROD_MIN ? 'disabled' : ''}>−</button><div class="pd-min-v" aria-live="polite"><b>${P.mins}</b> min</div><button class="btn" data-act="prodMin" data-id="1" aria-label="One minute longer" ${P.mins >= PROD_MAX ? 'disabled' : ''}>+</button></div>
+    <div class="tiny muted" style="margin-top:4px">${esc(PROD_LENS[P.len].n)}: ${esc(PROD_LENS[P.len].tip)} Tap a length, then fine-tune a minute at a time.${P.len === 'long' || P.len === 'epic' ? ` Stamina: ${s.sides.flat().map(W).filter(Boolean).map(w => `${esc(lastName(w))} ${Math.round(w.stam)}`).join(', ')}.` : ''}</div></label>`;
   if (P.t === 'custom') {
     h += `<label class="f"><span>Pace</span><div class="seg-ctl" role="group" aria-label="Pace">${Object.entries(PROD_PACE).map(([k, v]) => `<button class="${k === P.pace ? 'on' : ''}" aria-pressed="${k === P.pace}" data-act="prodSet" data-id="pace:${k}">${esc(v.n)}</button>`).join('')}</div><div class="tiny muted" style="margin-top:4px">${esc(PROD_PACE[P.pace].desc)}</div></label>`;
     h += `<div class="side"><div class="lbl">${ic('layers')} Beat by beat</div>${PROD_BEATS.map(([k, l, i, o]) => `<label class="pd-b"><span>${ic(i)} ${l}</span><select data-prod="${k}">${Object.entries(o).map(([v, x]) => `<option value="${v}" ${v === P[k] ? 'selected' : ''}>${esc(x[0])}</option>`).join('')}</select><span class="tiny muted" style="text-transform:none;font-weight:500">${esc(o[P[k]][1])}</span></label>`).join('')}
@@ -12583,10 +12593,11 @@ const A = {
     else d.prod = { t: k, ...PROD_TPL[k].p, live: was ? was.live : true };
     render(); },
   prodSet(v) { const d = UI.modal.draft, P = prodOf(d); if (!P) return; const [k, x] = String(v).split(':');
-    if (k === 'len' && Object.hasOwn(PROD_LENS, x)) d.prod = { ...P, len: x };
+    if (k === 'len' && Object.hasOwn(PROD_LENS, x)) d.prod = { ...P, len: x, mins: PROD_LENS[x].m };
     else if (k === 'pace' && Object.hasOwn(PROD_PACE, x)) d.prod = { ...P, pace: x, t: 'custom' };
     else if (k === 'falls' && [0, 1, 2, 3].includes(+x)) d.prod = { ...P, falls: +x, t: 'custom' };
     render(); },
+  prodMin(v) { const d = UI.modal.draft, P = prodOf(d); if (!P) return; const m = clamp(P.mins + (+v || 0), PROD_MIN, PROD_MAX); d.prod = { ...P, mins: m, len: prodLenOf(m) }; render(); },
   prodLive(v, el) { const d = UI.modal.draft, P = prodOf(d); if (P) d.prod = { ...P, live: !P.live }; render(); },
   segShot(v) { const d = UI.modal.draft; if (!+v) { d.shot = null; return render(); }
     const ts = G.titles.filter(t => titleFits(t, MT(d.mtype))), inM = d.sides.flat(), t = ts.find(x => !x.holder.some(h => inM.includes(h)) && x.id !== d.title) || ts[0];
@@ -19986,7 +19997,7 @@ const MUSIC = (() => {
 document.addEventListener('visibilitychange', () => MUSIC.sync());
 
 // ---------- crash safety ----------
-const VERSION = '1.9.128';
+const VERSION = '1.9.129';
 const SUBREDDIT = 'https://www.reddit.com/r/BookItSim/'; // the player community on Reddit
 const subBtn = (cls = 'btn block') => `<a class="${cls}" href="${SUBREDDIT}" target="_blank" rel="noopener noreferrer" data-act="subreddit">${ic('message')} Join r/BookItSim on Reddit</a>`;
 const WHATS_NEW = [
