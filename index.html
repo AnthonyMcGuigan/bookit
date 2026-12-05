@@ -1079,6 +1079,14 @@ img.av.px { image-rendering: pixelated; image-rendering: crisp-edges; }
 .bf-cs .cs-rec { color: #ff5a64; }
 .bf-cs .cs-line { border-left-color: #ff3b48; }
 .pd-strip { display: flex; gap: 4px; margin: 10px 0 6px; }
+.pd-tl { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.pd-bt { display: flex; align-items: center; gap: 8px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 7px 8px; }
+.pd-bt.g-spot, .pd-bt.g-fall { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); }
+.pd-bt-t { font-variant-numeric: tabular-nums; color: var(--dim); font-size: 12px; min-width: 36px; }
+.pd-bt-m { flex: 1; min-width: 0; display: flex; flex-direction: column; } .pd-bt-m b { font-size: 14px; display: flex; gap: 5px; align-items: center; } .pd-bt-m small { color: var(--dim); font-size: 12px; line-height: 1.3; }
+.pd-bt-c { display: flex; gap: 4px; flex: none; } .pd-bt-c .btn.sm { min-width: 34px; padding: 4px 6px; }
+.pd-add { margin: 6px 0; } .pd-add > span { display: flex; gap: 5px; align-items: center; font-size: 12px; font-weight: 700; color: var(--faint); text-transform: uppercase; margin-bottom: 4px; }
+.pd-add > div { display: flex; flex-wrap: wrap; gap: 5px; } .pd-add .chip { font-size: 12.5px; }
 .pd-min { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
 .pd-min .btn { min-width: 56px; font-size: 22px; }
 .pd-min-v { flex: 1; text-align: center; color: var(--dim); font-size: 14px; } .pd-min-v b { font-family: var(--f-display); font-weight: 400; font-size: 30px; color: var(--ink); margin-right: 2px; font-variant-numeric: tabular-nums; }
@@ -1906,6 +1914,41 @@ const PROD_HEAT = { heel: ['Heel in control', 'The heel beats down the face. Goo
 const PROD_FIRE = { fiery: ['Fiery comeback', 'The face fires up. Charisma counts.'], slow: ['Slow fight back', 'Inch by inch. Psychology counts.'], none: ['No comeback', 'Whoever is on top stays there.'] };
 const PROD_SPOT = { '': ['No big spot', 'Keeps everyone safe.'], dive: ['Dive to the floor', 'High flyers wow the crowd. Some risk of injury.'], table: ['Through a table', 'Huge in a no-DQ match. In a normal match, the ref calls for the bell.'], top: ['Superplex off the top', 'A big power move. Some risk of injury.'] };
 const PROD_FALLS = ['None', 'One', 'Two', 'Three'];
+// ---- build the match beat by beat (Custom plan): seg.prod.beats is a list of up to 10 beat keys, in the order they happen.
+// g = group, lg = the old single-choice value it counts as (the first beat of each group sets open/hold/fire/spot), cr = crowd level, rk = injury risk.
+// A Custom plan without beats (older saves) and every template still use the old fields; the beats are made from them.
+const PROD_BT_MAX = 10;
+const PROD_BT_G = [['open', 'Opening', 'bell'], ['heat', 'Heat', 'heel'], ['spot', 'Big spots', 'bolt'], ['fire', 'Comeback', 'flame'], ['fall', 'Near falls', 'refresh'], ['xtra', 'Extras', 'sparkles']];
+const PROD_BT = {
+  feel: { g: 'open', lg: 'feel', n: 'Feeling out', d: 'Chain wrestling. Technicians shine.', cr: .5 },
+  hot: { g: 'open', lg: 'hot', n: 'Hot start', d: 'A brawl at the bell. Brawlers shine.', cr: .6 },
+  jump: { g: 'open', lg: 'jump', n: 'Jumped at the bell', d: 'The heel attacks before the bell. Best with a feud.', cr: .55 },
+  shake: { g: 'open', lg: 'feel', n: 'Handshake, then war', d: 'Respect first. Odd in a bitter feud.', cr: .55 },
+  stare: { g: 'open', lg: 'feel', n: 'Stare-down', d: 'A long face-off. Only works with big stars.', cr: .65 },
+  ramp: { g: 'open', lg: 'hot', n: 'Brawl from the entrance', d: 'They fight down the ramp before the bell. Great in a feud.', cr: .65 },
+  heel: { g: 'heat', lg: 'heel', n: 'Heel takes over', d: 'The heel beats down the face. Good sellers make fans care.', cr: .4 },
+  even: { g: 'heat', lg: 'even', n: 'Back and forth', d: 'Nobody stays on top for long.', cr: .6 },
+  face: { g: 'heat', lg: 'face', n: 'Face in control', d: 'The face stays on top. Fans have less to rally behind.', cr: .5 },
+  win: { g: 'heat', lg: 'win', n: 'One-sided beating', d: 'The winner dominates.', cr: .45 },
+  limb: { g: 'heat', lg: 'heel', n: 'Work a body part', d: 'Every move goes back to one knee. Pays off with a submission finish.', cr: .4 },
+  cheat: { g: 'heat', lg: 'heel', n: 'Heel cheats', d: 'Behind the ref\'s back. Needs a heel. Big heat.', cr: .45 },
+  dive: { g: 'spot', lg: 'dive', n: 'Dive to the floor', d: 'High flyers wow the crowd. Some risk.', cr: .8, rk: .015 },
+  top: { g: 'spot', lg: 'top', n: 'Superplex', d: 'A big power move off the top. Some risk.', cr: .8, rk: .015 },
+  table: { g: 'spot', lg: 'table', n: 'Through a table', d: 'Huge in a no-DQ match. Otherwise the ref calls for the bell.', cr: .85, rk: .02 },
+  moon: { g: 'spot', lg: 'top', n: 'Moonsault off the top', d: 'For high flyers only. A huge pop and real risk.', cr: .85, rk: .025 },
+  annc: { g: 'spot', lg: 'table', n: 'Through the announce table', d: 'Best with no DQ, or a DQ or count-out finish.', cr: .85, rk: .02 },
+  apron: { g: 'spot', lg: 'dive', n: 'Apron bump', d: 'The hardest part of the ring. Brawlers sell it best.', cr: .65, rk: .01 },
+  fiery: { g: 'fire', lg: 'fiery', n: 'Fiery comeback', d: 'The face fires up. Charisma counts.', cr: .78 },
+  slow: { g: 'fire', lg: 'slow', n: 'Slow fight back', d: 'Inch by inch. Psychology counts.', cr: .7 },
+  hulk: { g: 'fire', lg: 'fiery', n: 'Hulk up', d: 'Shrugs off the punches. Only big stars can pull it off.', cr: .88 },
+  nf1: { g: 'fall', n: 'Finisher, kick out', d: 'Two-and-a-half on a finisher.', cr: .88 },
+  nf2: { g: 'fall', n: 'Roll-up near fall', d: 'A cradle out of nowhere.', cr: .85 },
+  nf3: { g: 'fall', n: 'Trade finishers', d: 'Nobody stays down. Best on big nights.', cr: .92 },
+  hope: { g: 'xtra', n: 'Hope spot', d: 'The face almost escapes, then gets cut off. Good sellers shine.', cr: .62 },
+  out: { g: 'xtra', n: 'Brawl outside', d: 'The fight spills around ringside.', cr: .6 },
+  refb: { g: 'xtra', n: 'Ref bump', d: 'The ref goes down. Sets up cheating, a run-in, a screwjob or a DQ.', cr: .6 }
+};
+const prodBtLegacy = (open, hold, spot, fire, falls) => [open, hold, ...(spot ? [spot] : []), ...(fire !== 'none' ? [fire] : []), ...['nf1', 'nf2', 'nf3'].slice(0, falls)];
 const PROD_TPL = {
   classic: { n: 'Classic', ic: 'star', desc: 'Feeling out, the heel takes control, a fiery comeback, two near falls, then the finish.', p: { len: 'std', pace: 'bal', open: 'feel', hold: 'heel', fire: 'fiery', spot: '', falls: 2 } },
   sprint: { n: 'Sprint', ic: 'bolt', desc: 'Hot start, back and forth, a dive to the floor and one near fall. Short and fast.', p: { len: 'quick', pace: 'sprint', open: 'hot', hold: 'even', fire: 'fiery', spot: 'dive', falls: 1 } },
@@ -1920,8 +1963,13 @@ function prodOf(s) {
   const t = Object.hasOwn(PROD_TPL, p.t) ? p.t : 'custom', b = PROD_TPL[t].p || PROD_TPL.classic.p;
   const k = (o, v, d) => Object.hasOwn(o, v ?? '') ? v ?? '' : d;
   const len0 = k(PROD_LENS, p.len, b.len), mins = Number.isInteger(p.mins) && p.mins >= PROD_MIN && p.mins <= PROD_MAX ? p.mins : PROD_LENS[len0].m;
-  return { t, len: prodLenOf(mins), mins, pace: k(PROD_PACE, p.pace, b.pace), open: k(PROD_OPEN, p.open, b.open), hold: k(PROD_HEAT, p.hold, b.hold), fire: k(PROD_FIRE, p.fire, b.fire), spot: k(PROD_SPOT, p.spot, b.spot),
-    falls: [0, 1, 2, 3].includes(p.falls) ? p.falls : b.falls, live: p.live !== false };
+  let open = k(PROD_OPEN, p.open, b.open), hold = k(PROD_HEAT, p.hold, b.hold), fire = k(PROD_FIRE, p.fire, b.fire), spot = k(PROD_SPOT, p.spot, b.spot), falls = [0, 1, 2, 3].includes(p.falls) ? p.falls : b.falls, beats;
+  const own = t === 'custom' && Array.isArray(p.beats);
+  if (own) { beats = p.beats.filter(x => typeof x === 'string' && Object.hasOwn(PROD_BT, x)).slice(0, PROD_BT_MAX);
+    const first = g => beats.map(x => PROD_BT[x]).find(x => x.g === g);
+    open = first('open')?.lg || 'feel'; hold = first('heat')?.lg || 'even'; fire = first('fire')?.lg || 'none'; spot = first('spot')?.lg || ''; falls = Math.min(3, beats.filter(x => PROD_BT[x].g === 'fall').length); }
+  else beats = prodBtLegacy(open, hold, spot, fire, falls);
+  return { t, len: prodLenOf(mins), mins, pace: k(PROD_PACE, p.pace, b.pace), open, hold, fire, spot, falls, live: p.live !== false, beats, own };
 }
 const prodSquash = p => !!p && p.hold === 'win' && p.fire === 'none' && p.falls === 0;
 // how well the plan fits the people in it. Deterministic, so the editor can show it before the show.
@@ -1959,9 +2007,39 @@ function prodScore(seg, P, sides, wi, ctx, fk, stip, st) {
     if (P.len === 'quick' && P.falls >= 2) add(-2, 'Too many near falls for a short match');
     if (P.falls === 3 && !big) add(-1, 'Three near falls before the main event burned the crowd out'); }
   else if (!prodSquash(P) && big) add(-1, 'No near falls: the finish came out of nowhere');
+  // a match you built yourself: the new beats, extra spots, and whether the order tells a story
+  let xFat = 0, xRisk = 0;
+  if (P.own) { const B = P.beats, n = B.length, G0 = B.map(x => PROD_BT[x].g), seen = new Set(), fk0 = fk || '';
+    const F = split ? sides[fi] : sides[0], H = split ? sides[hi] : sides[1] || sides[0], maxAir = Math.max(...ppl.map(w => BR.stat(w, 'air')));
+    const spots = B.filter(x => PROD_BT[x].g === 'spot');
+    B.forEach((x, i) => { if (seen.has(x)) add(-1, `${PROD_BT[x].n} twice`); seen.add(x); });
+    if (B.includes('shake')) add(st ? -1.5 : split ? 0.5 : 1.5, st ? 'A handshake in a bitter feud made no sense' : 'Handshake, then war');
+    if (B.includes('stare')) { const pp = avg(ppl.map(w => w.pop)); add(pp >= 70 ? 1.5 : -1, pp >= 70 ? 'The stare-down between two stars' : 'A long stare-down between unknowns'); }
+    if (B.includes('ramp')) add((A('brawl') - 58) * 0.06 + (st ? 1.5 : 0), 'Brawl from the entrance' + (st ? ' fed the feud' : ''));
+    if (B.includes('limb')) { const v = split ? (avg(H.map(w => BR.stat(w, 'psych'))) - 55) * 0.08 + (fk0 === 'Submission' ? 2 : 0) : -0.5; add(v, fk0 === 'Submission' ? 'Worked the knee, then the submission' : 'Worked a body part'); }
+    if (B.includes('cheat')) add(hi >= 0 ? 1 + (fk0 === 'Cheating' ? 1 : 0) : -1.5, hi >= 0 ? 'The heel cheated behind the ref\'s back' : 'Cheating with no heel in the match');
+    if (B.includes('hope')) add(split ? (avg(F.map(w => BR.stat(w, 'sell'))) - 55) * 0.06 + 0.5 : 0, 'Hope spot');
+    if (B.includes('hulk')) { const v = (Math.max(...F.map(w => w.pop)) - 72) * 0.08 + 1; add(v, v >= 0 ? 'Hulked up!' : 'Tried to hulk up without the star power'); }
+    if (B.includes('out')) add((A('brawl') - 58) * 0.05, 'Brawl outside');
+    if (B.includes('refb')) { const ok = ['Cheating', 'Run-in', 'Screwjob', 'DQ', 'No Contest'].includes(fk0); add(ok ? 2 : -1, ok ? 'The ref bump set up the finish' : 'A ref bump that led nowhere'); }
+    if (B.includes('moon')) add((maxAir - 70) * 0.1 + 1.5, maxAir >= 70 ? 'Moonsault off the top' : 'A moonsault from someone who can\'t fly');
+    if (B.includes('annc')) add(stip.noDQ ? 2.5 : fk0 === 'DQ' || fk0 === 'Count-out' ? 1.5 : -1.5, stip.noDQ || fk0 === 'DQ' || fk0 === 'Count-out' ? 'Through the announce table!' : 'Announce table spot, but no DQ called');
+    if (B.includes('apron')) add((A('brawl') - 60) * 0.05 + 0.5, 'Apron bump');
+    if (spots.length > 1) add((R >= 62 ? 0.8 : -0.5) * (spots.length - 1), spots.length > 1 && R >= 62 ? 'More big spots' : 'Too many spots for these workers');
+    if (spots.length >= 3 && P.mins < 12) add(-1, 'Spot after spot with no story');
+    // the order
+    const at = g => G0.indexOf(g), last = g => G0.lastIndexOf(g);
+    if (at('open') > 0) add(-1, 'The opening came in the middle');
+    if (at('fire') >= 0 && (at('heat') < 0 || at('fire') < at('heat'))) add(-1.5, 'A comeback with no heat before it');
+    if (n >= 4 && at('fall') >= 0 && at('fall') < n / 2) add(-1, 'Near falls too early');
+    if (n >= 3 && at('heat') < 0) add(-1, 'Nobody ever took control');
+    if (n > P.mins / 2 + 2) add(-1.5, `Too much for ${P.mins} minutes`);
+    else if (n <= 2 && P.mins >= 15) add(-1.5, `Not much happened in ${P.mins} minutes`);
+    if (n >= 5 && at('open') === 0 && at('heat') >= 0 && at('fire') > at('heat') && at('fall') > at('fire') && last('fall') === n - 1) add(1.5, 'A well-built match');
+    xFat = spots.length * 0.04 + Math.max(0, n - 6) * 0.02; xRisk = Math.min(0.05, sum(spots.map(x => PROD_BT[x].rk || 0))); }
   // keep it a nudge, not the whole match
   let tot = sum(items.map(x => x[0])); const k = tot > 9 ? 9 / tot : tot < -8 ? -8 / tot : 1;
-  return { items: items.map(([v, t]) => [v * k, t]), fat: prodFat(P.mins) + (P.pace === 'sprint' ? 0.1 : 0), risk: P.spot === 'dive' || P.spot === 'top' ? 0.015 : P.spot === 'table' ? 0.02 : 0 };
+  return { items: items.map(([v, t]) => [v * k, t]), fat: prodFat(P.mins) + (P.pace === 'sprint' ? 0.1 : 0) + xFat, risk: P.own ? xRisk : P.spot === 'dive' || P.spot === 'top' ? 0.015 : P.spot === 'table' ? 0.02 : 0 };
 }
 // ---- live calls: the agent asks you on the headset while a produced match is happening ----
 // Made when the show runs (h.calls), answered during the live show. Option 0 is always the plan as booked, and it's what an
@@ -2032,14 +2110,24 @@ function prodBeats(seg, P, sides, wi, rating) {
   const F = fi >= 0 ? sides[fi] : sides[0], H = hi >= 0 ? sides[hi] : sides.find(sd => sd !== F) || sides[1];
   const tm = f => { const s = Math.round(M * 60 * f); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
   const top = P.hold === 'win' ? W0 : P.hold === 'face' ? F : H, under = top === F ? H : F;
-  const out = [[tm(0), { feel: `${nm(sides[0])} and ${nm(sides[1])} feel each other out with some slick chain wrestling.`, hot: `The bell rings and they go right at it. Punches everywhere!`, jump: `${nm(H)} attacks ${nm(F)} before the bell even rings!` }[P.open]]];
-  if (P.hold === 'even') out.push([tm(.3), `Back and forth. Every time one gets going, the other cuts them off.`]);
-  else out.push([tm(.3), `${nm(top)} takes over and grinds down ${nm(under)}.${top === H ? ' The crowd boos every stomp.' : ''}`]);
-  if (P.spot) out.push([tm(.5), { dive: `${nm(W0)} flies over the top rope to the floor! The crowd is on its feet.`, table: `Somebody brings out a table... and ${nm(L0)} goes through it!`, top: `${nm(W0)} climbs up and superplexes ${nm(L0)} off the top! The ring shakes.` }[P.spot]]);
-  if (P.fire !== 'none') out.push([tm(.62), P.fire === 'fiery' ? `${nm(under)} fires up! The building comes alive.` : `${nm(under)} fights back, one move at a time.`]);
-  for (let i = 0; i < P.falls; i++) out.push([tm(.74 + i * .07), [`Finisher! 1, 2... KICK OUT!`, `A cradle out of nowhere! 1, 2... no!`, `They trade finishers. Nobody stays down!`][i]]);
-  // the crowd through the match: low in the heat, up for the spot and the comeback, peaking at the finish
-  const lv = clamp(rating / 100, .25, 1), shape = [.45, .55, .5, P.hold === 'even' ? .6 : .4, P.hold === 'even' ? .62 : .35, P.spot ? .8 : .45, P.fire === 'none' ? .5 : .75, P.fire === 'none' ? .55 : .82, ...Array.from({ length: P.falls }, (_, i) => .85 + i * .05), 1];
+  const ctl = x => x === 'win' ? W0 : x === 'face' ? F : H, n = P.beats.length;
+  const T = {
+    feel: () => `${nm(sides[0])} and ${nm(sides[1])} feel each other out with some slick chain wrestling.`, hot: () => `The bell rings and they go right at it. Punches everywhere!`, jump: () => `${nm(H)} attacks ${nm(F)} before the bell even rings!`,
+    shake: () => `${nm(sides[0])} and ${nm(sides[1])} shake hands. Then it's war.`, stare: () => `${nm(sides[0])} and ${nm(sides[1])} stand nose to nose. The crowd is up before a punch is thrown.`, ramp: () => `${nm(H)} and ${nm(F)} are brawling down the ramp! The ref can't even start the match.`,
+    heel: () => `${nm(H)} takes over and grinds down ${nm(F)}. The crowd boos every stomp.`, face: () => `${nm(F)} takes over and grinds down ${nm(H)}.`, win: () => `${nm(W0)} takes over and grinds down ${nm(L0)}.`, even: () => `Back and forth. Every time one gets going, the other cuts them off.`,
+    limb: () => `${nm(ctl(P.hold === 'even' ? 'heel' : P.hold))} goes after the knee. Every move goes back to it.`, cheat: () => `${nm(H)} rakes the eyes behind the ref's back. The crowd screams at the ref.`,
+    dive: () => `${nm(W0)} flies over the top rope to the floor! The crowd is on its feet.`, table: () => `Somebody brings out a table... and ${nm(L0)} goes through it!`, top: () => `${nm(W0)} climbs up and superplexes ${nm(L0)} off the top! The ring shakes.`,
+    moon: () => `${nm(W0)} hits a moonsault off the top! What a sight.`, annc: () => `They clear off the announce table... and ${nm(L0)} goes through it!`, apron: () => `${nm(L0)} takes a nasty bump on the apron, the hardest part of the ring.`,
+    fiery: () => `${nm(under)} fires up! The building comes alive.`, slow: () => `${nm(under)} fights back, one move at a time.`, hulk: () => `${nm(F)} shakes off the punches and hulks up! The crowd goes wild.`,
+    nf1: () => `Finisher! 1, 2... KICK OUT!`, nf2: () => `A cradle out of nowhere! 1, 2... no!`, nf3: () => `They trade finishers. Nobody stays down!`,
+    hope: () => `${nm(F)} almost gets away, but ${nm(H)} cuts them off again.`, out: () => `The fight spills to the floor. They brawl all around ringside.`, refb: () => `The ref gets knocked down! Nobody is counting.`
+  };
+  // legacy plans keep their old timing; a built match spreads its beats across the minutes
+  const legT = { open: 0, heat: .3, spot: .5, fire: .62 }; let fi2 = 0;
+  const when = (x, i) => P.own ? (n > 1 ? i / (n - 1) * .9 : 0) : PROD_BT[x].g === 'fall' ? .74 + (fi2++) * .07 : legT[PROD_BT[x].g] ?? .5;
+  const out = P.beats.map((x, i) => [tm(when(x, i)), T[x]()]);
+  // the crowd through the match: each beat's level, peaking at the finish
+  const lv = clamp(rating / 100, .25, 1), shape = [.45, ...P.beats.flatMap((x, i) => { const c = PROD_BT[x].cr + (PROD_BT[x].g === 'fall' ? i * .01 : 0); return [c * .92, c]; }), 1];
   return { pbp: out, meter: shape.map(v => Math.round(clamp(v * lv * 100, 8, 100))) };
 }
 const NAMES = [
@@ -9980,7 +10068,7 @@ function matchRow(s, i, n, o) {
     if (s.cash && !o.past) chips.push('💼 Cash-in');
     if (!o.past && finOf(s) !== 'Clean') chips.push(esc(finOf(s)));
     if (!o.past && s.turn && W(s.turn)) chips.push('🔄 turn');
-    { const P = !o.past && prodOf(s); if (P) chips.push(`${ic('wrestle')} ${esc(PROD_TPL[P.t].n)} · ${P.mins} min${P.live ? ' · ' + ic('mic') : ''}`); }
+    { const P = !o.past && prodOf(s); if (P) chips.push(`${ic('wrestle')} ${esc(PROD_TPL[P.t].n)}${P.own ? ` · ${P.beats.length} beat${P.beats.length === 1 ? '' : 's'}` : ''} · ${P.mins} min${P.live ? ' · ' + ic('mic') : ''}`); }
     const st = storyBetween(s.sides[0] || [], s.sides.slice(1).flat()); if (st) chips.push(`🔥 ${esc(st.title)}`);
     if (!o.past) chips.push(s.winner >= 0 && s.sides[s.winner]?.length ? `👑 ${esc(s.sides[s.winner].map(shortOf).join(' & '))}` : s.winner === -2 ? '🤝 draw' : '🎲 sim decides');
   } else {
@@ -11072,20 +11160,32 @@ function prodEditor(s) {
   let h = `<div class="sec">${ic('wrestle')} Produce the match</div><div class="pd-tpl" role="group" aria-label="Match plan">${[['', 'Agent calls it', 'dice'], ...Object.entries(PROD_TPL).map(([k, v]) => [k, v.n, v.ic])].map(([k, n, i]) => `<button class="${k === cur ? 'on' : ''}" aria-pressed="${k === cur}" data-act="prodTpl" data-id="${k || 'agent'}">${ic(i)} ${esc(n)}</button>`).join('')}</div>`;
   if (!P) { const q = staffQ('agent');
     return h + `<div class="tiny muted" style="margin:-2px 0 12px">Your road agent lays the match out. ${q ? `${esc(staffOf('agent').n)} (${q} star${q > 1 ? 's' : ''}) adds to every match.` : 'Hire a road agent in Office → Staff for better matches.'} Pick a plan to produce it yourself, beat by beat.</div>`; }
-  h += `<div class="tiny muted" style="margin:-2px 0 6px">${esc(PROD_TPL[P.t].desc)}${P.t !== 'custom' ? ' Tap Custom to change any beat.' : ''}</div>${prodStrip(P, 'ed')}`;
+  h += `<div class="tiny muted" style="margin:-2px 0 6px">${esc(PROD_TPL[P.t].desc)}${P.t !== 'custom' ? ' Tap Custom to build it beat by beat.' : ''}</div>${P.t !== 'custom' ? prodStrip(P, 'ed') : ''}`;
   h += `<label class="f" style="margin-top:10px"><span>Length</span><div class="seg-ctl" role="group" aria-label="Length">${Object.entries(PROD_LENS).map(([k, v]) => `<button class="${k === P.len ? 'on' : ''}" aria-pressed="${k === P.len}" data-act="prodSet" data-id="len:${k}">${esc(v.n)}</button>`).join('')}</div>
     <div class="pd-min" role="group" aria-label="Match time"><button class="btn" data-act="prodMin" data-id="-1" aria-label="One minute shorter" ${P.mins <= PROD_MIN ? 'disabled' : ''}>−</button><div class="pd-min-v" aria-live="polite"><b>${P.mins}</b> min</div><button class="btn" data-act="prodMin" data-id="1" aria-label="One minute longer" ${P.mins >= PROD_MAX ? 'disabled' : ''}>+</button></div>
     <div class="tiny muted" style="margin-top:4px">${esc(PROD_LENS[P.len].n)}: ${esc(PROD_LENS[P.len].tip)} Tap a length, then fine-tune a minute at a time.${P.len === 'long' || P.len === 'epic' ? ` Stamina: ${s.sides.flat().map(W).filter(Boolean).map(w => `${esc(lastName(w))} ${Math.round(w.stam)}`).join(', ')}.` : ''}</div></label>`;
   if (P.t === 'custom') {
     h += `<label class="f"><span>Pace</span><div class="seg-ctl" role="group" aria-label="Pace">${Object.entries(PROD_PACE).map(([k, v]) => `<button class="${k === P.pace ? 'on' : ''}" aria-pressed="${k === P.pace}" data-act="prodSet" data-id="pace:${k}">${esc(v.n)}</button>`).join('')}</div><div class="tiny muted" style="margin-top:4px">${esc(PROD_PACE[P.pace].desc)}</div></label>`;
-    h += `<div class="side"><div class="lbl">${ic('layers')} Beat by beat</div>${PROD_BEATS.map(([k, l, i, o]) => `<label class="pd-b"><span>${ic(i)} ${l}</span><select data-prod="${k}">${Object.entries(o).map(([v, x]) => `<option value="${v}" ${v === P[k] ? 'selected' : ''}>${esc(x[0])}</option>`).join('')}</select><span class="tiny muted" style="text-transform:none;font-weight:500">${esc(o[P[k]][1])}</span></label>`).join('')}
-      <div class="pd-b"><span>${ic('refresh')} Near falls</span><div class="seg-ctl" role="group" aria-label="Near falls">${PROD_FALLS.map((n, k) => `<button class="${k === P.falls ? 'on' : ''}" aria-pressed="${k === P.falls}" data-act="prodSet" data-id="falls:${k}">${n}</button>`).join('')}</div></div>
-      <div class="tiny muted">The finish is the one you picked above: ${esc(finOf(s))}.</div></div>`;
+    h += prodTimeline(s, P);
   }
   h += `<label class="todo" style="margin-bottom:10px"><input type="checkbox" data-act="prodLive" ${P.live ? 'checked' : ''}><span>${ic('mic')} Make live calls during the show<br><span class="tiny muted">The agent asks you what to do as it happens. Up to 3 calls a show, main events and title matches first. The winner you booked still wins.</span></span></label>`;
   const fit = prodFit(s);
   if (fit) h += `<div class="pd-fit">${ic('target')}<div><b class="${fit.tot >= 0 ? 'good' : 'bad'}">Plan fits them ${fit.tot >= 0 ? '+' : ''}${fit.tot}.</b> ${fit.lines.map(esc).join('. ')}${fit.lines.length ? '.' : ''}${staffQ('agent') ? ` <span class="muted">Your road agent adds to it.</span>` : ''}</div></div>`;
   return h;
+}
+// Custom: the match as a list of beats you add, move and remove. Times spread over the match length, like the live show.
+function prodTimeline(s, P) {
+  const B = P.beats, n = B.length, full = n >= PROD_BT_MAX;
+  const tm = i => { const sec = Math.round(P.mins * 60 * (n > 1 ? i / (n - 1) * .9 : 0)); return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0'); };
+  const grp = g => PROD_BT_G.find(x => x[0] === g);
+  let h = `<div class="side"><div class="lbl">${ic('layers')} Build the match</div><div class="tiny muted" style="margin-bottom:8px">Add beats in the order they happen. Move them with the arrows. Opening first, then heat, the comeback and near falls at the end tells the best story.</div>`;
+  h += n ? `<ol class="pd-tl">${B.map((x, i) => { const b = PROD_BT[x];
+    return `<li class="pd-bt g-${b.g}"><span class="pd-bt-t">${tm(i)}</span><span class="pd-bt-m"><b>${ic(grp(b.g)[2])} ${esc(b.n)}</b><small>${esc(b.d)}</small></span><span class="pd-bt-c">
+      <button class="btn sm" data-act="prodBeatMove" data-id="${i}:-1" aria-label="Move ${esc(b.n)} earlier" ${i ? '' : 'disabled'}>↑</button><button class="btn sm" data-act="prodBeatMove" data-id="${i}:1" aria-label="Move ${esc(b.n)} later" ${i < n - 1 ? '' : 'disabled'}>↓</button><button class="btn sm" data-act="prodBeatDel" data-id="${i}" aria-label="Remove ${esc(b.n)}">${ic('trash')}</button></span></li>`; }).join('')}</ol>`
+    : `<div class="tiny muted" style="padding:10px 0">No beats yet. Add an opening to start.</div>`;
+  h += `<div class="tiny muted" style="margin:8px 0 4px">${n} of ${PROD_BT_MAX} beats${full ? '. Remove one to add another.' : '. Add a beat:'}</div>`;
+  if (!full) h += PROD_BT_G.map(([g, l, i]) => `<div class="pd-add"><span>${ic(i)} ${l}</span><div>${Object.entries(PROD_BT).filter(([, b]) => b.g === g).map(([k, b]) => `<button class="chip" data-act="prodBeatAdd" data-id="${k}" title="${esc(b.d)}">+ ${esc(b.n)}</button>`).join('')}</div></div>`).join('');
+  return h + `<div class="tiny muted" style="margin-top:8px">The finish is the one you picked above: ${esc(finOf(s))}.</div></div>`;
 }
 // the plan's effect before the show, with the booked winner (or the favourite when the sim decides)
 function prodFit(s) {
@@ -12602,6 +12702,10 @@ const A = {
     else if (k === 'pace' && Object.hasOwn(PROD_PACE, x)) d.prod = { ...P, pace: x, t: 'custom' };
     else if (k === 'falls' && [0, 1, 2, 3].includes(+x)) d.prod = { ...P, falls: +x, t: 'custom' };
     render(); },
+  prodBeatAdd(k) { const d = UI.modal.draft, P = prodOf(d); if (!P || !Object.hasOwn(PROD_BT, k) || P.beats.length >= PROD_BT_MAX) return; d.prod = { ...P, t: 'custom', beats: [...P.beats, k] }; render(); },
+  prodBeatMove(v) { const d = UI.modal.draft, P = prodOf(d); if (!P) return; const [i, dir] = String(v).split(':').map(Number), j = i + dir, B = [...P.beats];
+    if (!(i >= 0 && i < B.length && j >= 0 && j < B.length)) return; [B[i], B[j]] = [B[j], B[i]]; d.prod = { ...P, t: 'custom', beats: B }; render(); },
+  prodBeatDel(v) { const d = UI.modal.draft, P = prodOf(d); if (!P) return; const B = P.beats.filter((x, i) => i !== +v); d.prod = { ...P, t: 'custom', beats: B }; render(); },
   prodMin(v) { const d = UI.modal.draft, P = prodOf(d); if (!P) return; const m = clamp(P.mins + (+v || 0), PROD_MIN, PROD_MAX); d.prod = { ...P, mins: m, len: prodLenOf(m) }; render(); },
   prodLive(v, el) { const d = UI.modal.draft, P = prodOf(d); if (P) d.prod = { ...P, live: !P.live }; render(); },
   segShot(v) { const d = UI.modal.draft; if (!+v) { d.shot = null; return render(); }
@@ -20078,11 +20182,12 @@ const MUSIC = (() => {
 document.addEventListener('visibilitychange', () => MUSIC.sync());
 
 // ---------- crash safety ----------
-const VERSION = '1.9.130';
+const VERSION = '1.9.131';
 const SUBREDDIT = 'https://www.reddit.com/r/BookItSim/'; // the player community on Reddit
 const subBtn = (cls = 'btn block') => `<a class="${cls}" href="${SUBREDDIT}" target="_blank" rel="noopener noreferrer" data-act="subreddit">${ic('message')} Join r/BookItSim on Reddit</a>`;
 const WHATS_NEW = [
   ['💬 Replies to your feedback', 'The game\'s maker can now answer what you send. Open Menu, then Send feedback, then My feedback to see everything you sent and any replies, and answer back right there. When a reply comes in, you get a note when you open the game and a badge on Send feedback.'],
+  ['⏱️ Build your matches beat by beat', 'Produce a match and tap Custom to build it yourself: add up to 10 beats in the order they happen, from a handshake or a stare-down to a moonsault, a ref bump or a hulk up, and move them around with the arrows. The order counts: heat before the comeback and near falls at the end tell the best story. The live show calls it in your order. You can also set the exact match time a minute at a time with the − and + buttons.'],
   ['💸 Fewer pay gap complaints', 'Not every tag team partner minds earning less than the other. Only some care, and they take a while to notice. When one texts you about it, answer right on the message: Renegotiate opens their contract (they\'ll talk early), Talk opens a sit-down that calms it for a few weeks, or Ignore it and they\'ll remember.'],
   ['💼 Non-exclusive contracts', 'Indie and Regional companies can offer non-exclusive deals in contract talks. The wrestler asks about 30% less, and other companies the same size or smaller can sign them non-exclusive too, never bigger ones. AI companies that share talent do it as well: their non-exclusive wrestlers show up in Office → Indie Stars. The first contract wins a double booking. If yours came second, the wrestler texts you, misses your show that night, and a card you booked in advance loses some hype. Each company chooses: turn it on or off when you set up a company, or in Menu → Settings.'],
   ['💰 Major promotions and huge rosters', 'New start size: Major promotion. You begin with 150k fans, 75 prestige, a national TV deal and $5M in the bank, made for importing a big real-world roster. Bigger companies now fill bigger arenas, charge more for tickets, sell more merch and spend less per fan on production. Office → Money shows what a normal week brings in, and Fit payroll to my budget scales new arrivals\' contracts to what you can afford. In Sandbox you can turn an existing save into a Major promotion from the same page.'],
