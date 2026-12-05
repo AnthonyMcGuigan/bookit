@@ -2160,6 +2160,8 @@ const BIG_EVENTS = ['New Year Uprising', 'Cold Blooded', 'Spring Breakdown', 'Ir
 
 // ---------- persistence ----------
 const MAX_FILE = 8e6; // biggest save or roster file we try to read, so a huge file can't freeze the page
+const ROSTER_FILE_MAX = 40e6; // a roster file can be bigger: 2000 wrestlers with real photos (TEW conversions) come to about 20 MB
+const RT_SHOW = 200000; // a file bigger than this isn't put in the paste box, where it would make every redraw slow
 const SLOTS = 3, KEY = n => 'ringsideBooker.slot' + n, META = 'ringsideBooker.meta';
 const ls = {
   get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
@@ -14106,7 +14108,8 @@ function modalRoster(m) {
       <pre class="ex">Name, Alignment, Style, Pop, Ring, Mic, Charisma
 Rex Calloway, face, Showman, 80, 74, 88, 90</pre>
       <p class="tiny muted">Only a name is needed. Missing ratings are filled in.</p>
-      <textarea id="rtIn" placeholder="Paste here" style="min-height:130px;font-size:13px">${esc(m.text || '')}</textarea>
+      ${m.text && m.text.length > RT_SHOW && m.file ? `<div class="alert" style="margin-bottom:8px"><span class="ic">${ic('upload')}</span><div class="small"><b>${esc(m.file)}</b> is open (${(m.text.length / 1e6).toFixed(1)} MB). Press Next, or paste something below instead.</div></div>` : ''}
+      <textarea id="rtIn" placeholder="Paste here" style="min-height:130px;font-size:13px">${m.text && m.text.length > RT_SHOW ? '' : esc(m.text || '')}</textarea>
       ${m.error ? `<div class="alert bad" style="margin-top:10px"><span class="ic">⚠️</span><div class="small">${esc(m.error)}</div></div>` : ''}`;
     if (G && lib().length) body += `<button class="btn block" style="margin-top:10px" data-act="library">📚 Add from my library (${lib().length})</button>`;
     return modal('Roster tools', body, `<button class="btn" data-act="rtFile">📄 Open a file</button><button class="btn pri" data-act="rtParse">Next</button>`);
@@ -16024,9 +16027,9 @@ const CREATOR_ACTIONS = {
   },
   rtPlace() { const ws = G.wrestlers.filter(w => !w.photo); if (!ws.length) return; confirmBox('New faces for everyone?', `The ${ws.length} wrestlers without a photo get a new random pixel face. Faces you made in the editor are replaced too.`, 'New faces', () => { for (const w of ws) w.look = faceRandom(Math.random(), looksWomen(w), true); UI.modal = { type: 'rtools', tab: 'photos' }; commit(`${ws.length} new face${ws.length > 1 ? 's' : ''}.`); }); },
   rtPhotosOff() { confirmBox('Remove imported photos?', 'Wrestlers with a photo from the mass import go back to their pixel face or initials. Other photos stay.', 'Remove', () => { for (const w of G.wrestlers) if (w.photoLocal) { w.photo = ''; delete w.photoLocal; } UI.modal = { type: 'rtools', tab: 'photos' }; commit('Removed.'); }, true); },
-  rtParse() { const m = UI.modal; m.text = document.getElementById('rtIn').value; const r = parseImport(m.text); m.parsed = r.pack || null; m.error = r.error || ''; render(); rtTop(); },
+  rtParse() { const m = UI.modal, v = document.getElementById('rtIn').value; if (v.trim() || !(m.file && m.text?.length > RT_SHOW)) { m.text = v; m.file = ''; } const r = parseImport(m.text); m.parsed = r.pack || null; m.error = r.error || ''; render(); rtTop(); },
   rtBack() { const m = UI.modal; if (m.fromLib) return A.library(); m.parsed = null; m.error = ''; render(); rtTop(); },
-  rtFile() { const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.json,.txt,.csv,.tsv,application/json,text/*'; inp.onchange = () => { const f = inp.files[0]; if (!f) return; if (f.size > MAX_FILE) return toast('That file is too big to import.'); f.text().then(t => { UI.modal.text = t; const r = parseImport(t); UI.modal.parsed = r.pack || null; UI.modal.error = r.error || ''; render(); rtTop(); }); }; inp.click(); },
+  rtFile() { const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.json,.txt,.csv,.tsv,application/json,text/*'; inp.onchange = () => { const f = inp.files[0]; if (!f) return; if (f.size > ROSTER_FILE_MAX) return toast('That file is too big to import.'); f.text().then(t => { UI.modal.text = t; UI.modal.file = f.name; const r = parseImport(t); UI.modal.parsed = r.pack || null; UI.modal.error = r.error || ''; render(); rtTop(); }); }; inp.click(); },
   fitPayOpen() { UI.modal = { type: 'fitPay', pct: 75, all: false }; render(); },
   fitPayPct(v) { UI.modal.pct = +v; render(); },
   fitPayAll(v) { UI.modal.all = v === '1'; render(); },
@@ -20182,7 +20185,7 @@ const MUSIC = (() => {
 document.addEventListener('visibilitychange', () => MUSIC.sync());
 
 // ---------- crash safety ----------
-const VERSION = '1.9.131';
+const VERSION = '1.9.132';
 const SUBREDDIT = 'https://www.reddit.com/r/BookItSim/'; // the player community on Reddit
 const subBtn = (cls = 'btn block') => `<a class="${cls}" href="${SUBREDDIT}" target="_blank" rel="noopener noreferrer" data-act="subreddit">${ic('message')} Join r/BookItSim on Reddit</a>`;
 const WHATS_NEW = [
