@@ -1328,6 +1328,10 @@ button.rb-sh { width: 100%; background: none; border: 0; border-bottom: 1px soli
 .hm-row .hm-m { flex: 1; min-width: 0; }
 .hm-row .hm-m b { display: block; font-size: 15px; }
 .hm-row .hm-m span { display: block; font-size: 12.5px; color: var(--dim); line-height: 1.35; }
+.fb-msg { margin-top: 8px; padding: 8px 10px; border-radius: 10px; background: var(--card2); border-left: 3px solid var(--line, #555); }
+.fb-msg.mk { border-left-color: var(--gold, #e0b341); }
+.fb-msg .i { width: 13px; height: 13px; vertical-align: -2px; }
+.card.hl { box-shadow: inset 0 0 0 2px var(--gold, #e0b341); }
 .hm-row .hm-n { font-size: 11px; font-weight: 800; padding: 1px 7px; border-radius: 99px; background: var(--card2); color: var(--dim); }
 .hm-row .hm-ch { color: var(--faint); font-size: 22px; line-height: 1; }
 .hm-row.gold { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 16%, var(--card)), var(--card)); }
@@ -9808,7 +9812,7 @@ function homeAcct(me) {
   <div class="hm-list">
     ${homeRow('help', 'info', 'How to play', '')}
     ${homeRow('whatsNew', 'sparkles', 'What\'s new', '')}
-    ${homeRow('feedback', 'message', 'Send feedback', '')}
+    ${homeRow('feedback', 'message', 'Send feedback', fbUnread() ? "The game's maker replied to you" : '', { n: fbUnread() || 0 })}
     ${homeRow('privacy', 'lock', 'Privacy & terms', '')}
   </div>`;
 }
@@ -10584,7 +10588,8 @@ function renderModal() {
       <div class="list">${REPORT_WHY.map(([k, l]) => `<button class="pick ${m.why === k ? 'sel' : ''}" data-act="repWhy" data-id="${k}"><span class="ck">${m.why === k ? '✓' : ''}</span><div><b>${l}</b></div></button>`).join('')}</div>
       <label class="f" style="margin-top:10px"><span>Anything to add? (optional)</span><input type="text" data-in="repNote" maxlength="200" value="${esc(m.note || '')}"></label>
       <button class="link" data-act="privacy">How reports are handled</button>`, `<button class="btn" data-act="repBack">Cancel</button><button class="btn pri bad" data-act="repSend" ${m.why ? '' : 'disabled'}>Send report</button>`);
-    case 'feedback': return modal('Send feedback', `<p style="margin-top:0" class="small">Ideas, bugs, anything. ${hosted() ? "It goes straight to the game's maker." : feedbackLink() ? "We'll copy it and open the feedback page for you." : "We'll copy it so you can send it to the game's maker."}</p>
+    case 'feedback': if (m.tab === 'mine') return modalFbMine(m);
+      return modal('Send feedback', `${fbTabs(m)}<p style="margin-top:0" class="small">Ideas, bugs, anything. ${hosted() ? "It goes straight to the game's maker." : feedbackLink() ? "We'll copy it and open the feedback page for you." : "We'll copy it so you can send it to the game's maker."}</p>
       <div class="seg-ctl" style="margin-bottom:10px">${[['idea', '💡 Idea'], ['bug', '🐞 Bug'], ['other', 'Other']].map(([k, l]) => `<button class="${(m.kind || 'idea') === k ? 'on' : ''}" data-act="fbKind" data-id="${k}">${l}</button>`).join('')}</div>
       <textarea data-in="fbText" maxlength="1000" style="min-height:130px" placeholder="${(m.kind || 'idea') === 'bug' ? 'What happened? What did you tap just before?' : 'Tell us what you think'}">${esc(m.text || '')}</textarea>
       <div class="tiny muted" style="margin-top:6px">We also ${hosted() ? "send" : "add"} the game version${G ? ', your week number' : ''} and your browser type. <button class="link" data-act="privacy">Privacy</button></div>`, `<button class="btn" data-act="closeModal">Cancel</button><button class="btn pri" data-act="fbSend">${hosted() ? 'Send' : 'Copy and send'}</button>`);
@@ -10638,7 +10643,7 @@ function modalStartMenu() {
     <div class="sec">Settings</div>
     <div class="st-grp" style="margin-bottom:0"><button class="st-row" data-act="settings"><span class="st-ic">${ic('grid')}</span><span class="st-m"><span class="st-t">Settings</span><span class="st-d">Look, sound, motion and privacy</span></span><span class="st-chev" aria-hidden="true">›</span></button></div>
     <div class="sec">Help</div>
-    <div class="list"><button class="btn block" data-act="help">📖 How to play</button><button class="btn block" data-act="feedback">💬 Send feedback</button><button class="btn block" data-act="support">❤️ Support the game</button><button class="btn block" data-act="privacy">🔒 Privacy &amp; terms</button></div>
+    <div class="list"><button class="btn block" data-act="help">📖 How to play</button><button class="btn block" data-act="feedback">💬 Send feedback${fbUnread() ? ` <span class="cnt">${fbUnread()}</span>` : ''}</button><button class="btn block" data-act="support">❤️ Support the game</button><button class="btn block" data-act="privacy">🔒 Privacy &amp; terms</button></div>
   `);
 }
 function modalStorage() {
@@ -10799,7 +10804,7 @@ function modalMenu() {
     <div class="sec">Settings</div>
     <div class="st-grp" style="margin-bottom:0"><button class="st-row" data-act="settings"><span class="st-ic">${ic('layers')}</span><span class="st-m"><span class="st-t">Settings</span><span class="st-d">${esc(PLAY_STYLES[playStyle()]?.n || 'Custom')} rules · Look, sound and calendar</span></span><span class="st-chev" aria-hidden="true">›</span></button></div>
     <div class="sec">Help</div>
-    <div class="list"><button class="btn block" data-act="help">📖 How to play</button><button class="btn block" data-act="feedback">💬 Send feedback</button><button class="btn block" data-act="support">❤️ Support the game</button><button class="btn block" data-act="privacy">🔒 Privacy &amp; terms</button><button class="btn block" data-act="about">ℹ️ About</button></div>
+    <div class="list"><button class="btn block" data-act="help">📖 How to play</button><button class="btn block" data-act="feedback">💬 Send feedback${fbUnread() ? ` <span class="cnt">${fbUnread()}</span>` : ''}</button><button class="btn block" data-act="support">❤️ Support the game</button><button class="btn block" data-act="privacy">🔒 Privacy &amp; terms</button><button class="btn block" data-act="about">ℹ️ About</button></div>
     <div class="sec">Leave</div>
     <div class="list"><button class="btn block" data-act="quit">🏠 Back to the start screen</button><button class="btn block bad" data-act="deleteSlot">🗑 Delete this save slot</button></div>
   `);
@@ -14548,7 +14553,39 @@ function cleanInbox(col, x, by) {
     const t = typeof x.t === 'string' && (ITEM_KEY.test(x.t) || (x.t.startsWith('p:') && AUTHOR_ID.test(x.t.slice(2)))) ? x.t : null; if (!t) return null;
     return { t, why: REPORT_WHY.some(r => r[0] === x.why) ? x.why : 'other', note: cleanTxt(typeof x.note === 'string' ? x.note : '', 200), at, by };
   }
-  return { kind: ['idea', 'bug', 'crash', 'other'].includes(x.kind) ? x.kind : 'other', text: typeof x.text === 'string' ? x.text.slice(0, 1000) : '', err: typeof x.err === 'string' ? x.err.slice(0, 1500) : '', v: cleanTxt(typeof x.v === 'string' ? x.v : '', 8), ua: typeof x.ua === 'string' ? x.ua.slice(0, 120) : '', wk: Math.max(0, Math.floor(+x.wk) || 0), at, by };
+  return { kind: ['idea', 'bug', 'crash', 'other'].includes(x.kind) ? x.kind : 'other', text: typeof x.text === 'string' ? x.text.slice(0, 1000) : '', err: typeof x.err === 'string' ? x.err.slice(0, 1500) : '', v: cleanTxt(typeof x.v === 'string' ? x.v : '', 8), ua: typeof x.ua === 'string' ? x.ua.slice(0, 120) : '', wk: Math.max(0, Math.floor(+x.wk) || 0), at, by, th: fbThread(x), done: !!x.done };
+}
+// ---- feedback conversations: the maker's replies and the player's answers live on the feedback entry (th), in the player's own row ----
+// m: 1 = the maker wrote it, 0 = the player. The owner can write any row (admin), the player only their own, so no new database rules.
+const FB_MAX_MSGS = 20;
+const fbThread = x => (Array.isArray(x?.th) ? x.th : []).slice(-FB_MAX_MSGS).flatMap(t => t && typeof t === 'object' && typeof t.text === 'string' && t.text.trim() ? [{ m: t.m ? 1 : 0, text: t.text.slice(0, 1000), at: Number.isFinite(+t.at) ? +t.at : 0 }] : []);
+const fbLast = f => (f.th || []).slice(-1)[0] || null;
+// waiting on the maker: never answered, or the player wrote back since
+const fbOpen = f => { const l = fbLast(f); return l ? !l.m : !f.done; };
+// change one feedback entry (found by its time) in a player's row, then save the row
+async function fbEdit(by, at, fn) {
+  const ref = cdb.doc('feedback/' + by), cur = (await ref.get()).data() || {};
+  const list = Array.isArray(cur.list) ? cur.list.slice() : [], i = list.findIndex(x => x && +x.at === +at);
+  if (i < 0) throw { code: 'gone' };
+  list[i] = fn({ ...list[i], th: fbThread(list[i]) });
+  await ref.set({ ...cur, list, updated: Date.now() });
+  return list;
+}
+const fbMsgsHTML = (f, mine) => (f.th || []).map(t => `<div class="fb-msg ${t.m ? 'mk' : 'pl'}"><div class="tiny muted">${t.m ? ic('bell') + ' ' + (mine ? "The game's maker" : 'You replied') : (mine ? 'You' : esc(authorName(f.by)))} · ${new Date(+t.at || 0).toLocaleString()}</div><div class="small" style="white-space:pre-wrap">${esc(t.text)}</div></div>`).join('');
+// the player's side: their own feedback and any replies, read from their own row (no guest account is made just to look)
+const FBME = { list: [], status: 'idle' };
+const fbUnread = () => FBME.list.reduce((n, f) => n + (f.th || []).filter(t => t.m && t.at > (+meta.fbSeen || 0)).length, 0);
+async function fbMine(nudge) {
+  if (!sbOn() || FBME.status === 'loading') return;
+  if (!(await sbToken().catch(() => null))) return;
+  const id = sbSess?.user?.id; if (!id || !AUTHOR_ID.test(id)) return;
+  FBME.status = 'loading';
+  try { const d = (await sbDb().doc('feedback/' + id).get()).data() || {}; FBME.list = (Array.isArray(d.list) ? d.list.slice(0, 20) : []).map(x => cleanInbox('feedback', x, id)).filter(Boolean); FBME.status = 'ok'; }
+  catch (e) { FBME.status = 'err'; }
+  const n = fbUnread();
+  if (nudge && n && !UI.modal) toast(`The game's maker replied to your feedback. Open the menu, then Send feedback.`);
+  const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || '');
+  if (!typing && ((UI.modal?.type === 'feedback' && UI.modal.tab === 'mine') || (!UI.modal && n))) render();
 }
 async function sendFeedback(f) {
   if (!cdb) { commInit(); for (let i = 0; i < 30 && COMM.status === 'loading'; i++) await new Promise(r => setTimeout(r, 100)); }
@@ -14558,7 +14595,7 @@ async function inboxAdd(col, entry, max) {
   if (!cdb || !COMM.me) throw { code: 'off' };
   let cur = {}; try { cur = (await cdb.doc(col + '/' + COMM.me).get()).data() || {}; } catch (e) {}
   const list = [entry, ...(Array.isArray(cur.list) ? cur.list : [])].slice(0, max);
-  await cdb.doc(col + '/' + COMM.me).set({ list, updated: Date.now() });
+  await cdb.doc(col + '/' + COMM.me).set({ ...cur, list, updated: Date.now() });
 }
 const popScore = i => (i.nLikes || 0) * 3 + (i.nUses || 0) + (i.author === 'featured' ? 1000 : 0);
 // ---- shared save files: trimmed, gzipped and base64'd so a few fit in each player's space ----
@@ -15546,7 +15583,7 @@ function modalCommunity(m) {
   commInit();
   const t = m.tab || 'browse';
   const st = COMM.status;
-  const nIn = COMM.owner ? new Set(COMM.reports.map(r => r.t)).size + COMM.feedback.length : 0; // counts only cleaned entries
+  const nIn = COMM.owner ? new Set(COMM.reports.map(r => r.t)).size + COMM.feedback.filter(fbOpen).length : 0; // counts only cleaned entries
   const tabs = `<div class="seg-ctl" style="margin-bottom:12px">${[['browse', 'Browse'], ['lib', 'Library'], ['share', 'Share'], ['mine', 'Profile']].map(([k, l]) => `<button class="${t === k ? 'on' : ''}" data-act="cTab" data-id="${k}">${l}</button>`).join('')}${COMM.owner ? `<button data-act="inbox">Inbox${nIn ? ` <span class="cnt">${nIn}</span>` : ''}</button>` : ''}</div>`;
   if (t === 'lib') return modal('Community', (st === 'off' ? '' : tabs) + libTab(m), libFoot(m)); // the library lives on this device, so it opens even offline
   if (st === 'off') return modal('Community', `<div class="empty" style="text-align:left"><p><b>Community isn't in this version of the game.</b></p><p>You can still swap rosters with friends using share codes in <b>Roster tools</b>.</p></div><button class="btn block" data-act="rosterTools">Open roster tools</button>`);
@@ -15767,10 +15804,25 @@ function pstatHTML() {
   h += `<details style="margin-top:10px"><summary class="small">Daily numbers as a table</summary><div style="overflow-x:auto"><table class="pst-tbl tiny"><thead><tr><th>Day</th><th>Players</th><th>New</th><th>Sessions</th><th>Shows</th><th>Minutes</th></tr></thead><tbody>${daily.slice().reverse().map(x => `<tr><td>${dl(x)}</td><td>${n(x.p)}</td><td>${n(x.n)}</td><td>${n(x.s)}</td><td>${n(x.sh)}</td><td>${n(x.m)}</td></tr>`).join('')}</tbody></table></div></details>`;
   return h + own + `<div class="tiny muted" style="margin-top:8px">Anonymous: each device has a random id, with no name, email or account. Days are in your time zone (${esc(d.tz || 'UTC')}). Updated ${new Date(PSTAT.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.</div>`;
 }
+// Send feedback tabs: write a new one, or read your old ones with the maker's replies (hosted copy only, it needs your account)
+const fbTabs = m => sbOn() ? `<div class="seg-ctl" style="margin-bottom:12px"><button class="${m.tab !== 'mine' ? 'on' : ''}" data-act="fbTab" data-id="new">Write</button><button class="${m.tab === 'mine' ? 'on' : ''}" data-act="fbTab" data-id="mine">My feedback${fbUnread() ? ` <span class="cnt">${fbUnread()}</span>` : ''}</button></div>` : '';
+function modalFbMine(m) {
+  const list = FBME.list.slice().sort((a, b) => Math.max(+b.at || 0, +fbLast(b)?.at || 0) - Math.max(+a.at || 0, +fbLast(a)?.at || 0));
+  const seen = +m.seenBefore || 0;
+  let body = fbTabs(m);
+  if (FBME.status === 'loading' && !list.length) body += '<div class="empty">Loading…</div>';
+  else if (FBME.status === 'err' && !list.length) body += `<div class="empty">Couldn't load your feedback. Check your connection.<br><button class="btn sm" style="margin-top:8px" data-act="fbRetry">Try again</button></div>`;
+  else if (!list.length) body += `<div class="empty">Nothing sent yet. When the game's maker replies to something you send, it shows up here.</div>`;
+  else body += `<p class="tiny muted" style="margin-top:0">The game's maker reads everything. Replies show up here, and you can answer them.</p><div class="list">${list.map(f => { const key = esc(f.by + '|' + f.at), fresh = (f.th || []).some(t => t.m && t.at > seen), mk = (f.th || []).some(t => t.m);
+    return `<div class="card${fresh ? ' hl' : ''}" style="padding:10px 12px"><div class="tiny muted">${esc({ idea: 'Idea', bug: 'Bug', crash: 'Crash report', other: 'Other' }[f.kind] || 'Other')} · ${new Date(+f.at || 0).toLocaleString()}${fresh ? ' · <b>New reply</b>' : mk ? '' : ' · Sent'}</div>
+      <div class="small" style="margin-top:4px;white-space:pre-wrap">${esc(f.text || (f.kind === 'crash' ? 'Crash details' : ''))}</div>${fbMsgsHTML(f, true)}
+      ${mk ? `<textarea data-in="fbRe" data-id="${key}" maxlength="1000" rows="2" style="margin-top:8px;min-height:60px" placeholder="Answer the maker" aria-label="Answer the maker"></textarea><button class="btn sm pri" style="margin-top:6px" data-act="fbReply" data-id="${key}">Send</button>` : ''}</div>`; }).join('')}</div>`;
+  return modal('Send feedback', body, '<button class="btn pri" data-act="closeModal">Close</button>');
+}
 function modalInbox(m) {
   const t = m.tab || 'reports';
   const groups = Object.create(null); for (const r of COMM.reports) { const g = (groups[r.t] ||= []); if (!g.some(x => x.by === r.by)) g.push(r); } // one per player per target
-  let body = `<div class="seg-ctl" style="margin-bottom:12px"><button class="${t === 'reports' ? 'on' : ''}" data-act="inTab" data-id="reports">Reports${Object.keys(groups).length ? ` <span class="cnt">${Object.keys(groups).length}</span>` : ''}</button><button class="${t === 'feedback' ? 'on' : ''}" data-act="inTab" data-id="feedback">Feedback${COMM.feedback.length ? ` <span class="cnt">${COMM.feedback.length}</span>` : ''}</button>${sbOn() ? `<button class="${t === 'stats' ? 'on' : ''}" data-act="inTab" data-id="stats">Stats</button>` : ''}</div>`;
+  let body = `<div class="seg-ctl" style="margin-bottom:12px"><button class="${t === 'reports' ? 'on' : ''}" data-act="inTab" data-id="reports">Reports${Object.keys(groups).length ? ` <span class="cnt">${Object.keys(groups).length}</span>` : ''}</button><button class="${t === 'feedback' ? 'on' : ''}" data-act="inTab" data-id="feedback">Feedback${COMM.feedback.filter(fbOpen).length ? ` <span class="cnt">${COMM.feedback.filter(fbOpen).length}</span>` : ''}</button>${sbOn() ? `<button class="${t === 'stats' ? 'on' : ''}" data-act="inTab" data-id="stats">Stats</button>` : ''}</div>`;
   if (t === 'stats') body += pstatHTML();
   else if (t === 'reports') {
     const keys = Object.keys(groups).sort((a, b) => groups[b].length - groups[a].length);
@@ -15781,10 +15833,15 @@ function modalInbox(m) {
         ${rs.filter(r => r.note).slice(0, 3).map(r => `<div class="small" style="margin-top:4px">“${esc(cleanTxt(r.note, 200))}”</div>`).join('')}
         <div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap">${prof || item ? `<button class="btn sm" data-act="${prof ? 'cCreator' : 'cOpen'}" data-id="${esc(prof ? who : k)}">View</button>` : ''}${item ? `<button class="btn sm bad" data-act="cDel" data-id="${esc(k)}">Remove post</button>` : ''}<button class="btn sm bad" data-act="cWipe" data-id="${esc(who)}">Remove all from creator</button><button class="btn sm" data-act="inDone" data-id="${esc(k)}" data-f="reports">Dismiss</button></div></div>`; }).join('')}</div>` : '<div class="empty">No reports. All quiet.</div>';
   } else {
-    const fb = COMM.feedback.slice().sort((a, b) => (+b.at || 0) - (+a.at || 0));
-    body += fb.length ? `<div class="list">${fb.map(f => `<div class="card" style="padding:10px 12px"><div class="tiny muted">${esc({ idea: '💡 Idea', bug: '🐞 Bug', crash: '🩹 Crash', other: 'Other' }[f.kind] || 'Other')} · v${esc(cleanTxt(f.v, 8))} · ${new Date(+f.at || 0).toLocaleString()}${f.wk ? ' · week ' + (+f.wk || 0) : ''} · ${esc(authorName(f.by))}</div>
+    const all = COMM.feedback.slice().sort((a, b) => Math.max(+b.at || 0, +fbLast(b)?.at || 0) - Math.max(+a.at || 0, +fbLast(a)?.at || 0));
+    const open = all.filter(fbOpen), shut = all.length - open.length, fb = m.old ? all : open;
+    body += `<p class="tiny muted" style="margin-top:0">Reply and the player sees it in Send feedback → My feedback, and can answer you. Answered messages leave this list until the player writes back.</p>`;
+    body += fb.length ? `<div class="list">${fb.map(f => { const key = esc(f.by + '|' + f.at), wait = fbOpen(f); return `<div class="card" style="padding:10px 12px"><div class="tiny muted">${esc({ idea: '💡 Idea', bug: '🐞 Bug', crash: '🩹 Crash', other: 'Other' }[f.kind] || 'Other')} · v${esc(cleanTxt(f.v, 8))} · ${new Date(+f.at || 0).toLocaleString()}${f.wk ? ' · week ' + (+f.wk || 0) : ''} · ${esc(authorName(f.by))}${wait ? '' : ' · Answered'}</div>
       <div class="small" style="margin-top:4px;white-space:pre-wrap">${esc(String(f.text || '').slice(0, 1000))}</div>${f.err ? `<pre class="ex" style="max-height:120px;overflow:auto">${esc(String(f.err).slice(0, 1500))}</pre>` : ''}
-      ${f.ua ? `<div class="tiny muted">${esc(String(f.ua).slice(0, 120))}</div>` : ''}<button class="btn sm" style="margin-top:6px" data-act="inDone" data-id="${esc(f.by + '|' + f.at)}" data-f="feedback">Done</button></div>`).join('')}</div>` : '<div class="empty">No feedback yet.</div>';
+      ${f.ua ? `<div class="tiny muted">${esc(String(f.ua).slice(0, 120))}</div>` : ''}${fbMsgsHTML(f, false)}
+      <textarea data-in="fbRe" data-id="${key}" maxlength="1000" rows="2" style="margin-top:8px;min-height:60px" placeholder="Reply to this player" aria-label="Reply to ${esc(authorName(f.by))}"></textarea>
+      <div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap"><button class="btn sm pri" data-act="fbReply" data-id="${key}">Send reply</button>${wait ? `<button class="btn sm" data-act="inDone" data-id="${key}" data-f="feedback">Done, no reply</button>` : ''}<button class="btn sm bad" data-act="fbDel" data-id="${key}">Delete</button></div></div>`; }).join('')}</div>` : `<div class="empty">${shut ? 'All answered.' : 'No feedback yet.'}</div>`;
+    if (shut) body += `<button class="btn block" style="margin-top:10px" data-act="fbOld">${m.old ? 'Hide answered' : `Show answered (${shut})`}</button>`;
   }
   return modal('Inbox', body, '<button class="btn" data-act="cTab" data-id="browse">Back to Community</button>');
 }
@@ -16216,17 +16273,41 @@ const CREATOR_ACTIONS = {
     if (!COMM.owner) return; const col = el.dataset.f;
     // remove the matching entries from each player's doc
     const rows = col === 'reports' ? COMM.reports.filter(r => r.t === id) : COMM.feedback.filter(f => f.by + '|' + f.at === id);
+    if (col === 'feedback') { for (const f of rows) try { await fbEdit(f.by, f.at, x => ({ ...x, done: 1 })); f.done = true; } catch (e) { toast('Could not update that.'); } render(); return toast('Marked done.'); }
     for (const by of new Set(rows.map(r => r.by))) {
       try { const cur = (await cdb.doc(col + '/' + by).get()).data() || {}; const list = (Array.isArray(cur.list) ? cur.list : []).filter(x => col === 'reports' ? x?.t !== id : by + '|' + x?.at !== id); await cdb.doc(col + '/' + by).set({ list, updated: Date.now() }); } catch (e) { toast('Could not update that.'); }
     }
     toast(col === 'reports' ? 'Dismissed.' : 'Marked done.');
   },
-  feedback() { UI.modal = { type: 'feedback', kind: 'idea', back: UI.modal }; render(); commInit(); },
+  feedback() { UI.modal = { type: 'feedback', kind: 'idea', tab: fbUnread() ? 'mine' : 'new', back: UI.modal }; if (UI.modal.tab === 'mine') A.fbTab('mine'); else render(); commInit(); fbMine(); },
+  fbTab(t) { const m = UI.modal; if (m?.type !== 'feedback') return; if (m.tab !== 'mine') m.text = document.querySelector('[data-in=fbText]')?.value || m.text || ''; m.tab = t === 'mine' ? 'mine' : 'new'; if (m.tab === 'mine') { m.seenBefore ??= +meta.fbSeen || 0; meta.fbSeen = Date.now(); ls.set(META, JSON.stringify(meta)); } render(); },
+  fbRetry() { FBME.status = 'idle'; fbMine(); render(); },
+  fbOld() { if (UI.modal?.type === 'inbox') { UI.modal.old = !UI.modal.old; render(); } },
+  async fbReply(id, el) {
+    const owner = COMM.owner && UI.modal?.type === 'inbox', [by, at] = String(id).split('|');
+    const box = [...document.querySelectorAll('[data-in=fbRe]')].find(b => b.dataset.id === id), text = String(box?.value || '').trim().slice(0, 1000);
+    if (text.length < 2) return toast('Write your reply first.');
+    if (!AUTHOR_ID.test(by) || !(+at > 0)) return;
+    if (!owner && by !== sbSess?.user?.id) return;
+    if (el) el.disabled = true;
+    try {
+      if (owner) { await fbEdit(by, at, x => ({ ...x, th: [...x.th, { m: 1, text, at: Date.now() }].slice(-FB_MAX_MSGS), done: 1 })); const f = COMM.feedback.find(f => f.by === by && +f.at === +at); if (f) { f.th = [...(f.th || []), { m: 1, text, at: Date.now() }]; f.done = true; } toast('Reply sent.'); }
+      else { if (!cdb) cdb = sbDb(); const list = await fbEdit(by, at, x => ({ ...x, th: [...x.th, { m: 0, text, at: Date.now() }].slice(-FB_MAX_MSGS), done: 0 })); FBME.list = list.slice(0, 20).map(x => cleanInbox('feedback', x, by)).filter(Boolean); toast('Sent to the maker.'); }
+      render();
+    } catch (e) { if (el) el.disabled = false; toast(e?.code === 'gone' ? 'That message was deleted.' : 'Could not send. Check your connection and try again.'); }
+  },
+  fbDel(id) {
+    if (!COMM.owner) return; const [by, at] = String(id).split('|');
+    confirmBox('Delete this feedback?', 'It and any replies are removed for you and the player.', 'Delete', async () => {
+      try { const cur = (await cdb.doc('feedback/' + by).get()).data() || {}; await cdb.doc('feedback/' + by).set({ ...cur, list: (Array.isArray(cur.list) ? cur.list : []).filter(x => +x?.at !== +at), updated: Date.now() }); COMM.feedback = COMM.feedback.filter(f => !(f.by === by && +f.at === +at)); toast('Deleted.'); render(); }
+      catch (e) { toast('Could not delete that.'); }
+    });
+  },
   fbKind(k) { UI.modal.kind = k; UI.modal.text = document.querySelector('[data-in=fbText]')?.value || ''; render(); },
   async fbSend() {
     const m = UI.modal, text = String(document.querySelector('[data-in=fbText]')?.value || '').trim().slice(0, 1000);
     if (text.length < 3) return toast('Write a few words first.');
-    try { await sendFeedback({ kind: m.kind || 'idea', text }); UI.modal = null; render(); toast('Sent. Thank you!'); }
+    try { await sendFeedback({ kind: m.kind || 'idea', text }); UI.modal = null; render(); toast(sbOn() ? 'Sent. Thank you! Replies show up in Send feedback → My feedback.' : 'Sent. Thank you!'); FBME.status = 'idle'; fbMine(); }
     catch (e) { fbFallback(`BookIt ${verLabel()} feedback (${m.kind}), week ${G?.week || 0}, ${navigator.userAgent.slice(0, 120)}:\n${text}`); }
   },
   privacy() { UI.modal = { type: 'privacy', back: UI.modal }; render(); },
@@ -20101,10 +20182,11 @@ const MUSIC = (() => {
 document.addEventListener('visibilitychange', () => MUSIC.sync());
 
 // ---------- crash safety ----------
-const VERSION = '1.9.130';
+const VERSION = '1.9.131';
 const SUBREDDIT = 'https://www.reddit.com/r/BookItSim/'; // the player community on Reddit
 const subBtn = (cls = 'btn block') => `<a class="${cls}" href="${SUBREDDIT}" target="_blank" rel="noopener noreferrer" data-act="subreddit">${ic('message')} Join r/BookItSim on Reddit</a>`;
 const WHATS_NEW = [
+  ['💬 Replies to your feedback', 'The game\'s maker can now answer what you send. Open Menu, then Send feedback, then My feedback to see everything you sent and any replies, and answer back right there. When a reply comes in, you get a note when you open the game and a badge on Send feedback.'],
   ['⏱️ Build your matches beat by beat', 'Produce a match and tap Custom to build it yourself: add up to 10 beats in the order they happen, from a handshake or a stare-down to a moonsault, a ref bump or a hulk up, and move them around with the arrows. The order counts: heat before the comeback and near falls at the end tell the best story. The live show calls it in your order. You can also set the exact match time a minute at a time with the − and + buttons.'],
   ['💸 Fewer pay gap complaints', 'Not every tag team partner minds earning less than the other. Only some care, and they take a while to notice. When one texts you about it, answer right on the message: Renegotiate opens their contract (they\'ll talk early), Talk opens a sit-down that calms it for a few weeks, or Ignore it and they\'ll remember.'],
   ['💼 Non-exclusive contracts', 'Indie and Regional companies can offer non-exclusive deals in contract talks. The wrestler asks about 30% less, and other companies the same size or smaller can sign them non-exclusive too, never bigger ones. AI companies that share talent do it as well: their non-exclusive wrestlers show up in Office → Indie Stars. The first contract wins a double booking. If yours came second, the wrestler texts you, misses your show that night, and a card you booked in advance loses some hype. Each company chooses: turn it on or off when you set up a company, or in Menu → Settings.'],
@@ -20241,7 +20323,7 @@ if (!safeBoot && IDB.ok) (async () => {
   else if (!rec || (+rec.at || 0) < (+G.savedAt || 0)) bigPut(n, ls.get(KEY(n)), +G.savedAt || Date.now(), null);
 })();
 sbFromLink(); addEventListener('hashchange', sbFromLink);
-if (sbOn()) { supReturn(); setTimeout(supCheck, 2500); setTimeout(() => sbLinkP ? sbLinkP.then(() => carPull(true)) : carPull(true), 3000); supResume(); }
+if (sbOn()) { supReturn(); setTimeout(supCheck, 2500); setTimeout(() => (sbLinkP || Promise.resolve()).then(() => fbMine(true)), 4500); setTimeout(() => sbLinkP ? sbLinkP.then(() => carPull(true)) : carPull(true), 3000); supResume(); }
 try { PLAYLOG.start(); } catch (e) {}
 // animated splash: once per app launch, tap to skip, skipped under automated tests (?splash forces it)
 try { if (!navigator.webdriver || /[?&]splash\b/.test(location.search)) {
