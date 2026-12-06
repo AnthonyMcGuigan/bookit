@@ -1431,6 +1431,39 @@ html.pad.in-game .app > main::after, html.pad .modal .mb::after { content: ''; d
 .pm-row.on { background: color-mix(in srgb, var(--gold) 14%, transparent); border-radius: 8px; padding-left: 8px; }
 .pm-b { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted, inherit); min-width: 0; }
 .pm-b .pg { width: 22px; height: 22px; flex: none; } .pm-b .pg-w { width: 30px; }
+/* controller pop-ups: pick-from list and on-screen keyboard */
+.pad-pop { position: fixed; inset: 0; z-index: 9500; display: grid; place-items: end center; background: rgba(0,0,0,.55); padding: 12px; padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
+.pp-card { width: min(560px, 100%); background: var(--card); border: 2px solid var(--gold); border-radius: 14px; padding: 12px; box-shadow: 0 10px 40px rgba(0,0,0,.5); color: var(--ink); }
+.pp-t { font-family: var(--f-display); font-size: 16px; letter-spacing: .04em; margin: 0 2px 8px; }
+.pp-list { max-height: min(56vh, 420px); overflow-y: auto; display: grid; gap: 2px; }
+.pp-o { display: flex; align-items: center; gap: 8px; padding: 10px; border-radius: 8px; border: 2px solid transparent; }
+.pp-o .i, .pp-sp { width: 18px; height: 18px; flex: none; color: var(--gold); }
+.pp-o.on { border-color: var(--gold); background: color-mix(in srgb, var(--gold) 16%, transparent); }
+.pp-o.off { opacity: .45; }
+.pp-field { min-height: 44px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); font-size: 17px; margin-bottom: 10px; word-break: break-word; }
+.pp-caret { display: inline-block; width: 2px; height: 1.1em; background: var(--gold); vertical-align: text-bottom; margin-left: 1px; }
+.pp-kb { display: grid; gap: 6px; }
+.pp-row { display: grid; grid-template-columns: repeat(10, 1fr); gap: 5px; }
+.pp-row.last { grid-template-columns: 2fr 1fr 1fr; }
+.pp-k { display: grid; place-items: center; min-height: 40px; border-radius: 7px; background: var(--card2, var(--bg2)); border: 2px solid var(--line); font-size: 17px; font-weight: 700; }
+.pp-k.wide { font-size: 13px; }
+.pp-k.on { border-color: var(--gold); background: var(--gold); color: #1a1205; }
+.pp-k.lit:not(.on) { color: var(--gold); }
+.pp-keys { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 14px; margin-top: 10px; font-size: 13px; font-weight: 700; }
+.pp-keys span { display: inline-flex; align-items: center; gap: 5px; }
+.pp-keys .pg { width: 22px; height: 22px; } .pp-keys .pg-w { width: 30px; }
+/* tab bar button icons while a controller is connected */
+.pad-tb { display: none; }
+html.padc .pad-tb { display: grid; place-items: center; position: absolute; top: 50%; transform: translateY(-50%); color: var(--ink); opacity: .75; pointer-events: none; }
+html.padc .pad-tb .pg { width: 30px; height: 22px; }
+html.padc nav.tabs .pad-tb.l { left: max(4px, calc(50% - 360px - 40px)); }
+html.padc nav.tabs .pad-tb.r { right: max(4px, calc(50% - 360px - 40px)); }
+html.padc nav.tabs .in { padding: 0 30px; }
+@media (min-width: 820px) { html.padc nav.tabs .in { padding: 0; } }
+.pad-pt { display: none; }
+html.padc .pad-pt { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--faint); margin: 0 2px 6px; }
+html.padc .pad-pt .pg { width: 30px; height: 22px; }
+.pad-hints[hidden] { display: none; }
 .pad-hints .ph-i { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 .pad-hints .ph-i + .ph-i b:empty { display: none; }
 .pad-hints .pg { width: 22px; height: 22px; flex: none; }
@@ -9725,6 +9758,7 @@ function findByKey(k, scope) {
 }
 const layers = () => [...modals.querySelectorAll(':scope > .modal-bg, :scope > .live')];
 function a11yAfter(fk) {
+  if (document.documentElement.classList.contains('padc')) try { PAD.deco(); } catch (e) {} // controller icons on the rebuilt tab bars
   // selected states for screen readers (the look comes from the .on / .sel classes)
   for (const b of document.querySelectorAll('.seg-ctl > button, .filters > button')) b.setAttribute('aria-pressed', b.classList.contains('on'));
   for (const b of document.querySelectorAll('button.pick')) b.setAttribute('aria-pressed', b.classList.contains('sel'));
@@ -9788,7 +9822,7 @@ const PAD = {
   style() { const s = meta.padStyle; return ['xbox', 'ps', 'nin'].includes(s) ? s : this.kind; },
   guess(id) { id = String(id || '').toLowerCase(); return /054c|playstation|dualsense|dualshock|ps[345]/.test(id) ? 'ps' : /057e|nintendo|switch|joy-?con|pro controller/.test(id) ? 'nin' : 'xbox'; },
   start() { if (!this.raf && this.on()) this.raf = requestAnimationFrame(() => this.tick()); },
-  stop() { cancelAnimationFrame(this.raf); this.raf = 0; this.prev = []; this.held = {}; this.active(false); },
+  stop() { cancelAnimationFrame(this.raf); this.raf = 0; this.prev = []; this.held = {}; if (this.pop) this.closePop(); this.active(false); this.deco(); },
   pads: () => { try { return [...(navigator.getGamepads?.() || [])].filter(g => g && g.connected); } catch (e) { return []; } },
   tick() {
     this.raf = 0; if (!this.on()) return;
@@ -9807,6 +9841,7 @@ const PAD = {
       this.prev = Object.fromEntries(this.ACTS.map(([k]) => [k, true])); // nothing fires when the button is let go
       this.raf = requestAnimationFrame(() => this.tick()); return;
     }
+    if (now - (this.decoT || 0) > 400) { this.decoT = now; this.deco(); }
     const mp = this.map(), st = {};
     for (const [k] of this.ACTS) st[k] = b(mp[k]);
     // the left stick always moves, whatever the D-pad is mapped to
@@ -9920,22 +9955,22 @@ const PAD = {
   press(k, rep) {
     if (document.hidden) return;
     this.active(true);
+    if (this.pop) { if (!rep || /^(up|down|left|right)$/.test(k)) this.popPress(k); return; }
     const el = document.activeElement, top = this.scope();
-    // a text box has the keyboard: only B (leave it) and the D-pad up / down (move on) do anything
-    if (this.isText(el) && !/^(b|up|down)$/.test(k)) { if (k === 'a') { try { el.click(); } catch (e) {} } return; }
+    // a text box: A opens the on-screen keyboard, the D-pad moves on like anywhere else
+    if (this.isText(el) && k === 'a' && !rep) return this.openKbd(el);
     if (k === 'up' || k === 'down') return this.move(k);
     if (k === 'left' || k === 'right') { if (this.isStep(el) && !el.disabled) return void this.step(el, k === 'left' ? -1 : 1); return this.move(k); }
     if (rep) return;
     if (k === 'a') {
       if (!el || el === document.body || !el.isConnected || el.matches('main, .modal, .live, .modal-bg')) return this.move('down');
-      if (el.tagName === 'SELECT') return void this.step(el, 1);
+      if (el.tagName === 'SELECT') return void (!el.disabled && this.openSelect(el));
       if (el.type === 'range' || el.type === 'number') return;
       if (el.matches('.mgrip')) return; // reorder handle: the D-pad moves the match
       el.click(); // the same as Enter on a keyboard, which every button in the game already handles
       return;
     }
     if (k === 'b') {
-      if (this.isText(el)) { el.blur(); const p = el.closest('label') || el.parentElement; this.go(this.list(top).find(x => x !== el && p?.contains(x)) || null); return; }
       if (UI.modal?.type === 'settings' && (UI.modal.pg || UI.modal.q) && !UI.picker) { A.stPage(''); return; } // a settings page: back to the list first
       if (closeTop()) { SFX.tap?.(); return; }
       if (!G) { const hb = root.querySelector('[data-act="homeTab"][data-id="play"]'); if (hb && !hb.classList.contains('on')) hb.click(); return; }
@@ -9955,6 +9990,106 @@ const PAD = {
     if (!this.on() || meta.padRumble === false || !document.documentElement.classList.contains('pad')) return;
     const g = this.pads().find(p => p.index === this.idx) || this.pads()[0], v = g?.vibrationActuator; if (!v?.playEffect) return;
     try { v.playEffect('dual-rumble', { duration: clamp(ms * 9, 60, 400), strongMagnitude: ms >= 12 ? .6 : .25, weakMagnitude: ms >= 12 ? .5 : .35 }).catch(() => {}); } catch (e) {}
+  },
+  // ---- pop-ups a controller needs: a list for select menus and an on-screen keyboard for text boxes ----
+  // Browsers won't open a select's menu or the phone keyboard for a controller, so these stand in for them.
+  KB: [['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'], ['q', 'w', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p'], ['a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l', "'"], ['shift', 'z', 'x', 'c', 'v', 'b', 'n', 'm', '-', '.'], ['space', 'del', 'done']],
+  // the same field after a re-render (the game rebuilds the screen on most changes)
+  refind(el) {
+    if (el && el.isConnected) return el;
+    const d = this.pop?.key; if (!d) return null;
+    const q = v => '"' + String(v).replace(/["\\]/g, '\\$&') + '"';
+    const sel = d.id ? '#' + CSS.escape(d.id) : d.attr ? `${d.tag}[${d.attr}=${q(d.val)}]` : null;
+    return sel ? document.querySelector(sel) : null;
+  },
+  keyOf(el) { const a = ['data-in', 'data-wz', 'data-hs', 'data-et', 'data-f', 'name'].find(x => el.hasAttribute(x)); return { id: el.id || '', tag: el.tagName.toLowerCase(), attr: a || '', val: a ? el.getAttribute(a) : '' }; },
+  openSelect(el) {
+    const o = [...el.options]; if (!o.length) return;
+    this.pop = { kind: 'sel', el, key: this.keyOf(el), i: Math.max(0, el.selectedIndex), title: (el.closest('label')?.querySelector('span')?.textContent || el.getAttribute('aria-label') || 'Choose').trim() };
+    this.drawPop();
+  },
+  openKbd(el) {
+    if (el.readOnly || el.disabled) return;
+    this.pop = { kind: 'kbd', el, key: this.keyOf(el), r: 1, c: 0, shift: null, title: (el.closest('label')?.querySelector('span')?.textContent || el.getAttribute('aria-label') || el.placeholder || 'Type').trim() };
+    this.drawPop();
+  },
+  closePop(done) {
+    const p = this.pop; if (!p) return; this.pop = null;
+    document.querySelector('.pad-pop')?.remove();
+    const el = this.refind(p.el);
+    if (el && p.kind === 'kbd' && done) { el.dispatchEvent(new Event('change', { bubbles: true })); if (el.id === 'todo-in') A.addTodo?.(); }
+    const back = this.refind(p.el); if (back) this.go(back);
+    this.hint();
+  },
+  // types into the field the way a keyboard would, so the game's own input handlers see it
+  typeIn(fn) {
+    const p = this.pop, el = this.refind(p.el); if (!el) return this.closePop();
+    p.el = el; const v = el.value, nv = fn(v), mx = el.maxLength > 0 ? el.maxLength : 999;
+    if (nv === v || nv.length > mx) return;
+    el.value = nv; el.dispatchEvent(new Event('input', { bubbles: true }));
+    const again = this.refind(el); if (again) { p.el = again; try { again.focus({ preventScroll: true }); again.setSelectionRange?.(again.value.length, again.value.length); } catch (e) {} }
+    this.drawPop();
+  },
+  caps() { const p = this.pop; if (p.shift != null) return p.shift; const v = this.refind(p.el)?.value || ''; return !v || /\s$/.test(v); }, // capital letters to start each word, like a phone
+  popPress(k) {
+    const p = this.pop;
+    if (p.kind === 'sel') {
+      const el = this.refind(p.el), n = el ? el.options.length : 0; if (!n) return this.closePop();
+      if (k === 'up' || k === 'down') { let j = p.i; do { j = clamp(j + (k === 'up' ? -1 : 1), 0, n - 1); } while (el.options[j].disabled && j > 0 && j < n - 1); p.i = j; return this.drawPop(); }
+      if (k === 'lb' || k === 'lt') { p.i = 0; return this.drawPop(); } if (k === 'rb' || k === 'rt') { p.i = n - 1; return this.drawPop(); }
+      if (k === 'a') { if (!el.options[p.i].disabled && el.selectedIndex !== p.i) { el.selectedIndex = p.i; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); SFX.tap?.(); } return this.closePop(); }
+      if (k === 'b' || k === 'start') return this.closePop();
+      return;
+    }
+    const rows = this.KB;
+    if (k === 'up' || k === 'down') { const r = clamp(p.r + (k === 'up' ? -1 : 1), 0, rows.length - 1); p.c = Math.round(p.c / rows[p.r].length * rows[r].length); p.c = clamp(r === rows.length - 1 && p.r !== r ? Math.floor(p.c / 4) : p.r === rows.length - 1 && r !== p.r ? p.c * 4 + 1 : p.c, 0, rows[r].length - 1); p.r = r; return this.drawPop(); }
+    if (k === 'left' || k === 'right') { const n = rows[p.r].length; p.c = (p.c + (k === 'left' ? -1 : 1) + n) % n; return this.drawPop(); }
+    if (k === 'x') return this.typeIn(v => v.slice(0, -1));
+    if (k === 'y') return this.typeIn(v => v + ' ');
+    if (k === 'lb') { p.shift = !this.caps(); return this.drawPop(); }
+    if (k === 'b') return this.closePop(true);
+    if (k === 'start') return this.closePop(true);
+    if (k === 'a') {
+      const key = rows[p.r][p.c];
+      if (key === 'done') return this.closePop(true);
+      if (key === 'del') return this.typeIn(v => v.slice(0, -1));
+      if (key === 'space') return this.typeIn(v => v + ' ');
+      if (key === 'shift') { p.shift = !this.caps(); return this.drawPop(); }
+      const up = this.caps(); p.shift = null;
+      return this.typeIn(v => v + (up ? key.toUpperCase() : key));
+    }
+  },
+  drawPop() {
+    const p = this.pop; if (!p) return;
+    let box = document.querySelector('.pad-pop');
+    if (!box) { box = document.createElement('div'); box.className = 'pad-pop'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); document.body.appendChild(box); }
+    const mp = this.map(), g = a => this.glyph(this.BTN[mp[a]]);
+    if (p.kind === 'sel') {
+      const el = this.refind(p.el); if (!el) return this.closePop();
+      box.setAttribute('aria-label', p.title);
+      box.innerHTML = `<div class="pp-card pp-sel"><div class="pp-t">${esc(p.title)}</div><div class="pp-list" role="listbox">${[...el.options].map((o, i) => `<div class="pp-o${i === p.i ? ' on' : ''}${o.disabled ? ' off' : ''}${i === el.selectedIndex ? ' cur' : ''}" role="option" aria-selected="${i === p.i}">${i === el.selectedIndex ? ic('checkc') : '<span class="pp-sp"></span>'}<span>${esc(o.textContent)}</span></div>`).join('')}</div>
+        <div class="pp-keys"><span>${g('a')}Pick</span><span>${g('b')}Close</span></div></div>`;
+      box.querySelector('.pp-o.on')?.scrollIntoView({ block: 'nearest' });
+    } else {
+      const el = this.refind(p.el); if (!el) return this.closePop();
+      const up = this.caps(), lab = { shift: '⇧', space: 'Space', del: 'Delete', done: 'Done' };
+      box.setAttribute('aria-label', 'Keyboard: ' + p.title);
+      box.innerHTML = `<div class="pp-card pp-kbd"><div class="pp-t">${esc(p.title)}</div><div class="pp-field">${esc(el.value) || `<span class="muted">${esc(el.placeholder || '')}</span>`}<i class="pp-caret"></i></div>
+        <div class="pp-kb">${this.KB.map((row, r) => `<div class="pp-row${r === this.KB.length - 1 ? ' last' : ''}">${row.map((key, c) => `<span class="pp-k${r === p.r && c === p.c ? ' on' : ''}${key === 'shift' && up ? ' lit' : ''}${key.length > 1 ? ' wide' : ''}">${lab[key] || (up ? key.toUpperCase() : key)}</span>`).join('')}</div>`).join('')}</div>
+        <div class="pp-keys"><span>${g('a')}Type</span><span>${g('x')}Delete</span><span>${g('y')}Space</span><span>${g('lb')}Caps</span><span>${g('b')}Done</span></div></div>`;
+    }
+    this.hint();
+  },
+  // button icons on the tab bars while a controller is connected, so it's plain how to switch tabs
+  deco() {
+    const on = this.on() && this.pads().length > 0, h = document.documentElement;
+    h.classList.toggle('padc', on);
+    if (!on) return;
+    const mp = this.map(), g = a => this.glyph(this.BTN[mp[a]]), sig = this.style() + JSON.stringify(mp);
+    const nav = root.querySelector('nav.tabs');
+    if (nav && nav.dataset.pad !== sig) { nav.querySelectorAll('.pad-tb').forEach(x => x.remove()); nav.insertAdjacentHTML('beforeend', `<span class="pad-tb l" aria-hidden="true">${g('lb')}</span><span class="pad-tb r" aria-hidden="true">${g('rb')}</span>`); nav.dataset.pad = sig; }
+    const og = root.querySelector('.office-groups, [role=tablist], .bd-tabs') || this.scope()?.querySelector('[role=tablist], .bd-tabs');
+    if (og && og.dataset.pad !== sig && this.tabs(true).length > 1) { og.parentElement.querySelectorAll(':scope > .pad-pt').forEach(x => x.remove()); og.insertAdjacentHTML('beforebegin', `<div class="pad-pt" aria-hidden="true">${g('lt')}<span>Page tabs</span>${g('rt')}</div>`); og.dataset.pad = sig; }
   },
   // ---- on-screen button hints ----
   glyph(k) {
@@ -9976,11 +10111,12 @@ const PAD = {
     if (!show) { if (bar) bar.hidden = true; document.documentElement.style.removeProperty('--pad-h'); return; }
     if (!bar) { bar = document.createElement('div'); bar.className = 'pad-hints'; bar.setAttribute('aria-hidden', 'true'); document.body.appendChild(bar); }
     const el = document.activeElement, top = this.scope();
-    const aLab = !el || el === document.body ? 'Start' : el.tagName === 'SELECT' ? 'Next option' : el.type === 'checkbox' ? (el.checked ? 'Turn off' : 'Turn on') : el.type === 'range' ? null : this.isText(el) ? 'Type' : el.matches('.mgrip') ? null : 'Select';
+    const aLab = !el || el === document.body ? 'Start' : el.tagName === 'SELECT' ? 'Open list' : el.type === 'checkbox' ? (el.checked ? 'Turn off' : 'Turn on') : el.type === 'range' ? null : this.isText(el) ? 'Type' : el.matches('.mgrip') ? null : 'Select';
     // a small chip in the corner: just Select and Back (Anthony's pick, option B). Every other button is in Help and Settings.
     const items = [];
     if (aLab) items.push(['a', aLab]); else if (el && (el.tagName === 'SELECT' || el.type === 'range')) items.push(['dpad', 'Change']);
-    if (top || this.isText(el)) items.push(['b', 'Back']);
+    if (top) items.push(['b', 'Back']);
+    if (this.pop) items.length = 0; // the pop-up shows its own buttons
     if (!items.length) { bar.hidden = true; document.documentElement.style.removeProperty('--pad-h'); return; }
     const nav = !top && root.querySelector('nav.tabs');
     // sits just above the tab bar, or at the bottom of the screen when a sheet covers it
@@ -9996,7 +10132,7 @@ const PAD = {
 addEventListener('gamepadconnected', e => { PAD.kind = PAD.guess(e.gamepad?.id); PAD.start(); if (PAD.on() && !meta.padSeen) { meta.padSeen = 1; ls.set(META, JSON.stringify(meta)); setTimeout(() => toast('Controller connected. D-pad to move, A to select, B to go back.'), 300); } });
 addEventListener('gamepaddisconnected', () => { if (!PAD.pads().length) PAD.stop(); });
 // a controller that was already plugged in only shows up after its first button press, which fires gamepadconnected
-['pointerdown', 'touchstart'].forEach(t => addEventListener(t, () => PAD.active(false), { capture: true, passive: true }));
+['pointerdown', 'touchstart'].forEach(t => addEventListener(t, e => { if (PAD.pop && !e.target.closest?.('.pad-pop')) PAD.closePop(true); PAD.active(false); }, { capture: true, passive: true }));
 addEventListener('mousemove', e => { if (Math.abs(e.movementX) + Math.abs(e.movementY) > 6 && Date.now() - PAD.last > 400) PAD.active(false); }, { passive: true });
 addEventListener('keydown', () => { if (document.documentElement.classList.contains('pad')) PAD.active(false); }, { capture: true, passive: true });
 addEventListener('focusin', () => { if (document.documentElement.classList.contains('pad')) PAD.hint(); });
@@ -11272,7 +11408,7 @@ function helpHTML() {
   <h3>Each week</h3>
   <p>1. Tap a week on the calendar.<br>2. Add matches, promos and angles, or tap Auto-fill.<br>3. Tap <b>Run</b> and watch the results.<br>4. Check the <b>Briefing</b> and the <b>Office</b>.</p>
   <h3>Playing with a controller</h3>
-  <p>Plug in or pair a controller and press any button. <b>D-pad</b> or left stick moves, <b>A</b> selects, <b>B</b> goes back, <b>LB / RB</b> switch the tabs along the bottom, <b>LT / RT</b> switch the tabs inside a page, the right stick scrolls, <b>Start</b> opens the Menu and <b>View</b> opens Messages. <b>Y</b> jumps to Run and <b>X</b> jumps to Auto-fill. On a list or a slider, left and right change it. Change the button labels in <b>Menu → Settings → Controller</b>.</p>
+  <p>Plug in or pair a controller and press any button. <b>D-pad</b> or left stick moves, <b>A</b> selects, <b>B</b> goes back, <b>LB / RB</b> switch the tabs along the bottom, <b>LT / RT</b> switch the tabs inside a page, the right stick scrolls, <b>Start</b> opens the Menu and <b>View</b> opens Messages. <b>Y</b> jumps to Run and <b>X</b> jumps to Auto-fill. A on a text box opens an on-screen keyboard (X deletes, Y adds a space, B is done), and A on a list opens it to pick from. Left and right also change a list or a slider. Change the button labels in <b>Menu → Settings → Controller</b>.</p>
   <h3>Training and staff</h3>
   <p>Everyone trains every week. Young wrestlers grow fastest, up to their potential, and they learn from better workers they wrestle. Pick a training focus, a goal or a veteran mentor on a wrestler's profile. <b>Office → Training</b> shows everyone's goals, your Head Trainer's calls when someone hits a wall, and, from company level 2, a training school for your own rookies. Hire staff in <b>Office → Staff</b>. Turn on <b>Deep sim</b> in Settings to see every skill.</p>
   <h3>House shows and tours</h3>
@@ -20476,7 +20612,7 @@ const MUSIC = (() => {
 document.addEventListener('visibilitychange', () => MUSIC.sync());
 
 // ---------- crash safety ----------
-const VERSION = '1.9.133';
+const VERSION = '1.9.134';
 const SUBREDDIT = 'https://www.reddit.com/r/BookItSim/'; // the player community on Reddit
 const subBtn = (cls = 'btn block') => `<a class="${cls}" href="${SUBREDDIT}" target="_blank" rel="noopener noreferrer" data-act="subreddit">${ic('message')} Join r/BookItSim on Reddit</a>`;
 const WHATS_NEW = [
