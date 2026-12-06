@@ -1425,6 +1425,12 @@ html.pad .runbar { bottom: calc(62px + var(--pad-h, 0px) + env(safe-area-inset-b
 html.pad.in-game .app > main .runbar { bottom: calc(var(--pad-h, 0px) - 16px); }
 html.pad .wz-nav { padding-bottom: calc(10px + var(--pad-h, 0px) + env(safe-area-inset-bottom)); }
 html.pad.in-game .app > main::after, html.pad .modal .mb::after { content: ''; display: block; height: var(--pad-h, 0px); }
+.pm-list { display: grid; gap: 2px; }
+.pm-row { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 10px; padding: 8px 2px; border-bottom: 1px solid var(--line); }
+.pm-row:last-child { border-bottom: 0; }
+.pm-row.on { background: color-mix(in srgb, var(--gold) 14%, transparent); border-radius: 8px; padding-left: 8px; }
+.pm-b { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted, inherit); min-width: 0; }
+.pm-b .pg { width: 22px; height: 22px; flex: none; } .pm-b .pg-w { width: 30px; }
 .pad-hints .ph-i { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 .pad-hints .ph-i + .ph-i b:empty { display: none; }
 .pad-hints .pg { width: 22px; height: 22px; flex: none; }
@@ -9752,6 +9758,30 @@ addEventListener('touchstart', () => { kbdNav = false; }, { capture: true, passi
 // and View / Select opens Messages. Nothing runs until a controller is plugged in, and Settings → Controller turns it off.
 const PAD = {
   on: () => meta.pad !== false, hints: () => meta.padHints !== false,
+  // the controller's buttons by their standard index, and what each game action uses (Settings → Button mapping)
+  BTN: ['a', 'b', 'x', 'y', 'lb', 'rb', 'lt', 'rt', 'view', 'start', 'ls', 'rs', 'up', 'down', 'left', 'right', 'home'],
+  ACTS: [['a', 'Select'], ['b', 'Back'], ['up', 'Move up'], ['down', 'Move down'], ['left', 'Move left'], ['right', 'Move right'], ['lb', 'Previous tab'], ['rb', 'Next tab'], ['lt', 'Previous page tab'], ['rt', 'Next page tab'], ['start', 'Menu'], ['view', 'Messages'], ['y', 'Jump to Run'], ['x', 'Jump to Auto-fill']],
+  map() {
+    const m = meta.padMap && typeof meta.padMap === 'object' ? meta.padMap : {}, o = {};
+    for (const [k] of this.ACTS) o[k] = Number.isInteger(m[k]) && m[k] >= 0 && m[k] < 17 ? m[k] : this.BTN.indexOf(k);
+    return o;
+  },
+  // Button mapping: the next button pressed goes to this action; an action that had that button takes this one's old button
+  listen(k) { this.lis = k; this.lisT = performance.now() + 10000; this.rawPrev = null; this.start(); },
+  assign(k, i) {
+    const m = this.map(), was = m[k], other = Object.keys(m).find(x => x !== k && m[x] === i);
+    m[k] = i; if (other) m[other] = was;
+    meta.padMap = m; ls.set(META, JSON.stringify(meta)); this.lis = null;
+    const nm = a => this.ACTS.find(x => x[0] === a)[1];
+    toast(`${nm(k)} is now ${this.btnName(i)}.${other ? ` ${nm(other)} moved to ${this.btnName(was)}.` : ''}`);
+    if (UI.modal?.type === 'settings') render();
+    this.hint();
+  },
+  btnName(i) {
+    const k = this.BTN[i], s = this.style();
+    const n = { a: ['A', 'Cross', 'B'], b: ['B', 'Circle', 'A'], x: ['X', 'Square', 'Y'], y: ['Y', 'Triangle', 'X'], lb: ['LB', 'L1', 'L'], rb: ['RB', 'R1', 'R'], lt: ['LT', 'L2', 'ZL'], rt: ['RT', 'R2', 'ZR'], view: ['View', 'Create', 'Minus'], start: ['Menu', 'Options', 'Plus'], ls: ['Left stick click', 'L3', 'Left stick click'], rs: ['Right stick click', 'R3', 'Right stick click'], up: ['D-pad up'], down: ['D-pad down'], left: ['D-pad left'], right: ['D-pad right'], home: ['Guide', 'PS', 'Home'] }[k] || ['Button ' + i];
+    return n[{ xbox: 0, ps: 1, nin: 2 }[s]] || n[0];
+  },
   raf: 0, prev: [], held: {}, kind: 'xbox', idx: -1, last: 0, scrollV: 0,
   FOC: 'button, a[href], input:not([type=hidden]), select, textarea, summary, [tabindex]:not([tabindex="-1"])',
   // which buttons to draw: the player's pick, or guessed from the controller's name
@@ -9767,10 +9797,20 @@ const PAD = {
     const g = ps.find(p => p.index === this.idx) || ps.find(p => p.buttons.some(b => b.pressed)) || ps[0];
     if (g.index !== this.idx) { this.idx = g.index; this.kind = this.guess(g.id); this.prev = []; this.held = {}; }
     const b = i => !!g.buttons[i]?.pressed || (g.buttons[i]?.value || 0) > .5, ax = i => g.axes[i] || 0, dz = .5;
-    const st = {
-      a: b(0), b: b(1), x: b(2), y: b(3), lb: b(4), rb: b(5), lt: b(6), rt: b(7), view: b(8), start: b(9),
-      up: b(12) || ax(1) < -dz, down: b(13) || ax(1) > dz, left: b(14) || ax(0) < -dz, right: b(15) || ax(0) > dz
-    };
+    const raw = g.buttons.map((x, i) => b(i));
+    if (this.lis) { // waiting for a button to map: nothing else happens until one is pressed
+      this.active(true);
+      const hit = this.rawPrev ? raw.findIndex((on, i) => on && !this.rawPrev[i] && i < 17) : -1;
+      this.rawPrev = raw;
+      if (hit >= 0) this.assign(this.lis, hit);
+      else if (now > this.lisT || UI.modal?.type !== 'settings') { this.lis = null; if (UI.modal?.type === 'settings') render(); }
+      this.prev = Object.fromEntries(this.ACTS.map(([k]) => [k, true])); // nothing fires when the button is let go
+      this.raf = requestAnimationFrame(() => this.tick()); return;
+    }
+    const mp = this.map(), st = {};
+    for (const [k] of this.ACTS) st[k] = b(mp[k]);
+    // the left stick always moves, whatever the D-pad is mapped to
+    st.up ||= ax(1) < -dz; st.down ||= ax(1) > dz; st.left ||= ax(0) < -dz; st.right ||= ax(0) > dz;
     for (const k in st) {
       if (st[k] && !this.prev[k]) { this.held[k] = now + 380; this.press(k); }
       else if (st[k] && /^(up|down|left|right)$/.test(k) && now >= this.held[k]) { this.held[k] = now + 110; this.press(k, true); }
@@ -9896,6 +9936,7 @@ const PAD = {
     }
     if (k === 'b') {
       if (this.isText(el)) { el.blur(); const p = el.closest('label') || el.parentElement; this.go(this.list(top).find(x => x !== el && p?.contains(x)) || null); return; }
+      if (UI.modal?.type === 'settings' && (UI.modal.pg || UI.modal.q) && !UI.picker) { A.stPage(''); return; } // a settings page: back to the list first
       if (closeTop()) { SFX.tap?.(); return; }
       if (!G) { const hb = root.querySelector('[data-act="homeTab"][data-id="play"]'); if (hb && !hb.classList.contains('on')) hb.click(); return; }
       // on a game screen with nothing open: back to the top of the page
@@ -9922,14 +9963,16 @@ const PAD = {
       if (s === 'ps') { const p = { cross: '<path d="M7.5 7.5l9 9M16.5 7.5l-9 9" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>', circle: '<circle cx="12" cy="12" r="4.6" fill="none" stroke="currentColor" stroke-width="2.1"/>', square: '<rect x="7.6" y="7.6" width="8.8" height="8.8" rx=".8" fill="none" stroke="currentColor" stroke-width="2.1"/>', triangle: '<path d="M12 6.8l5.2 9.2H6.8z" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round"/>' }[face[3]]; return `<svg class="pg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10.6" fill="none" stroke="currentColor" stroke-width="1.6"/>${p}</svg>`; }
       return `<svg class="pg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10.6" fill="none" stroke="currentColor" stroke-width="1.6"/><text x="12" y="16.4" text-anchor="middle" font-size="12.5" font-weight="700" fill="currentColor" font-family="system-ui,sans-serif">${s === 'nin' ? face[2] : face[1]}</text></svg>`;
     }
-    const lab = { lb: ['LB', 'L1', 'L'], rb: ['RB', 'R1', 'R'], lt: ['LT', 'L2', 'ZL'], rt: ['RT', 'R2', 'ZR'], start: ['☰', 'OPT', '+'], view: ['⧉', 'SHR', '−'] }[k];
-    if (lab) { const t = lab[{ xbox: 0, ps: 1, nin: 2 }[s]]; return `<svg class="pg pg-w" viewBox="0 0 34 24" aria-hidden="true"><rect x="1" y="4" width="32" height="16" rx="${/t$/.test(k) ? 3 : 8}" fill="none" stroke="currentColor" stroke-width="1.6"/><text x="17" y="16.2" text-anchor="middle" font-size="10" font-weight="700" fill="currentColor" font-family="system-ui,sans-serif">${t}</text></svg>`; }
+    const lab = { lb: ['LB', 'L1', 'L'], rb: ['RB', 'R1', 'R'], lt: ['LT', 'L2', 'ZL'], rt: ['RT', 'R2', 'ZR'], start: ['MENU', 'OPT', '+'], view: ['VIEW', 'SHR', '−'] }[k];
+    if (lab) { const t = lab[{ xbox: 0, ps: 1, nin: 2 }[s]]; return `<svg class="pg pg-w" viewBox="0 0 34 24" aria-hidden="true"><rect x="1" y="4" width="32" height="16" rx="${/t$/.test(k) ? 3 : 8}" fill="none" stroke="currentColor" stroke-width="1.6"/><text x="17" y="16.2" text-anchor="middle" font-size="${t.length > 3 ? 7.5 : 10}" font-weight="700" fill="currentColor" font-family="system-ui,sans-serif">${t}</text></svg>`; }
+    if (k === 'ls' || k === 'rs' || k === 'home') { const t = { ls: ['LS', 'L3', 'LS'], rs: ['RS', 'R3', 'RS'], home: ['HOME', 'PS', 'HOME'] }[k][{ xbox: 0, ps: 1, nin: 2 }[s]]; return `<svg class="pg pg-w" viewBox="0 0 34 24" aria-hidden="true"><circle cx="17" cy="12" r="10.6" fill="none" stroke="currentColor" stroke-width="1.6"/><text x="17" y="15.4" text-anchor="middle" font-size="${t.length > 2 ? 6.5 : 9}" font-weight="700" fill="currentColor" font-family="system-ui,sans-serif">${t}</text></svg>`; }
+    if (/^(up|down|left|right)$/.test(k)) { const arm = { up: 'M9 2.5h6v6.5H9z', down: 'M9 15h6v6.5H9z', left: 'M2.5 9H9v6H2.5z', right: 'M15 9h6.5v6H15z' }[k]; return `<svg class="pg" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 2.5h6v6.5h6.5v6H15v6.5H9V15H2.5V9H9z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="${arm}" fill="currentColor"/></svg>`; }
     if (k === 'dpad') return '<svg class="pg" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 2.5h6v6.5h6.5v6H15v6.5H9V15H2.5V9H9z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M12 5.2l1.6 2h-3.2zM12 18.8l-1.6-2h3.2zM5.2 12l2-1.6v3.2zM18.8 12l-2 1.6v-3.2z" fill="currentColor"/></svg>';
     return '';
   },
   hint() {
     let bar = document.querySelector('.pad-hints');
-    const show = document.documentElement.classList.contains('pad') && this.hints() && this.on();
+    const show = document.documentElement.classList.contains('pad') && this.hints() && this.on() && this.pads().length > 0; // only while a controller is connected
     if (!show) { if (bar) bar.hidden = true; document.documentElement.style.removeProperty('--pad-h'); return; }
     if (!bar) { bar = document.createElement('div'); bar.className = 'pad-hints'; bar.setAttribute('aria-hidden', 'true'); document.body.appendChild(bar); }
     const el = document.activeElement, top = this.scope();
@@ -9944,7 +9987,8 @@ const PAD = {
     bar.style.bottom = nav ? Math.ceil(innerHeight - nav.getBoundingClientRect().top) + 10 + "px" : "calc(10px + env(safe-area-inset-bottom))";
     const col = (top && (top.querySelector('.modal, .live') || top)) || root.querySelector('.app') || root.firstElementChild; // stay inside the game's column on wide screens
     bar.style.right = Math.max(10, Math.round(innerWidth - (col ? col.getBoundingClientRect().right : innerWidth)) + 10) + 'px';
-    bar.innerHTML = items.map(([k, l]) => `<span class="ph-i">${this.glyph(k)}${l ? `<b>${l}</b>` : ''}</span>`).join('');
+    const mp = this.map();
+    bar.innerHTML = items.map(([k, l]) => `<span class="ph-i">${this.glyph(k === 'a' || k === 'b' ? this.BTN[mp[k]] : k)}${l ? `<b>${l}</b>` : ''}</span>`).join('');
     bar.hidden = false;
     document.documentElement.style.setProperty('--pad-h', Math.ceil(bar.getBoundingClientRect().height) + 8 + 'px');
   }
@@ -10987,11 +11031,15 @@ const ST_SECS = [
   { id: 'motion', ic: 'sparkles', t: 'Motion & effects', sum: () => `${{ reduce: 'Less motion', full: 'Full animations' }[meta.motion] || 'Match my device'} · Big moments: ${['Off', 'Some', 'Lots'][FX_LV()]}`, items: () => [
     ['motion animations reduce', `<label class="f"><span>Motion</span><select data-in="motion"><option value="">Match my device</option><option value="reduce" ${meta.motion === 'reduce' ? 'selected' : ''}>Less motion (skip animations)</option><option value="full" ${meta.motion === 'full' ? 'selected' : ''}>Full animations</option></select></label>`],
     ['big moment effects confetti pyro flashes', `<label class="f"><span>Big moment effects</span><select data-in="fx">${[[0, 'Off'], [1, 'Some: world titles, big main events'], [2, 'Lots: plus a 90+ segment']].map(([v, l]) => `<option value="${v}" ${FX_LV() === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`]] },
-  { id: 'pad', ic: 'pad', t: 'Controller', sum: () => meta.pad === false ? 'Off' : `On · ${{ auto: 'Buttons match your controller', xbox: 'Xbox buttons', ps: 'PlayStation buttons', nin: 'Nintendo buttons' }[['xbox', 'ps', 'nin'].includes(meta.padStyle) ? meta.padStyle : 'auto']}${PAD.pads().length ? ' · Connected' : ''}`, note: 'Plug in or pair any controller and press a button. D-pad or left stick moves, A selects, B goes back, LB / RB switch tabs, LT / RT switch the tabs inside a page, the right stick scrolls, Start opens the Menu and View opens Messages. Y jumps to Run, X jumps to Auto-fill.', items: () => [
+  { id: 'pad', grp: 'pad', ic: 'pad', t: 'Controller options', sum: () => meta.pad === false ? 'Off' : `On · ${{ auto: 'Buttons match your controller', xbox: 'Xbox buttons', ps: 'PlayStation buttons', nin: 'Nintendo buttons' }[['xbox', 'ps', 'nin'].includes(meta.padStyle) ? meta.padStyle : 'auto']}${PAD.pads().length ? ' · Connected' : ''}`, note: 'Plug in or pair any controller and press a button. D-pad or left stick moves, A selects, B goes back, LB / RB switch tabs, LT / RT switch the tabs inside a page, the right stick scrolls, Start opens the Menu and View opens Messages. Y jumps to Run, X jumps to Auto-fill. Change any of them in Button mapping.', items: () => [
     ['controller gamepad xbox playstation switch steam deck', `<label class="todo"><input type="checkbox" data-in="padOn" ${meta.pad !== false ? 'checked' : ''}><span>Play with a controller</span></label>`],
     ['controller button labels xbox playstation nintendo', `<label class="f" style="margin-top:12px"><span>Button labels</span><select data-in="padStyle" ${meta.pad === false ? 'disabled' : ''}>${[['auto', 'Match my controller'], ['xbox', 'Xbox (A B X Y)'], ['ps', 'PlayStation (cross circle square triangle)'], ['nin', 'Nintendo (B A Y X)']].map(([v, l]) => `<option value="${v}" ${(['xbox', 'ps', 'nin'].includes(meta.padStyle) ? meta.padStyle : 'auto') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`],
     ['controller button hints', `<label class="todo"><input type="checkbox" data-in="padHints" ${meta.padHints !== false ? 'checked' : ''} ${meta.pad === false ? 'disabled' : ''}><span>Show button hints<br><span class="tiny muted">A small Select and Back chip in the corner while you use the controller. It hides when you touch the screen or use the mouse.</span></span></label>`],
     ['controller rumble vibration', `<label class="todo"><input type="checkbox" data-in="padRumble" ${meta.padRumble !== false ? 'checked' : ''} ${meta.pad === false ? 'disabled' : ''}><span>Rumble<br><span class="tiny muted">A small rumble on the bell and the biggest moments, on controllers that can.</span></span></label>`]] },
+  { id: 'padmap', grp: 'pad', ic: 'grid', t: 'Button mapping', sum: () => { const m = PAD.map(), n = PAD.ACTS.filter(([k]) => m[k] !== PAD.BTN.indexOf(k)).length; return n ? `${n} button${n === 1 ? '' : 's'} changed` : 'Standard layout'; }, note: 'Pick Change, then press the button you want on your controller. If that button already does something, the two swap, so every action always has a button. The left stick always moves too.', items: () => {
+    const m = PAD.map();
+    return [['controller button mapping remap buttons keys', `<div class="pm-list">${PAD.ACTS.map(([k, l]) => { const on = PAD.lis === k; return `<div class="pm-row${on ? ' on' : ''}"><span class="pm-l">${l}</span><span class="pm-b">${on ? '<b>Press a button…</b>' : `${PAD.glyph(PAD.BTN[m[k]])}<span>${esc(PAD.btnName(m[k]))}</span>`}</span><button class="btn sm" data-act="${on ? 'padCancel' : 'padListen'}" data-id="${k}">${on ? 'Cancel' : 'Change'}</button></div>`; }).join('')}</div>${PAD.pads().length ? '' : '<div class="tiny muted" style="margin:8px 2px 0">Connect a controller and press any button on it to change the mapping.</div>'}`]];
+  } },
   { id: 'calview', ic: 'calendar', t: 'Calendar view', sum: () => { const c = CAL(); return `${{ month: 'Full month', week: 'This week', hidden: 'Hidden' }[c.size]} · Starts ${c.start === 'sun' ? 'Sunday' : 'Monday'}${c.remind ? ` · Reminder ${c.remind} wk${c.remind > 1 ? 's' : ''} out` : ''}`; }, note: 'Only changes how the calendar looks and reminds you. Shows still run on the same nights.', items: () => [...calLookItems(), ...calHelpItems()] },
   { id: 'privacy', ic: 'shield', t: 'Privacy', when: () => sbOn(), sum: () => `Anonymous stats ${onOff(meta.stats === true || (meta.stats !== false && !navigator.globalPrivacyControl))}`, items: () => [
     ['privacy anonymous play stats', `<label class="todo"><input type="checkbox" data-in="statsOn" ${meta.stats === true || (meta.stats !== false && !navigator.globalPrivacyControl) ? 'checked' : ''}><span>Share anonymous play stats (how many play, shows run, screens used). No name, email or account. <button class="link" data-act="privacy">Details</button></span></label>`]] }
@@ -11017,14 +11065,16 @@ function modalSettings(m) {
     const words = q.split(/\s+/), hits = secs.map(x => ({ x, it: x.items().filter(i => words.every(w => (i[0] + ' ' + x.t).toLowerCase().includes(w))) })).filter(h => h.it.length);
     return modal('Settings', `${search}${hits.length ? hits.map(h => `<div class="st-hit">${h.x.t} · ${h.x.save ? 'this save' : 'this device'}</div><div class="st-page">${h.it.map(i => i[1]).join('')}</div>`).join('') : `<div class="small muted" style="margin:8px 2px">No settings match "${esc(m.q)}".</div>`}`);
   }
-  const save = secs.filter(x => x.save), dev = secs.filter(x => !x.save);
+  const save = secs.filter(x => x.save), dev = secs.filter(x => !x.save && !x.grp), pads = secs.filter(x => x.grp === 'pad');
   return modal('Settings', `${search}
     ${G ? `<div class="st-hd">Game rules ${stPill(1)}</div><div class="st-sub">Saved with ${esc(worldLabel(G))}. Goes with backups, cloud saves and shares.</div>
     ${stStyles()}<div class="st-grp">${save.map(stRow).join('')}</div>` : ''}
     <div class="st-hd">Look, sound &amp; calendar ${stPill(0)}</div><div class="st-sub">The same for every save on this ${/Mobi|Android|iPhone/.test(navigator.userAgent) ? 'phone' : 'device'}.</div>
-    <div class="st-grp">${dev.map(stRow).join('')}</div>`);
+    <div class="st-grp">${dev.map(stRow).join('')}</div>
+    <div class="st-hd">Controller ${stPill(0)}</div><div class="st-sub">${PAD.pads().length ? 'Controller connected.' : 'Plug in or pair a controller, then press any button on it.'} Xbox, PlayStation, Switch Pro, Steam Deck and most others work.</div>
+    <div class="st-grp">${pads.map(stRow).join('')}</div>`);
 }
-const ST_DEV_DEF = { pad: () => { meta.pad = true; delete meta.padStyle; meta.padHints = true; meta.padRumble = true; PAD.start(); PAD.hint(); }, look: () => { meta.theme = 'dark'; meta.font = 'pixel'; meta.text = 'm'; meta.faces = 'pixel'; meta.bodies = true; meta.avBelts = true; applyTheme(); }, sound: () => { meta.sound = true; meta.music = true; meta.musicVol = .35; MUSIC.sync?.(); }, motion: () => { meta.motion = ''; meta.fx = 1; applyTheme(); }, calview: () => { meta.cal = {}; UI.calWkv = null; } };
+const ST_DEV_DEF = { padmap: () => { delete meta.padMap; PAD.lis = null; PAD.hint(); }, pad: () => { meta.pad = true; delete meta.padStyle; meta.padHints = true; meta.padRumble = true; PAD.start(); PAD.hint(); }, look: () => { meta.theme = 'dark'; meta.font = 'pixel'; meta.text = 'm'; meta.faces = 'pixel'; meta.bodies = true; meta.avBelts = true; applyTheme(); }, sound: () => { meta.sound = true; meta.music = true; meta.musicVol = .35; MUSIC.sync?.(); }, motion: () => { meta.motion = ''; meta.fx = 1; applyTheme(); }, calview: () => { meta.cal = {}; UI.calWkv = null; } };
 function modalMenu() {
   if (!G) return modalStartMenu();
   const slots = [1, 2, 3].map(n => ({ n, info: slotInfo(n) }));
@@ -12671,6 +12721,8 @@ const A = {
   whatsNew() { UI.modal = { type: 'whatsnew' }; render(); },
   menu() { openModal({ type: 'menu' }); },
   settings(pg) { openModal({ type: 'settings', pg: typeof pg === 'string' ? pg : '', q: '' }); },
+  padListen(id) { if (!PAD.ACTS.some(x => x[0] === id)) return; if (!PAD.pads().length) { toast('Connect a controller and press any button on it first.'); return; } PAD.listen(id); render(); },
+  padCancel() { PAD.lis = null; render(); },
   stPage(id) { const m = UI.modal; if (m?.type !== 'settings') return; m.pg = id || ''; m.q = ''; render(); document.querySelector('.modal .mb')?.scrollTo(0, 0); },
   stStyle(k) { const P = PLAY_STYLES[k]; if (!P || !G) return; if (playStyle() === k) return toast(`${P.n} is already on.`);
     const go = () => { simApply(P.set); commit(`Play style: ${P.n}. ${P.d}.`); };

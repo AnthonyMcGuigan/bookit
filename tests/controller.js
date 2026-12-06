@@ -75,6 +75,22 @@ const { chromium } = require('playwright');
   await reach('select[data-in="padStyle"]', 'label select'); await press('RIGHT'); await press('RIGHT');
   console.log('padStyle select', await p.evaluate(() => document.querySelector('select[data-in="padStyle"]')?.value));
   await p.screenshot({ path: require('os').tmpdir() + '/pad-' + (process.env.VP || 'd') + '-p7-settings.png' });
+  // Settings has a Controller section with Button mapping: map Select to X, then X selects
+  await press('B'); await p.waitForTimeout(250);
+  await act('[data-act="stPage"][data-id="padmap"]', 'Button mapping');
+  await act('[data-act="padListen"][data-id="a"]', 'Change Select');
+  await press('X'); await p.waitForTimeout(300);
+  const mp = await p.evaluate(() => JSON.parse(localStorage.getItem(Object.keys(localStorage).find(k => { try { return 'padMap' in JSON.parse(localStorage.getItem(k)); } catch (e) { return false; } })) || '{}').padMap);
+  console.log('mapping', JSON.stringify(mp));
+  if (!mp || mp.a !== 2 || mp.x !== 0) errs.push('Select did not move to X');
+  await p.screenshot({ path: require('os').tmpdir() + '/pad-' + (process.env.VP || 'd') + '-p8-mapping.png' });
+  await reach('[data-act="stReset"][data-id="padmap"]', 'reset mapping'); await press('X'); await p.waitForTimeout(300);
+  if (await p.evaluate(() => !!JSON.parse(localStorage.getItem(Object.keys(localStorage).find(k => { try { return 'padSeen' in JSON.parse(localStorage.getItem(k)); } catch (e) { return false; } })) || '{}').padMap)) errs.push('X (mapped to Select) did not reset the mapping');
+  else console.log('X pressed Reset: mapping back to standard');
+  // unplugging the controller hides the chip
+  await p.evaluate(() => { const pad = window.__pad; navigator.getGamepads = () => []; const e = new Event('gamepaddisconnected'); e.gamepad = pad; dispatchEvent(e); });
+  await p.waitForTimeout(200);
+  if (await p.evaluate(() => { const b = document.querySelector('.pad-hints'); return b && !b.hidden; })) errs.push('hint chip still showing with no controller'); else console.log('chip hidden after unplugging');
   // touch hides hints
   await p.mouse.click(5, 5); console.log('pad after click:', await p.evaluate(() => document.documentElement.classList.contains('pad')));
   console.log('total D-pad moves', moves); await b.close(); console.log(errs.length ? 'FAILED: ' + errs.join('; ') : 'All controller checks passed.'); process.exit(errs.length ? 1 : 0);
