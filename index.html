@@ -1419,7 +1419,7 @@ html[data-motion="reduce"] *, html[data-motion="reduce"] *::before, html[data-mo
 html.pad :focus { outline: 3px solid var(--gold); outline-offset: 2px; box-shadow: 0 0 0 6px color-mix(in srgb, var(--gold) 30%, transparent); }
 html.pad main:focus, html.pad .modal:focus, html.pad .live:focus, html.pad .modal-bg:focus { outline: none; box-shadow: none; }
 html.pad, html.pad * { cursor: none; }
-.pad-hints { position: fixed; z-index: 9000; left: 50%; transform: translateX(-50%); bottom: 10px; display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 14px; padding: 6px 14px; border-radius: 999px; background: color-mix(in srgb, var(--bg, #000) 88%, transparent); border: 1px solid var(--line, #444); color: var(--ink); font-size: 13px; pointer-events: none; max-width: calc(100vw - 16px); box-shadow: 0 4px 16px rgba(0,0,0,.35); }
+.pad-hints { position: fixed; z-index: 9000; right: 10px; bottom: 10px; display: flex; flex-wrap: nowrap; justify-content: flex-end; gap: 12px; padding: 6px 12px; border-radius: 12px; background: color-mix(in srgb, var(--bg, #000) 88%, transparent); border: 1px solid var(--line, #444); color: var(--ink); font-size: 13px; pointer-events: none; max-width: calc(100vw - 16px); box-shadow: 0 4px 16px rgba(0,0,0,.35); }
 /* room for the hints: sticky Run / Next bars sit above them, and the last row on a page can scroll clear of them */
 html.pad .runbar { bottom: calc(62px + var(--pad-h, 0px) + env(safe-area-inset-bottom)); }
 html.pad.in-game .app > main .runbar { bottom: calc(var(--pad-h, 0px) - 16px); }
@@ -1430,7 +1430,7 @@ html.pad.in-game .app > main::after, html.pad .modal .mb::after { content: ''; d
 .pad-hints .pg { width: 22px; height: 22px; flex: none; }
 .pad-hints .pg-w { width: 30px; }
 .pad-hints b { font-weight: 700; }
-@media (max-width: 520px) { .pad-hints { font-size: 12px; gap: 3px 10px; } .pad-hints .pg { width: 19px; height: 19px; } .pad-hints .pg-w { width: 26px; } }
+@media (max-width: 520px) { .pad-hints { font-size: 12px; gap: 10px; } .pad-hints .pg { width: 19px; height: 19px; } .pad-hints .pg-w { width: 26px; } }
 .modal:focus, .live:focus, main:focus, .mb:focus:not(:focus-visible) { outline: none; }
 .sr-only { position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 @media (max-width: 380px) { .seg-ctl button { font-size: 12.5px; letter-spacing: .01em; padding: 8px 3px; } .seg-ctl { gap: 2px; } }
@@ -9933,16 +9933,17 @@ const PAD = {
     if (!show) { if (bar) bar.hidden = true; document.documentElement.style.removeProperty('--pad-h'); return; }
     if (!bar) { bar = document.createElement('div'); bar.className = 'pad-hints'; bar.setAttribute('aria-hidden', 'true'); document.body.appendChild(bar); }
     const el = document.activeElement, top = this.scope();
-    const aLab = !el || el === document.body ? 'Start' : el.tagName === 'SELECT' ? 'Change' : el.type === 'checkbox' ? (el.checked ? 'Turn off' : 'Turn on') : el.type === 'range' ? null : this.isText(el) ? 'Type' : el.matches('.mgrip') ? null : 'Select';
-    const items = [['dpad', el && (el.tagName === 'SELECT' || el.type === 'range') ? 'Move, left / right to change' : el?.matches?.('.mgrip') ? 'Move match' : 'Move']];
-    if (aLab) items.push(['a', aLab]);
+    const aLab = !el || el === document.body ? 'Start' : el.tagName === 'SELECT' ? 'Next option' : el.type === 'checkbox' ? (el.checked ? 'Turn off' : 'Turn on') : el.type === 'range' ? null : this.isText(el) ? 'Type' : el.matches('.mgrip') ? null : 'Select';
+    // a small chip in the corner: just Select and Back (Anthony's pick, option B). Every other button is in Help and Settings.
+    const items = [];
+    if (aLab) items.push(['a', aLab]); else if (el && (el.tagName === 'SELECT' || el.type === 'range')) items.push(['dpad', 'Change']);
     if (top || this.isText(el)) items.push(['b', 'Back']);
+    if (!items.length) { bar.hidden = true; document.documentElement.style.removeProperty('--pad-h'); return; }
     const nav = !top && root.querySelector('nav.tabs');
-    if (nav) items.push(['lb', ''], ['rb', 'Tabs']);
-    if (this.tabs(true).length > 1) items.push(['lt', ''], ['rt', 'Page tabs']);
-    if (!top && root.querySelector('[data-act="menu"]')) items.push(['start', 'Menu']);
     // sits just above the tab bar, or at the bottom of the screen when a sheet covers it
     bar.style.bottom = nav ? Math.ceil(innerHeight - nav.getBoundingClientRect().top) + 10 + "px" : "calc(10px + env(safe-area-inset-bottom))";
+    const col = (top && (top.querySelector('.modal, .live') || top)) || root.querySelector('.app') || root.firstElementChild; // stay inside the game's column on wide screens
+    bar.style.right = Math.max(10, Math.round(innerWidth - (col ? col.getBoundingClientRect().right : innerWidth)) + 10) + 'px';
     bar.innerHTML = items.map(([k, l]) => `<span class="ph-i">${this.glyph(k)}${l ? `<b>${l}</b>` : ''}</span>`).join('');
     bar.hidden = false;
     document.documentElement.style.setProperty('--pad-h', Math.ceil(bar.getBoundingClientRect().height) + 8 + 'px');
@@ -10989,7 +10990,7 @@ const ST_SECS = [
   { id: 'pad', ic: 'pad', t: 'Controller', sum: () => meta.pad === false ? 'Off' : `On · ${{ auto: 'Buttons match your controller', xbox: 'Xbox buttons', ps: 'PlayStation buttons', nin: 'Nintendo buttons' }[['xbox', 'ps', 'nin'].includes(meta.padStyle) ? meta.padStyle : 'auto']}${PAD.pads().length ? ' · Connected' : ''}`, note: 'Plug in or pair any controller and press a button. D-pad or left stick moves, A selects, B goes back, LB / RB switch tabs, LT / RT switch the tabs inside a page, the right stick scrolls, Start opens the Menu and View opens Messages. Y jumps to Run, X jumps to Auto-fill.', items: () => [
     ['controller gamepad xbox playstation switch steam deck', `<label class="todo"><input type="checkbox" data-in="padOn" ${meta.pad !== false ? 'checked' : ''}><span>Play with a controller</span></label>`],
     ['controller button labels xbox playstation nintendo', `<label class="f" style="margin-top:12px"><span>Button labels</span><select data-in="padStyle" ${meta.pad === false ? 'disabled' : ''}>${[['auto', 'Match my controller'], ['xbox', 'Xbox (A B X Y)'], ['ps', 'PlayStation (cross circle square triangle)'], ['nin', 'Nintendo (B A Y X)']].map(([v, l]) => `<option value="${v}" ${(['xbox', 'ps', 'nin'].includes(meta.padStyle) ? meta.padStyle : 'auto') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`],
-    ['controller button hints', `<label class="todo"><input type="checkbox" data-in="padHints" ${meta.padHints !== false ? 'checked' : ''} ${meta.pad === false ? 'disabled' : ''}><span>Show button hints<br><span class="tiny muted">A strip along the bottom while you use the controller. It hides when you touch the screen or use the mouse.</span></span></label>`],
+    ['controller button hints', `<label class="todo"><input type="checkbox" data-in="padHints" ${meta.padHints !== false ? 'checked' : ''} ${meta.pad === false ? 'disabled' : ''}><span>Show button hints<br><span class="tiny muted">A small Select and Back chip in the corner while you use the controller. It hides when you touch the screen or use the mouse.</span></span></label>`],
     ['controller rumble vibration', `<label class="todo"><input type="checkbox" data-in="padRumble" ${meta.padRumble !== false ? 'checked' : ''} ${meta.pad === false ? 'disabled' : ''}><span>Rumble<br><span class="tiny muted">A small rumble on the bell and the biggest moments, on controllers that can.</span></span></label>`]] },
   { id: 'calview', ic: 'calendar', t: 'Calendar view', sum: () => { const c = CAL(); return `${{ month: 'Full month', week: 'This week', hidden: 'Hidden' }[c.size]} · Starts ${c.start === 'sun' ? 'Sunday' : 'Monday'}${c.remind ? ` · Reminder ${c.remind} wk${c.remind > 1 ? 's' : ''} out` : ''}`; }, note: 'Only changes how the calendar looks and reminds you. Shows still run on the same nights.', items: () => [...calLookItems(), ...calHelpItems()] },
   { id: 'privacy', ic: 'shield', t: 'Privacy', when: () => sbOn(), sum: () => `Anonymous stats ${onOff(meta.stats === true || (meta.stats !== false && !navigator.globalPrivacyControl))}`, items: () => [
@@ -20427,7 +20428,7 @@ const VERSION = '1.9.133';
 const SUBREDDIT = 'https://www.reddit.com/r/BookItSim/'; // the player community on Reddit
 const subBtn = (cls = 'btn block') => `<a class="${cls}" href="${SUBREDDIT}" target="_blank" rel="noopener noreferrer" data-act="subreddit">${ic('message')} Join r/BookItSim on Reddit</a>`;
 const WHATS_NEW = [
-  ['🎮 Play with a controller', 'Plug in or pair a controller (Xbox, PlayStation, Switch Pro, Steam Deck and most others) and press a button. The D-pad or left stick moves around, A selects, B goes back, LB and RB switch tabs, and Start opens the Menu. A strip along the bottom shows the buttons for whatever you are on. Change the button labels, hints and rumble in Menu → Settings → Controller.'],
+  ['🎮 Play with a controller', 'Plug in or pair a controller (Xbox, PlayStation, Switch Pro, Steam Deck and most others) and press a button. The D-pad or left stick moves around, A selects, B goes back, LB and RB switch tabs, and Start opens the Menu. A small chip in the corner shows Select and Back, and Help lists every button. Change the button labels, hints and rumble in Menu → Settings → Controller.'],
   ['💬 Replies to your feedback', 'The game\'s maker can now answer what you send. Open Menu, then Send feedback, then My feedback to see everything you sent and any replies, and answer back right there. When a reply comes in, you get a note when you open the game and a badge on Send feedback.'],
   ['⏱️ Build your matches beat by beat', 'Produce a match and tap Custom to build it yourself: add up to 10 beats in the order they happen, from a handshake or a stare-down to a moonsault, a ref bump or a hulk up, and move them around with the arrows. The order counts: heat before the comeback and near falls at the end tell the best story. The live show calls it in your order. You can also set the exact match time a minute at a time with the − and + buttons.'],
   ['💸 Fewer pay gap complaints', 'Not every tag team partner minds earning less than the other. Only some care, and they take a while to notice. When one texts you about it, answer right on the message: Renegotiate opens their contract (they\'ll talk early), Talk opens a sit-down that calms it for a few weeks, or Ignore it and they\'ll remember.'],
