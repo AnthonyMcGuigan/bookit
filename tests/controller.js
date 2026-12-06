@@ -51,7 +51,7 @@ const { chromium } = require('playwright');
   for (const k of ['RT', 'RT', 'LT']) { await press(k); await p.waitForTimeout(150); console.log(k, '-> office tab', await p.evaluate(() => document.querySelector('.office-tabs button.on')?.textContent.trim()), '| focus', await foc()); }
   // Start opens menu, B closes
   await press('LB'); console.log('LB ->', await foc());
-  await press('DOWN'); console.log('after down', await foc()); await press('DOWN'); console.log('after down', await foc()); console.log('START modal:', await p.evaluate(() => !!document.querySelector('.modal-bg')), '| focus', await foc());
+  await press('START'); await p.waitForTimeout(250); console.log('START modal:', await p.evaluate(() => !!document.querySelector('.modal-bg')), '| focus', await foc());
   await p.screenshot({ path: require('os').tmpdir() + '/pad-' + (process.env.VP || 'd') + '-p4-menu.png' });
   await press('B'); await p.waitForTimeout(250); console.log('B closes:', !(await p.evaluate(() => !!document.querySelector('.modal-bg'))));
   // back to Shows tab, auto-fill and run show
@@ -68,6 +68,28 @@ const { chromium } = require('playwright');
     await p.waitForTimeout(300);
   }
   console.log('shows run:', await p.evaluate(() => window.__rb.G.history.length), 'rumbles', await p.evaluate(() => window.__rumbles || 0));
+  // Roster: A on the search box opens the on-screen keyboard, right moves to the sort menu, A opens its list
+  await press('RB'); await p.waitForTimeout(250);
+  if (!(await p.evaluate(() => document.documentElement.classList.contains('padc') && !!document.querySelector('nav.tabs .pad-tb.l svg')))) errs.push('no LB / RB icons on the tab bar');
+  await reach('input[data-in="rosterQ"]', 'roster search'); await press('A'); await p.waitForTimeout(200);
+  if (!(await p.evaluate(() => !!document.querySelector('.pad-pop .pp-kbd')))) errs.push('A on a text box did not open the keyboard');
+  await press('RIGHT'); await press('RIGHT'); await press('A'); // q w e -> "E"
+  await press('X'); await press('A'); await press('Y'); // delete, type "e", space
+  await p.screenshot({ path: require('os').tmpdir() + '/pad-' + (process.env.VP || 'd') + '-p9-keyboard.png' });
+  await press('B'); await p.waitForTimeout(250);
+  const q = await p.evaluate(() => document.querySelector('input[data-in="rosterQ"]')?.value);
+  console.log('typed', JSON.stringify(q), '| focus', await foc()); if (q !== 'E ') errs.push('keyboard typed ' + JSON.stringify(q));
+  await p.evaluate(() => { const i = document.querySelector('input[data-in="rosterQ"]'); i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true })); });
+  await reach('input[data-in="rosterQ"]', 'roster search again');
+  await press('RIGHT'); console.log('right from search ->', await foc());
+  if (!(await p.evaluate(() => document.activeElement?.dataset.in === 'rosterSort'))) errs.push('right from the search box did not reach the sort menu');
+  await press('A'); await p.waitForTimeout(200);
+  if (!(await p.evaluate(() => !!document.querySelector('.pad-pop .pp-sel')))) errs.push('A on a menu did not open the list');
+  await press('DOWN'); await press('DOWN');
+  await p.screenshot({ path: require('os').tmpdir() + '/pad-' + (process.env.VP || 'd') + '-p10-list.png' });
+  await press('A'); await p.waitForTimeout(250);
+  const sv = await p.evaluate(() => document.querySelector('select[data-in="rosterSort"]')?.value); console.log('sort now', sv); if (sv !== 'mic') errs.push('list pick gave ' + sv);
+  await press('LB'); await p.waitForTimeout(200);
   // settings: open menu, find Settings, Controller page, change label style with right
   await press('START'); await p.waitForTimeout(250);
   await act('[data-act="settings"], .modal [data-act="openSettings"]', 'Settings');
@@ -90,7 +112,7 @@ const { chromium } = require('playwright');
   // unplugging the controller hides the chip
   await p.evaluate(() => { const pad = window.__pad; navigator.getGamepads = () => []; const e = new Event('gamepaddisconnected'); e.gamepad = pad; dispatchEvent(e); });
   await p.waitForTimeout(200);
-  if (await p.evaluate(() => { const b = document.querySelector('.pad-hints'); return b && !b.hidden; })) errs.push('hint chip still showing with no controller'); else console.log('chip hidden after unplugging');
+  if (await p.evaluate(() => { const b = document.querySelector('.pad-hints'); return b && b.getClientRects().length > 0; })) errs.push('hint chip still showing with no controller'); else console.log('chip hidden after unplugging');
   // touch hides hints
   await p.mouse.click(5, 5); console.log('pad after click:', await p.evaluate(() => document.documentElement.classList.contains('pad')));
   console.log('total D-pad moves', moves); await b.close(); console.log(errs.length ? 'FAILED: ' + errs.join('; ') : 'All controller checks passed.'); process.exit(errs.length ? 1 : 0);
