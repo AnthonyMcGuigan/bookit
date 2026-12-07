@@ -269,6 +269,10 @@ html.scroll-lock, html.scroll-lock body { overflow: hidden; overscroll-behavior:
 #saveBar { position: fixed; left: 8px; right: 8px; top: calc(6px + env(safe-area-inset-top)); z-index: 60; display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; background: #b3263a; color: #fff; font-weight: 700; font-size: 14px; line-height: 1.3; box-shadow: 0 6px 20px rgba(0,0,0,.4); }
 #saveBar span { flex: 1; min-width: 0; }
 #saveBar .btn { flex: none; background: #fff; color: #111; border-color: #fff; }
+#mvBar { position: fixed; left: 8px; right: 8px; bottom: calc(80px + env(safe-area-inset-bottom)); z-index: 7; max-width: 704px; margin: 0 auto; display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 12px; border-radius: 12px; background: var(--accent); color: var(--accent-ink); font-size: 14px; line-height: 1.3; box-shadow: 0 6px 20px rgba(0,0,0,.4); }
+#mvBar span { flex: 1; min-width: 0; }
+#mvBar .btn { flex: none; background: var(--accent-ink); color: var(--accent); border-color: var(--accent-ink); }
+#mvBar .iconbtn { flex: none; color: inherit; }
 body:has(#saveBar) .toast { top: calc(110px + env(safe-area-inset-top)); }
 .boot-load { min-height: 70vh; display: grid; place-items: center; color: var(--muted); font-weight: 700; }
 .linkbtn { background: none; border: 0; padding: 0; color: var(--accent); font: inherit; font-weight: 700; text-decoration: underline; cursor: pointer; }
@@ -2259,9 +2263,10 @@ function unpkPhoto(v) {
 const packJSON = o => JSON.stringify(o, (k, v) => typeof v === 'string' && v.length > 120 && v.startsWith('data:image/') ? pkPhoto(v) : v);
 const unpackJSON = raw => raw.includes(PK) ? JSON.parse(raw, (k, v) => typeof v === 'string' && v[0] === PK ? unpkPhoto(v) : v) : JSON.parse(raw);
 // a save that didn't stick says so, and keeps saying so until one does (it used to flash once and get covered by "Saved.")
+let MV_LOCK = false; // set while games from the old address are being written in, so nothing here overwrites them
 let saveFailed = false, saveStale = false, lastRaw = null; // lastRaw: the slot text this window last wrote or loaded
 function save() {
-  if (!G) return true;
+  if (!G || MV_LOCK) return true;
   if (saveStale) { saveBar(); return false; }
   G.savedAt = Date.now();
   let raw = ''; try { raw = packJSON(G); } catch (e) {}
@@ -2298,7 +2303,7 @@ const IDB = (() => {
     const t = db.transaction('kv', mode), q = fn(t.objectStore('kv'));
     t.oncomplete = () => res(q.result); t.onerror = t.onabort = () => rej(t.error || 'abort');
   }));
-  return { ok: !!self.indexedDB, get: k => run('readonly', st => st.get(k)), set: (k, v) => run('readwrite', st => st.put(v, k)), del: k => run('readwrite', st => st.delete(k)) };
+  return { ok: !!self.indexedDB, get: k => run('readonly', st => st.get(k)), set: (k, v) => run('readwrite', st => st.put(v, k)), del: k => run('readwrite', st => st.delete(k)), keys: () => run('readonly', st => st.getAllKeys()) };
 })();
 const BIG = n => 'slot' + n, lsFull = {}, bigQ = {};
 const STUB = '{"bookitStub":1';
@@ -9700,6 +9705,7 @@ function navHeight() {
 }
 function render() {
   if (UI.bootLoad) { root.innerHTML = '<main tabindex="-1"><div class="boot-load" role="status">Loading your game…</div></main>'; return; }
+  try { mvBar(); } catch (e) {}
   const fk = focusKey(document.activeElement);
   try { PLAYLOG.seen(UI.modal?.type, UI.wiz ? 'wizard' : G ? UI.tab : 'start'); } catch (e) {}
   if (!G || UI.wiz) { const mo = modals.querySelector('.modal-bg .mb'), ko = lastModalKey, so = mo ? mo.scrollTop : 0;
@@ -10197,6 +10203,7 @@ function homePlay(me) {
   <button class="hm-who" data-act="homeTab" data-id="${me.name || me.signed ? 'career' : 'acct'}" aria-label="${me.name ? esc(me.name) + ', ' : ''}booker level ${me.L}, ${me.rank}">${homeAv(me)}<b>${me.name ? esc(me.name) : 'Booker'}</b><span class="hm-lv">LV ${me.L}</span>${homeBar(me.pct, 'Progress to the next level')}${me.sup ? `<span class="hm-star">${ic('star')}</span>` : ''}</button>
   ${top ? `<button class="hs-cont" data-act="loadSlot" data-id="${top.n}"><span class="hs-k">Continue</span><span class="hs-ct">${esc(top.info.name)}</span><span class="hs-cd">Week ${top.info.week} · saved ${when(top)}</span><span class="hs-arrow">›</span></button>` : ''}
   <div class="hm-list">
+    ${mvRow()}
     ${homeRow('story', 'book', 'Story Mode', `The BookIt Universe: six companies and ${nStory} original wrestlers. Take one over.`, { gold: true })}
     ${homeRow('wzStart', 'home', 'New company', 'Name it, draft a roster, crown champions')}
     ${rest.map(s => homeRow('loadSlot', 'save', esc(s.info.name), `Slot ${s.n} · week ${s.info.week} · saved ${when(s)}`, { id: s.n })).join('')}
@@ -11038,6 +11045,8 @@ function renderModal() {
       <div class="tiny muted" style="margin-top:6px">We also ${hosted() ? "send" : "add"} the game version${G ? ', your week number' : ''} and your browser type. <button class="link" data-act="privacy">Privacy</button></div>`, `<button class="btn" data-act="closeModal">Cancel</button><button class="btn pri" data-act="fbSend">${hosted() ? 'Send' : 'Copy and send'}</button>`);
     case 'inbox': return modalInbox(m);
     case 'privacy': return modal('Privacy & terms', privacyHTML(), `<button class="btn pri" data-act="${m.back ? 'privBack' : 'closeModal'}">${m.back ? 'Back' : 'Close'}</button>`);
+    case 'move': return modalMove(m);
+    case 'moveIn': return modalMoveIn(m);
     case 'whatsnew': return modal("What's new", `<div class="help"><p class="small muted" style="margin-top:0">Version ${VERSION}${BETA ? ' beta. Thanks for testing! Back up your saves from the menu, and send ideas and bugs from Menu → Send feedback.' : ''}</p>${WHATS_NEW.map(([t, d]) => `<p><b>${t}</b><br><span class="small">${d}</span></p>`).join('')}</div>`, '<button class="btn pri" data-act="closeModal">Let\'s book</button>');
     case 'needGame': {
       const i = COMM.items.find(x => x.author + '|' + x.id === m.key), slots = [1, 2, 3].map(n => ({ n, info: slotInfo(n) })).filter(x => x.info);
@@ -11081,7 +11090,7 @@ function renderModal() {
 function modalStartMenu() {
   return modal('Menu', `
     <div class="sec" style="margin-top:0">Saves</div>
-    <div class="list">${sbOn() ? '<button class="btn block" data-act="cloud">🌐 Cloud saves</button>' : ''}<button class="btn block" data-act="import">⬆ Restore a backup</button></div>
+    <div class="list">${sbOn() ? '<button class="btn block" data-act="cloud">🌐 Cloud saves</button>' : ''}<button class="btn block" data-act="import">⬆ Restore a backup</button></div>${mvMenuBtn()}
     ${sbOn() ? '<div class="tiny muted" style="margin-top:6px">Played on another phone? Sign in to Cloud saves with the same email to load your game here.</div>' : ''}
     <div class="sec">Settings</div>
     <div class="st-grp" style="margin-bottom:0"><button class="st-row" data-act="settings"><span class="st-ic">${ic('grid')}</span><span class="st-m"><span class="st-t">Settings</span><span class="st-d">Look, sound, motion and privacy</span></span><span class="st-chev" aria-hidden="true">›</span></button></div>
@@ -11253,7 +11262,7 @@ function modalMenu() {
     <div class="list">${slots.map(s => `<div class="item"><div class="av" style="background:${s.n === meta.slot ? 'var(--accent)' : 'var(--card2)'};color:${s.n === meta.slot ? 'var(--accent-ink)' : 'var(--ink)'}">${s.n}</div><div class="main"><div class="t">${s.info ? esc(s.info.name) : 'Empty'}</div><div class="d">${s.info ? `Week ${s.info.week} · ${new Date(s.info.savedAt).toLocaleString()}` : '—'}</div></div>
       ${s.n === meta.slot ? '<span class="tag good">Current</span>' : `${s.info ? `<button class="btn sm" data-act="loadSlot" data-id="${s.n}">Load</button>` : ''}<button class="btn sm" data-act="copyTo" data-id="${s.n}">Save here</button>`}</div>`).join('')}</div>
     <button class="btn block" style="margin-top:10px" data-act="export">💾 Back up or restore a save</button>
-    ${sbOn() ? `<button class="btn block" style="margin-top:8px" data-act="cloud">🌐 Cloud saves${meta.cloudAuto ? ' (auto backup on)' : ''}</button>` : ''}
+    ${sbOn() ? `<button class="btn block" style="margin-top:8px" data-act="cloud">🌐 Cloud saves${meta.cloudAuto ? ' (auto backup on)' : ''}</button>` : ''}${mvMenuBtn()}
     <div class="tiny muted" style="margin-top:8px">Company setup (names, shows, big events, match types) is in Office → Setup.</div>
     <div class="sec">Settings</div>
     <div class="st-grp" style="margin-bottom:0"><button class="st-row" data-act="settings"><span class="st-ic">${ic('layers')}</span><span class="st-m"><span class="st-t">Settings</span><span class="st-d">${esc(PLAY_STYLES[playStyle()]?.n || 'Custom')} rules · Look, sound and calendar</span></span><span class="st-chev" aria-hidden="true">›</span></button></div>
@@ -13058,7 +13067,7 @@ const A = {
   import() { openModal({ type: 'transfer', importOnly: !G }); },
   importFile() {
     const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.json,application/json';
-    inp.onchange = () => { const f = inp.files[0]; if (!f) return; if (f.size > MAX_FILE) return toast('That file is too big to be a BookIt save.'); f.text().then(t => {
+    inp.onchange = async () => { const f = inp.files[0]; if (!f) return; if (mvNew() && await mvIsFile(f)) return mvLoadFile(f); if (f.size > MAX_FILE) return toast('That file is too big to be a BookIt save.'); f.text().then(t => {
       let g; try { g = sanitizeGame(JSON.parse(t)); } catch (e) { return toast('That file is not a BookIt save.'); }
       restoreAsk(g, () => { G = g; if (!meta.slot) meta.slot = 1; save(); UI.modal = null; UI.tab = 'book'; UI.selWeek = G.week; render(); toast('Loaded into slot ' + meta.slot + '.'); }); }); };
     inp.click();
@@ -14614,7 +14623,7 @@ async function sbToken() {
 // a guest account for this device, so players can post without typing anything
 let sbLinkP = null;
 async function sbGuest() { await sbLinkP; if (await sbToken()) return; sbStore(await sbFetch('/auth/v1/signup', { method: 'POST', body: '{}' }, false)); }
-const sbBack = () => NATIVE ? 'https://anthonymcguigan.github.io/bookit/' : location.origin + location.pathname;
+const sbBack = () => NATIVE ? HOME_URL() : location.origin + location.pathname;
 const sbQ = v => encodeURIComponent(String(v));
 const sbListeners = new Set();
 const FULL_MSG = 'The online space is full for now. Your game is still saved on this phone. Try again later.';
@@ -20019,7 +20028,7 @@ Object.assign(A, {
     const d = yirData(+yr); if (!d) return; toast('Making your poster…');
     const h = { ...d.best, rating: d.avg, attendance: d.shows.reduce((n, x) => n + (x.attendance || 0), 0), wk: d.a.wk, name: `Year ${d.yr}` };
     const b = await posterBlob(h, d.yr).catch(() => null), f = b && new File([b], `${G.promo.name.replace(/[^\w]+/g, '-')}-year-${d.yr}.png`, { type: 'image/png' });
-    const url = NATIVE ? 'https://anthonymcguigan.github.io/bookit/' : location.origin + location.pathname, text = `${G.promo.name}: Year ${d.yr} in review. ${d.n} shows, best ${d.best.rating}. Booked in BookIt.`;
+    const url = NATIVE || mvOld() ? HOME_URL() : location.origin + location.pathname, text = `${G.promo.name}: Year ${d.yr} in review. ${d.n} shows, best ${d.best.rating}. Booked in BookIt.`;
     try { if (f && navigator.canShare?.({ files: [f] })) return await navigator.share({ files: [f], text, url }); if (navigator.share) return await navigator.share({ text, url }); } catch (e) { if (e?.name === 'AbortError') return; }
     if (b) { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = f.name; document.body.appendChild(a); a.click(); a.remove(); toast('Poster saved.'); } else copyText(text + ' ' + url, 'Copied.');
   },
@@ -20062,7 +20071,7 @@ async function posterBlob(h, yr) {
 async function shareShow(wk) {
   const h = histFor(+wk); if (!h) return;
   toast('Making your poster…');
-  const url = NATIVE ? 'https://anthonymcguigan.github.io/bookit/' : location.origin + location.pathname, text = `${G.promo.name}: ${h.name} rated ${h.rating} (${starStr(h.rating)}). Booked in BookIt.`;
+  const url = NATIVE || mvOld() ? HOME_URL() : location.origin + location.pathname, text = `${G.promo.name}: ${h.name} rated ${h.rating} (${starStr(h.rating)}). Booked in BookIt.`;
   const b = await posterBlob(h).catch(() => null), f = b && new File([b], `${h.name.replace(/[^\w]+/g, '-')}.png`, { type: 'image/png' });
   try {
     if (f && navigator.canShare?.({ files: [f] })) { await navigator.share({ files: [f], text, url }); return PLAYLOG.feat('share:poster'); }
@@ -20645,7 +20654,7 @@ const MUSIC = (() => {
 document.addEventListener('visibilitychange', () => MUSIC.sync());
 
 // ---------- crash safety ----------
-const VERSION = '1.9.135';
+const VERSION = '1.9.136';
 const SUBREDDIT = 'https://www.reddit.com/r/BookItSim/'; // the player community on Reddit
 const subBtn = (cls = 'btn block') => `<a class="${cls}" href="${SUBREDDIT}" target="_blank" rel="noopener noreferrer" data-act="subreddit">${ic('message')} Join r/BookItSim on Reddit</a>`;
 const WHATS_NEW = [
@@ -20761,6 +20770,208 @@ function crash(msg) {
 document.addEventListener('error', e => { const t = e.target; if (t?.tagName === 'IMG' && t.matches('.av-bt, .av-tr')) t.hidden = true; }, true);
 window.addEventListener('error', e => { if (e.message) crash(e.message + (e.lineno ? ' (line ' + e.lineno + ')' : '') + (e.error?.stack ? '\n' + String(e.error.stack).slice(0, 900) : '')); });
 
+// ---------- moving to a new web address ----------
+// Browsers keep each player's games per web address, so games played at the old address can't be seen at a new one.
+// Both addresses serve this same file. Fill in MOVE.to and:
+//  - the old address shows a notice and a Move my games button that hands everything to the new address in one tap
+//    (save slots, wrestler library, booker career, settings and the sign-in, guests included)
+//  - the new address offers to bring games over from the old one, and takes a move file when the two can't talk
+// While MOVE.to is empty nothing about moving shows anywhere. MOVING.md has the whole checklist.
+const MOVE = {
+  from: 'https://anthonymcguigan.github.io/bookit/', // the address players use now
+  to: '',   // the new address, like 'https://bookitsim.com/' (keep the slash at the end). Empty: no move.
+  date: '', // optional, 'YYYY-MM-DD': the day the new address takes over, shown in the notice until then
+};
+const mvURL = s => { try { const u = new URL(s); return u.protocol === 'https:' || /^(localhost|127\.0\.0\.1)$/.test(u.hostname) ? u : null; } catch (e) { return null; } };
+const MV_FROM = mvURL(MOVE.from), MV_TO = mvURL(MOVE.to);
+const mvAt = u => !!u && location.origin === u.origin && location.pathname.startsWith(u.pathname.replace(/[^/]*$/, ''));
+const mvOn = () => !NATIVE && !!MV_FROM && !!MV_TO && MV_FROM.origin !== MV_TO.origin;
+const mvOld = () => mvOn() && mvAt(MV_FROM);
+const mvNew = () => mvOn() && mvAt(MV_TO);
+// the game's public address: links in shares, sign-in emails from the iPhone app
+function HOME_URL() { return (MV_TO || MV_FROM)?.href || location.origin + location.pathname; }
+const mvHost = u => u ? u.host + u.pathname.replace(/\/(index\.html)?$/, '') : '';
+const mvDate = () => { const d = /^\d{4}-\d{2}-\d{2}$/.test(MOVE.date) ? new Date(MOVE.date + 'T12:00:00') : null; return d && !isNaN(d) && Date.now() < d.getTime() ? d : null; };
+const MV_KEY = /^(ringsideBooker|bookit)[.-]/, MV_SKIP = new Set(['bookit.supIntent']), MV_IDB = /^(slot\d{1,2}|lib)$/, MV_MAX = 4e8;
+const MV_T = 'bookitMove';
+let mvWin = null, mvSrc = null, mvGot = null, mvTimer = 0;
+const mvSlots = p => Object.keys(p.ls).filter(k => /^ringsideBooker\.slot\d+$/.test(k)).length;
+const mvHasLocal = () => { try { return [1, 2, 3].some(n => slotInfo(n)); } catch (e) { return false; } };
+const mvMeta = f => { f(meta); ls.set(META, JSON.stringify(meta)); };
+// everything this address keeps for the game, newest copy of the open game first
+async function mvCollect() {
+  try { save(); } catch (e) {}
+  for (let i = 0; i < 40 && Object.values(bigQ).some(q => q.busy || q.next); i++) await new Promise(r => setTimeout(r, 100));
+  const out = { [MV_T]: 1, v: 1, from: location.origin + location.pathname, at: Date.now(), ver: VERSION, ls: {}, idb: {} };
+  try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (MV_KEY.test(k) && !MV_SKIP.has(k)) out.ls[k] = localStorage.getItem(k); } } catch (e) {}
+  if (IDB.ok) try { for (const k of await IDB.keys()) if (typeof k === 'string' && MV_IDB.test(k)) { const v = await IDB.get(k); if (v && typeof v.raw === 'string') out.idb[k] = { raw: v.raw, at: +v.at || 0 }; } } catch (e) {}
+  return out;
+}
+// only the game's own keys, only text, nothing absurdly big
+function mvCheck(p) {
+  if (!p || typeof p !== 'object' || p[MV_T] !== 1 || !p.ls || typeof p.ls !== 'object' || !p.idb || typeof p.idb !== 'object') return null;
+  const out = { from: String(p.from || '').slice(0, 200), ls: {}, idb: {} }; let n = 0;
+  for (const [k, v] of Object.entries(p.ls)) if (MV_KEY.test(k) && !MV_SKIP.has(k) && typeof v === 'string') { out.ls[k] = v; n += v.length; }
+  for (const [k, v] of Object.entries(p.idb)) if (MV_IDB.test(k) && v && typeof v.raw === 'string') { out.idb[k] = { raw: v.raw, at: +v.at || 0 }; n += v.raw.length; }
+  return n > MV_MAX || !Object.keys(out.ls).length ? null : out;
+}
+// replaces this address's games with the ones that arrived. A signed-in account here is kept over a guest one arriving.
+async function mvApply(p) {
+  MV_LOCK = true;
+  const mine = sbLoad(), theirs = (() => { try { return JSON.parse(p.ls[SB_STORE] || 'null'); } catch (e) { return null; } })();
+  const keepSb = !!(mine?.user?.email && !theirs?.user?.email), tookSb = !!theirs && !keepSb;
+  // big storage first: if it fails, nothing here has been touched yet
+  if (IDB.ok) {
+    try { for (const [k, v] of Object.entries(p.idb)) await IDB.set(k, v); for (const k of await IDB.keys()) if (typeof k === 'string' && MV_IDB.test(k) && !p.idb[k]) await IDB.del(k); }
+    catch (e) { MV_LOCK = false; return { ok: false }; }
+  } else if (Object.keys(p.idb).length) { MV_LOCK = false; return { ok: false }; }
+  const drop = []; try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (MV_KEY.test(k) && !(keepSb && k === SB_STORE)) drop.push(k); } } catch (e) {}
+  drop.forEach(k => ls.del(k));
+  let bad = 0; for (const [k, v] of Object.entries(p.ls)) if (!(keepSb && k === SB_STORE) && !ls.set(k, v)) bad++;
+  try { const m = JSON.parse(ls.get(META) || 'null') || { slot: 1 }; m.mvIn = { from: p.from, at: Date.now() }; delete m.mvOut; ls.set(META, JSON.stringify(m)); } catch (e) {}
+  return { ok: !bad, sb: tookSb };
+}
+const mvPost = (w, origin, o) => { try { w.postMessage({ [MV_T]: 1, ...o }, origin); return true; } catch (e) { return false; } };
+function mvSet(st, extra) {
+  clearTimeout(mvTimer);
+  const t = mvOld() ? 'move' : 'moveIn';
+  UI.modal = { ...(UI.modal?.type === t ? UI.modal : { type: t }), ...(extra || {}), st };
+  if (st === 'wait' || st === 'send') mvTimer = setTimeout(() => { if (UI.modal?.st === st) mvSet('slow'); }, 25000);
+  render(); mvBar();
+}
+// the old address hears back from the new one
+async function mvOldMsg(d, src) {
+  if (d.k === 'ready') { if (UI.modal?.st === 'send') return; mvSet('send'); mvPost(src, MV_TO.origin, { k: 'games', p: await mvCollect() }); }
+  else if (d.k === 'no') mvSet('cancel');
+  else if (d.k === 'fail') mvSet('fail');
+  else if (d.k === 'done') {
+    // the new address uses the sign-in now. Both using it would get it cancelled, so this copy lets go (no sign-out call)
+    if (d.sb) sbStore(null);
+    mvMeta(m => { m.mvOut = { at: Date.now(), n: +d.n || 0 }; });
+    mvSet('done');
+    if (UI.mvPull) setTimeout(() => { try { window.close(); } catch (e) {} }, 2500);
+  }
+}
+// the new address gets the games
+async function mvNewGames(p, src) {
+  mvSrc = src; const c = mvCheck(p);
+  if (!c) { if (src) mvPost(src, MV_FROM.origin, { k: 'fail' }); return mvSet('fail'); }
+  mvGot = c;
+  if (mvHasLocal()) return mvSet('ask', { n: mvSlots(c) });
+  mvFinish();
+}
+async function mvFinish() {
+  const c = mvGot; if (!c) return;
+  mvSet('save');
+  const r = await mvApply(c);
+  if (mvSrc) mvPost(mvSrc, MV_FROM.origin, r.ok ? { k: 'done', n: mvSlots(c), sb: r.sb } : { k: 'fail' });
+  if (!r.ok) return mvSet('fail');
+  mvGot = null; setTimeout(() => location.replace(location.pathname + location.search), 600);
+}
+addEventListener('message', e => {
+  const d = e.data; if (!d || typeof d !== 'object' || d[MV_T] !== 1 || !mvOn() || !e.source) return;
+  if (e.source !== mvWin && e.source !== window.opener) return; // only the window this one opened, or the one that opened it
+  if (mvOld() && e.origin === MV_TO.origin) mvOldMsg(d, e.source);
+  else if (mvNew() && e.origin === MV_FROM.origin) {
+    if (d.k === 'hi') mvPost(e.source, MV_FROM.origin, { k: 'ready' });
+    else if (d.k === 'games' && ['wait', 'slow', undefined].includes(UI.modal?.st) && !mvGot) mvNewGames(d.p, e.source);
+  }
+});
+// a move file: for a home-screen app or a browser where the two tabs can't talk, or a different browser on the same phone
+function mvDownload() {
+  mvCollect().then(p => {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(p)], { type: 'application/json' }));
+    a.download = `BookIt-move_${new Date().toISOString().slice(0, 10)}.json`; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+    toast(`Move file downloaded. Open ${mvHost(MV_TO)} and load it there.`);
+  });
+}
+function mvLoadFile(f) {
+  if (f.size > MV_MAX * 1.2) return toast('That file is too big.');
+  f.text().then(t => { let p = null; try { p = JSON.parse(t); } catch (e) {} if (!mvCheck(p)) return toast('That file is not a BookIt move file.'); UI.modal = { type: 'moveIn' }; mvNewGames(p, null); });
+}
+const mvIsFile = f => f.slice(0, 40).text().then(h => /^\s*\{\s*"bookitMove"\s*:\s*1/.test(h), () => false);
+Object.assign(A, {
+  move() { openModal({ type: mvOld() ? 'move' : 'moveIn' }); },
+  mvGo() {
+    mvWin = window.open(MV_TO.href + '#bookit-get', '_blank');
+    mvSet(mvWin ? 'wait' : 'blocked');
+  },
+  mvPull() {
+    mvWin = window.open(MV_FROM.href + '#bookit-send', '_blank');
+    mvSet(mvWin ? 'wait' : 'blocked');
+  },
+  mvFile() { mvDownload(); },
+  mvLoad() { const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.json,application/json'; inp.onchange = () => inp.files[0] && mvLoadFile(inp.files[0]); inp.click(); },
+  mvYes() { mvFinish(); },
+  mvNo() { if (mvSrc) mvPost(mvSrc, MV_FROM.origin, { k: 'no' }); mvGot = null; closeModal(); },
+  mvLater() { UI.mvLater = 1; mvBar(); },
+  mvNot() { mvMeta(m => { m.mvNo = 1; }); closeModal(); }
+});
+const mvWhen = () => { const d = mvDate(); return d ? d.toLocaleDateString(undefined, { month: 'long', day: 'numeric' }) : ''; };
+function mvNote() {
+  const to = `<b>${esc(mvHost(MV_TO))}</b>`;
+  return meta.mvOut ? `Your games are at ${to} now. Play there so you keep everything.` : mvDate() ? `BookIt is moving to ${to} on ${mvWhen()}. Move your games now so nothing gets left behind.` : `BookIt has moved to ${to}. Move your games there so nothing gets left behind.`;
+}
+function modalMove(m) {
+  const to = esc(mvHost(MV_TO)), sb = sbLoad(), st = m.st;
+  if (st === 'done') return modal('Your games moved', `<div class="card" style="margin-top:0;border-color:var(--good)">${ic('checkc')} <b>All moved.</b> Every save slot, your wrestler library, booker career and settings are at <b>${to}</b> now.</div>
+    <p class="small muted">${UI.mvPull ? 'You can close this tab.' : 'The copy here stays as it was, but new progress here won\'t follow you, so play at the new address from now on.'}</p>`,
+    `<button class="btn" data-act="closeModal">Close</button><a class="btn pri" href="${esc(MV_TO.href)}">Open BookIt at ${to}</a>`);
+  const say = { wait: `Opening ${to} in a new tab. Keep both tabs open until this says done.`, send: 'Sending your games…', slow: `No answer from ${to} yet. If it opened as a separate app or window, use a move file below instead.`, blocked: `Your browser blocked the new tab. Allow pop-ups for this site and try again, or use a move file below.`, cancel: `You kept the games already at ${to}, so nothing changed there.`, fail: `The games didn't arrive at ${to}. Try again, or use a move file below.` }[st];
+  return modal('Move your games', `
+    <p style="margin-top:0">${mvNote()}</p>
+    <p class="small">Your games are kept in this browser, for this address only. Moving copies everything to ${to}: every save slot, your wrestler library, your booker career and level, and your settings${sb ? ', and your sign-in' + (sb.user?.email ? '' : ' (your guest account, with its cloud saves and Community posts)') : ''}. Nothing is deleted here.</p>
+    ${say ? `<div class="card" role="status" style="border-color:${['fail', 'blocked'].includes(st) ? 'var(--bad)' : 'var(--line)'}">${esc(say).replace(to, `<b>${to}</b>`)}</div>` : ''}
+    <div class="sec">Other ways</div>
+    <p class="small">Playing on another phone or browser? Download a move file, then open ${to} and load it from Restore a backup. The file signs you in, so keep it to yourself and delete it once you've moved.</p>
+    <button class="btn block" data-act="mvFile">${ic('download')} Download a move file</button>
+    ${sb?.user?.email ? '' : sbOn() ? `<p class="tiny muted" style="margin-top:8px">Or add your email in Cloud saves first, then sign in with it at ${to}. Cloud saves have a size limit, so very big rosters need the move.</p>` : ''}`,
+    `<button class="btn" data-act="closeModal">${meta.mvOut ? 'Close' : 'Later'}</button><button class="btn pri" data-act="mvGo" ${['wait', 'send'].includes(st) ? 'disabled' : ''}>${ic('door')} ${meta.mvOut ? 'Move them again' : 'Move my games'}</button>`);
+}
+function modalMoveIn(m) {
+  const from = esc(mvHost(MV_FROM)), st = m.st;
+  if (st === 'ask') return modal('Replace the games here?', `<p style="margin-top:0">${m.n === 1 ? 'A saved game' : `${m.n} saved games`} arrived from <b>${from}</b>, with the wrestler library, career and settings.</p>
+    <p class="small">This browser already has games at this address. Bringing yours over replaces them. Back them up first (Restore a backup → Back up) if you want to keep them.</p>`,
+    `<button class="btn" data-act="mvNo">Keep what's here</button><button class="btn pri bad" data-act="mvYes">Replace with my games</button>`, { closeAct: 'mvNo' });
+  if (st === 'save') return modal('Bringing your games', `<div class="card" role="status" style="margin-top:0">Saving your games here…</div>`, '');
+  const say = { wait: `Opening ${from} to get your games. Keep both tabs open.`, slow: `No answer from ${from} yet. If it opened as a separate app or window, use a move file instead.`, blocked: 'Your browser blocked the new tab. Allow pop-ups for this site and try again, or use a move file.', fail: 'Your games didn\'t arrive. Try again, or use a move file.' }[st];
+  return modal('Bring your games here', `
+    <p style="margin-top:0">Played BookIt at <b>${from}</b>? BookIt lives here now. Your games are kept in the browser you played in, so bring them here in one tap.</p>
+    <p class="small">Every save slot, your wrestler library, booker career and settings come over, and your sign-in too. Use the same browser you played in.</p>
+    ${say ? `<div class="card" role="status" style="border-color:${['fail', 'blocked'].includes(st) ? 'var(--bad)' : 'var(--line)'}">${esc(say).replace(from, `<b>${from}</b>`)}</div>` : ''}
+    <div class="sec">Other ways</div>
+    <p class="small">Got a move file from ${from}? Load it here. Signed in with an email there? Open Cloud saves and sign in with it.</p>
+    <button class="btn block" data-act="mvLoad">${ic('upload')} Load a move file</button>`,
+    `<button class="btn" data-act="mvNot">Not now</button><button class="btn pri" data-act="mvPull" ${st === 'wait' ? 'disabled' : ''}>${ic('download')} Bring my games</button>`);
+}
+// the notice on the old address: above the tabs on every game screen until tapped away for this visit
+function mvBar() {
+  let el = document.getElementById('mvBar');
+  const show = mvOld() && !!G && !UI.wiz && !UI.mvLater && !UI.modal; // the start screen has its own row for it
+  if (!show) { el?.remove(); return; }
+  if (!el) { el = document.createElement('div'); el.id = 'mvBar'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
+  const h = `<span>${mvNote()}</span>${meta.mvOut ? `<a class="btn sm" href="${esc(MV_TO.href)}">Open</a>` : '<button class="btn sm" data-act="move">Move</button>'}<button class="iconbtn" data-act="mvLater" aria-label="Hide until next time">✕</button>`;
+  if (el.dataset.h !== h) { el.dataset.h = h; el.innerHTML = h; }
+}
+const mvRow = () => mvOld() ? homeRow('move', 'door', meta.mvOut ? `Your games are at ${esc(mvHost(MV_TO))}` : `BookIt is moving to ${esc(mvHost(MV_TO))}`, meta.mvOut ? 'Play there from now on. Tap to move them again.' : 'Move your games, library and career in one tap', { gold: !meta.mvOut })
+  : mvNew() && !meta.mvIn ? homeRow('move', 'download', `Played at ${esc(mvHost(MV_FROM))}?`, 'Bring your games, library and career here', { gold: !meta.mvNo }) : '';
+const mvMenuBtn = () => mvOld() ? `<button class="btn block" style="margin-top:8px" data-act="move">${ic('door')} Move my games to ${esc(mvHost(MV_TO))}</button>`
+  : mvNew() ? `<button class="btn block" style="margin-top:8px" data-act="move">${ic('download')} Bring games from ${esc(mvHost(MV_FROM))}</button>` : '';
+function mvBoot() {
+  if (!mvOn()) return;
+  const h = location.hash, strip = () => { try { history.replaceState(history.state, '', location.pathname + location.search); } catch (e) {} };
+  if (mvOld() && h === '#bookit-send') {
+    strip();
+    if (window.opener) { UI.mvPull = 1; mvSet('wait'); let i = 0; const hi = () => { if (UI.modal?.st === 'wait' && i++ < 8) { mvPost(window.opener, MV_TO.origin, { k: 'hi' }); setTimeout(hi, 1200); } }; hi(); }
+    else openModal({ type: 'move' });
+  } else if (mvNew() && h === '#bookit-get') {
+    strip();
+    if (window.opener) { mvSet('wait'); mvPost(window.opener, MV_FROM.origin, { k: 'ready' }); }
+    else openModal({ type: 'moveIn' });
+  } else if (mvNew() && meta.mvIn && Date.now() - meta.mvIn.at < 60000) toast('Your games are here. Welcome to the new home of BookIt.');
+  mvBar();
+}
+
 // ---------- boot ----------
 let safeBoot = false; try { safeBoot = sessionStorage.getItem('rbSafe') === '1'; sessionStorage.removeItem('rbSafe'); } catch (e) {}
 const cur = safeBoot ? null : loadSlot(meta.slot);
@@ -20787,6 +20998,7 @@ if (!safeBoot && IDB.ok) (async () => {
   else if (!rec || (+rec.at || 0) < (+G.savedAt || 0)) bigPut(n, ls.get(KEY(n)), +G.savedAt || Date.now(), null);
 })();
 sbFromLink(); addEventListener('hashchange', sbFromLink);
+try { mvBoot(); } catch (e) {}
 if (sbOn()) { supReturn(); setTimeout(supCheck, 2500); setTimeout(() => (sbLinkP || Promise.resolve()).then(() => fbMine(true)), 4500); setTimeout(() => sbLinkP ? sbLinkP.then(() => carPull(true)) : carPull(true), 3000); supResume(); }
 try { PLAYLOG.start(); } catch (e) {}
 // animated splash: once per app launch, tap to skip, skipped under automated tests (?splash forces it)
