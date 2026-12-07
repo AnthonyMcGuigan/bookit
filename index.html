@@ -2238,6 +2238,40 @@ const BIG_EVENTS = ['New Year Uprising', 'Cold Blooded', 'Spring Breakdown', 'Ir
 // ---------- persistence ----------
 const MAX_FILE = 8e6; // biggest save or roster file we try to read, so a huge file can't freeze the page
 const ROSTER_FILE_MAX = 40e6; // a roster file can be bigger: 2000 wrestlers with real photos (TEW conversions) come to about 20 MB
+// ---- TEW mod import (test feature): reads a Total Extreme Wrestling mod database (.mdb or .db) on this device ----
+// The reader is a separate file (lib/tew-import.js, about 1.3 MB), loaded only the first time someone opens a mod.
+let TEWA = null, TEWPICS = null, TEWLOAD = null;
+const loadTew = () => TEWLOAD ||= new Promise((ok, no) => { const sc = document.createElement('script'); sc.src = 'lib/tew-import.js?v=' + VERSION; sc.onload = () => window.BKTEW ? ok(window.BKTEW) : no(); sc.onerror = () => { TEWLOAD = null; no(); }; document.head.append(sc); });
+function tewView(m) {
+  const T = m.tew, a = TEWA;
+  if (T.busy) return `<div class="card" style="text-align:center;padding:24px"><div class="small">${esc(T.busy)}</div></div>`;
+  if (T.pw) return `<p class="small">This mod's database has a password. Type it to open it.</p><label class="f"><span>Password</span><input type="password" id="tewPw" autocomplete="off"></label>
+    ${T.err ? `<div class="alert bad" style="margin-top:10px"><span class="ic">${ic('alert')}</span><div class="small">${esc(T.err)}</div></div>` : ''}`;
+  if (!a) return '';
+  const opts = [...a.fedList.map(f => [f.id, `${f.name}${f.init ? ' (' + f.init + ')' : ''}: ${f.n}`]), ['all', `Everyone in the mod: ${a.people.length}`], ...(a.freeN ? [['free', `People with no contract: ${a.freeN}`]] : [])];
+  const r = BKTEW_R(m), np = TEWPICS ? window.BKTEW.matched(r, TEWPICS) : 0;
+  const lines = [`${r.ws.length} people, ${r.titles.length} title${r.titles.length === 1 ? '' : 's'}, ${r.teams.length} tag team${r.teams.length === 1 ? '' : 's'}, ${r.factions.length} stable${r.factions.length === 1 ? '' : 's'}.`,
+    ...a.missing.map(x => 'Not found in this mod: ' + x + '.'), ...a.notes, ...r.warn.slice(0, 3)];
+  return `<div class="small" style="margin-bottom:8px"><span class="tag warn">TEST</span> <b>${esc(a.file)}</b></div>
+    <label class="f"><span>Which roster?</span><select data-in="tewFed">${opts.map(([v, l]) => `<option value="${esc(v)}" ${v === T.fed ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
+    <label class="f" style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" data-in="tewDeep" ${T.deep ? 'checked' : ''}> <span>Bring their deep sim skills too</span></label>
+    <div class="sec" style="margin-top:12px">Photos (optional)</div>
+    <p class="tiny muted" style="margin-top:0">Mod pictures come as a separate folder (usually Pictures, with People inside).</p>
+    <button class="btn block" data-act="tewPics">${ic('camera')} ${TEWPICS ? `Pictures folder: ${np} of ${r.ws.length} matched` : 'Choose the pictures folder'}</button>
+    <div class="card" style="margin-top:12px"><div class="tiny muted">${lines.map(esc).join('<br>')}</div></div>
+    <p class="tiny muted" style="margin-top:10px">Ratings are worked out from the mod's skills, so they're close but not exact. Mods belong to the people who made them: ask the maker before sharing a converted roster in Community.</p>`;
+}
+async function tewRead(f, pw) {
+  const m = UI.modal; if (!m) return;
+  m.tew = { f, fed: '', deep: true, busy: 'Opening the mod...' }; render();
+  let lib; try { lib = await loadTew(); } catch (e) { m.tew = null; render(); return toast('The TEW importer could not load. Check your connection and try again.'); }
+  try { TEWA = await lib.open(f, pw); TEWPICS = null; m.tew = { f, fed: TEWA.fedList[0]?.id || 'all', deep: true }; }
+  catch (e) { TEWA = null; const pwd = /password|decrypt|encrypt/i.test(e?.message || '');
+    if (pwd) m.tew = { f, pw: true, err: pw ? 'That password did not work.' : '' };
+    else { m.tew = null; toast(e?.message === 'notdb' ? 'That is not a TEW database. Pick the .mdb or .db file in the mod folder.' : 'That mod could not be read: ' + String(e?.message || e).slice(0, 120)); } }
+  if (UI.modal === m) render();
+}
+const BKTEW_R = m => window.BKTEW.build(TEWA, { fed: m.tew.fed, deep: m.tew.deep });
 const RT_SHOW = 200000; // a file bigger than this isn't put in the paste box, where it would make every redraw slow
 const SLOTS = 3, KEY = n => 'ringsideBooker.slot' + n, META = 'ringsideBooker.meta';
 const ls = {
@@ -14689,6 +14723,11 @@ function modalRoster(m) {
       <textarea id="rtCode" readonly style="min-height:120px;font-size:11px;font-family:ui-monospace,monospace">${esc(code)}</textarea>
       <div class="grid2" style="margin-top:8px"><button class="btn" data-act="copyEl" data-id="rtCode">📋 Copy code</button><button class="btn" data-act="rtCsv">Copy as spreadsheet</button></div>
       <button class="btn block" style="margin-top:8px" data-act="community">🌐 Share it in Community</button>`;
+  } else if (t === 'import' && m.tew) {
+    // TEW mod (test feature): pick the company and the pictures, then it joins the usual import screen
+    body += tewView(m);
+    const T = m.tew;
+    return modal('TEW mod import (test)', body, T.busy ? '' : T.pw ? `<button class="btn" data-act="tewBack">Back</button><button class="btn pri" data-act="tewPw">Open</button>` : `<button class="btn" data-act="tewBack">Back</button><button class="btn pri" data-act="tewGo">Next</button>`);
   } else if (m.parsed) {
     // step 2: confirm. The choice comes first and the Import button is pinned to the bottom.
     const parsed = m.parsed, n = parsed.wrestlers.length, cl = G ? importClash(parsed, m.mode) : [], go = n - cl.length;
@@ -14713,6 +14752,9 @@ Rex Calloway, face, Showman, 80, 74, 88, 90</pre>
       <textarea id="rtIn" placeholder="Paste here" style="min-height:130px;font-size:13px">${m.text && m.text.length > RT_SHOW ? '' : esc(m.text || '')}</textarea>
       ${m.error ? `<div class="alert bad" style="margin-top:10px"><span class="ic">⚠️</span><div class="small">${esc(m.error)}</div></div>` : ''}`;
     if (G && lib().length) body += `<button class="btn block" style="margin-top:10px" data-act="library">📚 Add from my library (${lib().length})</button>`;
+    body += `<div class="card" style="margin-top:12px"><div class="small"><b>Total Extreme Wrestling mod</b> <span class="tag warn">TEST</span></div>
+      <div class="tiny muted" style="margin:4px 0 8px">Test feature. Turns a TEW mod's database (.mdb or .db) into a BookIt roster, with photos if you have the mod's pictures. It may not read every mod correctly yet. Your files stay on this device.</div>
+      <button class="btn block" data-act="tewOpen">${ic('upload')} Open a TEW mod</button></div>`;
     return modal('Roster tools', body, `<button class="btn" data-act="rtFile">📄 Open a file</button><button class="btn pri" data-act="rtParse">Next</button>`);
   }
   return modal('Roster tools', body);
@@ -16630,6 +16672,31 @@ const CREATOR_ACTIONS = {
   rtPhotosOff() { confirmBox('Remove imported photos?', 'Wrestlers with a photo from the mass import go back to their pixel face or initials. Other photos stay.', 'Remove', () => { for (const w of G.wrestlers) if (w.photoLocal) { w.photo = ''; delete w.photoLocal; } UI.modal = { type: 'rtools', tab: 'photos' }; commit('Removed.'); }, true); },
   rtParse() { const m = UI.modal, v = document.getElementById('rtIn').value; if (v.trim() || !(m.file && m.text?.length > RT_SHOW)) { m.text = v; m.file = ''; } const r = parseImport(m.text); m.parsed = r.pack || null; m.error = r.error || ''; render(); rtTop(); },
   rtBack() { const m = UI.modal; if (m.fromLib) return A.library(); m.parsed = null; m.error = ''; render(); rtTop(); },
+  tewOpen() {
+    const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.mdb,.accdb,.db,.sqlite,.sqlite3';
+    inp.onchange = () => { const f = inp.files[0]; if (f) tewRead(f); };
+    inp.click();
+  },
+  tewPw() { const m = UI.modal; if (m?.tew?.f) tewRead(m.tew.f, document.getElementById('tewPw')?.value || ''); },
+  tewBack() { const m = UI.modal; if (!m) return; m.tew = null; TEWA = null; TEWPICS = null; render(); },
+  tewPics() {
+    const inp = document.createElement('input'); inp.type = 'file'; inp.multiple = true; inp.webkitdirectory = true;
+    inp.onchange = () => { const m = UI.modal; if (!m?.tew || !inp.files.length) return; TEWPICS = window.BKTEW.pictures(inp.files); if (!TEWPICS.size) { TEWPICS = null; toast('No pictures (jpg, png, gif) in that folder.'); } render(); };
+    inp.click();
+  },
+  async tewGo() {
+    const m = UI.modal, T = m?.tew; if (!T || !TEWA) return;
+    const r = BKTEW_R(m), f = TEWA.fedList.find(x => x.id === T.fed), name = f ? f.name : TEWA.file.replace(/\.\w+$/, '');
+    let ph = null;
+    if (TEWPICS) { T.busy = 'Adding photos...'; render(); ph = await window.BKTEW.photos(r, TEWPICS, ROSTER_FILE_MAX * 0.95, (i, n) => { if (UI.modal === m) { T.busy = `Adding photos: ${i} of ${n}`; render(); } }); }
+    if (UI.modal !== m) return;
+    const pack = cleanPack(window.BKTEW.toPack(r, name + ' (from TEW)', name));
+    T.busy = '';
+    if (!pack) { toast('Nobody to import from that roster.'); render(); return; }
+    m.tew = null; m.parsed = pack; m.error = ''; m.text = ''; m.file = '';
+    if (ph?.left) toast(`${ph.added} photos added. ${ph.left} more didn't fit, so the least popular went without.`);
+    TEWA = null; TEWPICS = null; render(); rtTop();
+  },
   rtFile() { const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.json,.txt,.csv,.tsv,application/json,text/*'; inp.onchange = () => { const f = inp.files[0]; if (!f) return; if (f.size > ROSTER_FILE_MAX) return toast('That file is too big to import.'); f.text().then(t => { UI.modal.text = t; UI.modal.file = f.name; const r = parseImport(t); UI.modal.parsed = r.pack || null; UI.modal.error = r.error || ''; render(); rtTop(); }); }; inp.click(); },
   fitPayOpen() { UI.modal = { type: 'fitPay', pct: 75, all: false }; render(); },
   fitPayPct(v) { UI.modal.pct = +v; render(); },
@@ -20798,6 +20865,8 @@ document.addEventListener('change', e => {
   if (el.dataset.in) {
     const k = el.dataset.in;
     if (k === 'rosterSort') { UI.rosterSort = el.value; render(); }
+    else if (k === 'tewFed' && UI.modal?.tew) { UI.modal.tew.fed = el.value; render(); }
+    else if (k === 'tewDeep' && UI.modal?.tew) { UI.modal.tew.deep = el.checked; render(); }
     else if (k === 'rbWho' && UI.modal?.type === 'records') { UI.modal.wid = el.value; render(); }
     else if ((k === 'buzzW' || k === 'buzzR') && UI.modal?.type === 'buzz') { UI.modal[k === 'buzzW' ? 'wid' : 'rid'] = el.value; render(); }
     else if (k === 'rtBtTitle') { const b = UI.modal?.bbatch, it = b?.items[b.i]; if (it) { it.tid = G.titles.some(x => x.id === el.value) ? el.value : ''; render(); } }
@@ -21063,7 +21132,7 @@ const MUSIC = (() => {
 document.addEventListener('visibilitychange', () => MUSIC.sync());
 
 // ---------- crash safety ----------
-const VERSION = '1.9.137';
+const VERSION = '1.9.138';
 const SUBREDDIT = 'https://www.reddit.com/r/BookItSim/'; // the player community on Reddit
 const subBtn = (cls = 'btn block') => `<a class="${cls}" href="${SUBREDDIT}" target="_blank" rel="noopener noreferrer" data-act="subreddit">${ic('message')} Join r/BookItSim on Reddit</a>`;
 const WHATS_NEW = [
