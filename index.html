@@ -1500,6 +1500,18 @@ html[data-nw="2"] .cal-now { font-size: 8.5px; letter-spacing: 0; } html[data-nw
 .rel-row { padding: 10px 12px; margin-bottom: 8px; }
 .rel-row .btn.sm:not(.block) { flex: none; min-width: 44px; }
 .rel-lad { display: flex; gap: 4px; margin: 8px 0 4px; }
+.rep-tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 4px; }
+.bond-row { display: flex; gap: 10px; align-items: center; width: 100%; padding: 6px 0; background: none; border: 0; color: inherit; text-align: left; font: inherit; cursor: pointer; }
+.bond-row .sp, .bond-pair .sp { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.bond-row .tag { flex: none; }
+.bond-pair { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
+.bond-pair:first-of-type { border-top: 0; }
+.bond-avs { display: flex; gap: 2px; flex: none; }
+.bond-btns { display: flex; gap: 6px; flex: 1 0 100%; }
+.bond-btns:empty { display: none; }
+.bond-pair .bond-btns .btn.sm { flex: 1; min-height: 32px; padding: 4px 8px; font-size: 12px; white-space: nowrap; }
+.bond-pair .bond-btns .tiny { padding-left: 64px; }
+.warnline.ok { color: var(--good); background: color-mix(in srgb, var(--good) 10%, transparent); }
 .rel-lad span { flex: 1; text-align: center; padding: 5px 0; border-radius: 8px; font-size: 10.5px; font-weight: 700; background: var(--card2); color: var(--dim); }
 .rel-lad span.on { color: #111; }
 .seg-ctl.office-tabs button { font-size: 11.5px; padding: 6px 1px; }
@@ -4657,6 +4669,7 @@ function simSegment(seg, ctx) {
     if (stip.stam) r += add((avg(core.map(w => w.stam)) - 60) / 4, 'Stamina for a long match');
     const st = ffa ? storyAmong(people.map(w => w.id)) : storyBetween(sides[0].map(w => w.id), sides.slice(1).flat().map(w => w.id));
     if (st) r += add(st.heat * (ffa ? 0.1 : 0.2) * (0.8 + avg(core.map(w => BR.stat(w, 'psych'))) / 250), (ffa ? 'Rivals collide: ' : 'Storyline: ') + st.title);
+    if (!ffa) for (const [v, t] of bondRate(sides, st)) r += add(v, t);
     if (stip.feud) r += st && st.heat >= 50 ? add(4, seg.stip + ' ends a hot feud') : add(-3, seg.stip + ' without a feud to settle');
     const title = seg.title && G.titles.find(t => t.id === seg.title && titleFits(t, MT(seg.mtype)));
     if (title) r += add(title.prestige * 0.08, title.name + ' on the line');
@@ -4940,6 +4953,7 @@ function applySegment(seg, res, ctx) {
     } else if (!res.ffa) ws.forEach(w => w.record.d++);
     notes.push(...bookRecord(seg, res, res.rating));
     learnFromMatch(ws);
+    notes.push(...bondsAfterMatch(seg, res, ctx));
     for (const sd of seg.sides || []) { const ids = sd.filter(id => W(id)), fc = factionOf(ids); if (!fc) continue; if (!res.winners.length) fc.d = (fc.d || 0) + 1; else if (ids.some(id => res.winners.includes(id))) fc.w = (fc.w || 0) + 1; else fc.l = (fc.l || 0) + 1; }
     for (const sd of seg.sides || []) { const ids = sd.filter(id => W(id)), tm = teamOf(ids); if (!tm) continue; if (!res.winners.length) tm.d = (tm.d || 0) + 1; else if (ids.some(id => res.winners.includes(id))) tm.w = (tm.w || 0) + 1; else tm.l = (tm.l || 0) + 1; }
     // titles
@@ -5476,7 +5490,7 @@ function endOfWeek(card, world = true) {
   if (world) tvRivWeek();
   tvWeek();
   teamPayWeek();
-  relWeek(booked); personaWeek(booked); nxWeek();
+  relWeek(booked); bondWeek(booked); personaWeek(booked); nxWeek();
   // to-dos about one week, or about the first big event, tidy themselves away once that moment has passed
   for (const t of G.todos || []) { if (t.done) continue; if (t.auto === 'bigEvent' && G.history.some(h => h.big)) t.done = true; else if (!t.auto && /this week/.test(t.t)) { if (t.wk == null) t.wk = G.week; else if (G.week > t.wk) t.done = true; }
     // a to-do tied to a week ("... (week 16)", "before week 27") is done once that week has passed; the Briefing reminder retires after a month
@@ -6247,6 +6261,7 @@ function purgeW(id) { const w = W(id); if (!w) return; if (w.contract) leaveComp
   G.stories.forEach(s => { s.a = s.a.filter(x => x !== id); s.b = s.b.filter(x => x !== id); });
   G.titles.forEach(t => t.holder = t.holder.filter(x => x !== id)); }
 function leaveCompany(w, why) {
+  bondLeave(w);
   for (const t of G.titles) if (t.holder.includes(w.id)) { crown(t, []); t.holder = t.tag ? [] : t.holder.filter(h => h !== w.id); /* a team belt is vacated when one of its holders leaves */ if (t.holder.length) crown(t, t.holder); news(`🏆 The ${t.name} is vacant after ${w.name} left.`, 'title'); }
   for (const st of storiesOf(w.id)) { st.status = 'ended'; st.ended = G.week; news(`📕 "${st.title}" ended because ${w.name} left.`, 'story'); }
   [G.card, ...Object.values(G.future || {})].forEach(c => c.forEach(seg => removeFromSeg(seg, w.id)));
@@ -6992,10 +7007,14 @@ const EVENTS = {
     pick(i, d) { const w = W(d.a); if (!w?.contract || w.away || isChamp(w)) return 'The tour found someone else.'; if (i) return `${w.name} stays home.`; return sendAway(w, 'indies', { wks: d.wks, m: 1.5 }); }
   },
   brawl: {
-    when() { const hs = shuffle(healthy()); for (const a of hs) for (const b of hs) if (a !== b && a.align !== b.align && !storiesOf(a.id).some(s => s.a.includes(b.id) || s.b.includes(b.id))) return { a: a.id, b: b.id }; return null; },
+    when() { const hs = shuffle(healthy());
+      // real heat boils over first (unless you're keeping them apart)
+      if (Array.isArray(G.bonds) && Math.random() < .75) { const e = shuffle(G.bonds.filter(e => e.v <= -60 && !((e.apart || 0) >= G.week))).find(e => hs.includes(W(e.a)) && hs.includes(W(e.b))); if (e) return { a: e.a, b: e.b }; }
+      for (const a of hs) for (const b of hs) if (a !== b && a.align !== b.align && !storiesOf(a.id).some(s => s.a.includes(b.id) || s.b.includes(b.id))) return { a: a.id, b: b.id }; return null; },
     title: '👊 Backstage brawl', text: d => vary(d, `${nameOf(d.a)} and ${nameOf(d.b)} got into a real fight backstage.`, `Security had to pull ${nameOf(d.a)} off ${nameOf(d.b)} in catering. Half the locker room saw it.`, `${nameOf(d.a)} and ${nameOf(d.b)} went at it in the hallway before anyone could stop them. This one wasn't a work.`),
     choices: d => [['Turn it into a feud', 'New storyline, already hot'], ['Fine them both', 'Morale drops, but order is kept'], ['Let it slide', 'They like you more, but it looks soft']],
     pick(i, d) { const a = W(d.a), b = W(d.b);
+      bondAdd(a, b, i === 1 ? 4 : -6, 'Fought backstage');
       if (i === 0) { G.stories.push({ id: uid(), title: `${lastName(a)} vs ${lastName(b)}`, type: 'Feud', a: [a.id], b: [b.id], titleId: null, heat: 35, start: G.week, status: 'active', notes: 'Started with a backstage brawl.', log: [], autoEnd: true }); return `New storyline: ${a.name} vs ${b.name} starts at 35 heat.`; }
       if (i === 1) { a.morale = clamp(a.morale - 6, 0, 100); b.morale = clamp(b.morale - 6, 0, 100); if (MON()) G.money += 4000; return `Both fined. The locker room got the message.`; }
       a.morale = clamp(a.morale + 3, 0, 100); b.morale = clamp(b.morale + 3, 0, 100); G.promo.prestige = clamp(G.promo.prestige - 1, 1, 100); return `You let it go. They appreciate it, but word got out.`; }
@@ -7315,12 +7334,34 @@ Object.assign(EVENTS, {
   },
   tagIdea: {
     when() { const [a] = evW(w => w.pop < 65); if (!a) return null; const inTeam = id => (G.teams || []).some(t => t.members.includes(id) && t.members.includes(a.id));
-      const [b] = evW(w => w !== a && w.pop < 65 && w.align === a.align && sameG(w, a) && !inTeam(w.id) && !storyBetween([w.id], [a.id])); return b && { a: a.id, b: b.id }; },
+      const ok = w => w !== a && w.pop < 65 && w.align === a.align && sameG(w, a) && !inTeam(w.id) && !storyBetween([w.id], [a.id]);
+      const [b] = (Math.random() < .7 && bondsOf(a, 8).filter(([o, e]) => e.v >= 25 && ok(o) && healthy().includes(o)).map(([o]) => [o])[0]) || evW(ok); return b && { a: a.id, b: b.id }; },
     title: '🤝 Team-up pitch', text: d => vary(d, `${nameOf(d.a)} and ${nameOf(d.b)} have been training together and want to try teaming up.`, `${nameOf(d.a)} pitched a tag team with ${nameOf(d.b)}. ${pn(d.a).They} think${pn(d.a).s} the chemistry is there.`, `${nameOf(d.a)} and ${nameOf(d.b)} want to try working as a team. They've been practising double-team moves.`),
     choices: d => [['Give it a try', 'Book them together this week'], ['Keep them apart', 'They\'re a little let down']],
     pick(i, d) { const a = W(d.a), b = W(d.b); if (!a || !b) return 'Never mind.';
       if (i) { evMood(a, -2); evMood(b, -2); return 'They\'ll stay singles for now.'; }
-      evMood(a, 5); evMood(b, 5); G.todos.unshift({ t: `Team ${a.name} and ${b.name} this week (try them out as a team)`, done: false }); return `Book ${lastName(a)} and ${lastName(b)} as a team this week.`; }
+      evMood(a, 5); evMood(b, 5); bondAdd(a, b, 4, 'Asked to team up'); G.todos.unshift({ t: `Team ${a.name} and ${b.name} this week (try them out as a team)`, done: false }); return `Book ${lastName(a)} and ${lastName(b)} as a team this week.`; }
+  },
+  soreWinner: {
+    when() { const ws = healthy().filter(w => bondMine(w) && repBad(w) && w.pop >= 45 && w.lastBooked >= G.week - 2); const w = pick(ws); if (!w) return null;
+      const h = G.history.at(-1), seg = h && h.results.map(r => r.seg).find(sg => sg.kind === 'match' && segPeople(sg).includes(w.id));
+      const v = seg && (seg.sides || []).flat().map(W).find(x => x && x !== w && bondMine(x) && !seg.sides[seg.winner]?.includes(x.id));
+      const b = v || pick(healthy().filter(x => x !== w && bondMine(x) && x.pop < w.pop)); return b && { a: w.id, b: b.id }; },
+    title: '😤 Sore winner', text: d => vary(d, `${nameOf(d.a)} has been mocking ${nameOf(d.b)} in the locker room. The boys aren't laughing.`, `${nameOf(d.a)} keeps telling everyone how easy ${nameOf(d.b)} was to beat. ${nameOf(d.b)} has heard about it.`, `Word is ${nameOf(d.a)} is rubbing it in ${nameOf(d.b)}'s face backstage. People are taking sides.`),
+    choices: d => [['Lay down the law', `${lastName(W(d.a))}'s attitude improves, but ${pn(d.a).they} won't like it`], [`Back ${lastName(W(d.a))}`, `${lastName(W(d.b))} and the room like it less`], ['Let them sort it out', 'It might get worse']],
+    pick(i, d) { const a = W(d.a), b = W(d.b); if (!a || !b) return 'It blew over.';
+      if (i === 0) { attAdd(a, 6); evMood(a, -5); remember(a, -3, 'You called me out in front of the boys'); evMood(b, 3); return `You pulled ${a.name} aside. ${pn(a).They} got the message, grudgingly.`; }
+      if (i === 1) { evMood(a, 4); remember(a, 3); evMood(b, -6); bondAdd(a, b, -6, `${lastName(a)} mocked ${lastName(b)}`); for (const x of signed().filter(x => x !== a && x !== b && bondV(x, b) >= 25)) bondAdd(x, a, -2, `Stood up for ${lastName(b)}`); return `${a.name} feels backed. The rest of the room noticed.`; }
+      bondAdd(a, b, -10, `${lastName(a)} mocked ${lastName(b)}`); attAdd(a, -2); return `${b.name} isn't going to forget this.`; }
+  },
+  roomLift: {
+    when() { const w = pick(healthy().filter(repBoost)); if (!w || avg(signed().map(x => x.morale)) > 72) return null; return { a: w.id }; },
+    title: '🙌 Lifting the room', text: d => vary(d, `${nameOf(d.a)} has been keeping the locker room together: helping the young guys, calming tempers, staying late.`, `Everyone backstage says ${nameOf(d.a)} is the reason the mood is holding up.`, `${nameOf(d.a)} organised a team dinner after the show. The whole roster went.`),
+    choices: d => [['Thank them in front of everyone', 'The room gets a lift'], [`Ask ${pn(d.a).them} to mentor someone`, 'A young wrestler gets a friend and a boost'], ['Say nothing', 'Nothing changes']],
+    pick(i, d) { const a = W(d.a); if (!a) return 'Never mind.';
+      if (i === 0) { attAdd(a, 3); remember(a, 4, 'You thanked me in front of everyone'); for (const x of signed()) evMood(x, 2); return `The room cheered for ${a.name}. Morale is up.`; }
+      if (i === 1) { const y = pick(signed().filter(x => x !== a && bondMine(x) && +x.age <= 27)) || pick(signed().filter(x => x !== a && bondMine(x) && x.pop < 40)); if (!y) return 'There was nobody to mentor right now.'; bondAdd(a, y, 20, 'Mentor and student'); evMood(y, 6); y.momentum = clamp((y.momentum || 0) + 4, -50, 50); return `${a.name} is taking ${y.name} under ${pn(a).their} wing.`; }
+      return 'You let it be.'; }
   },
   fanJump: {
     when() { const [w] = evW(w => w.align === 'heel' && w.pop >= 30); return w && { a: w.id }; },
@@ -11815,7 +11856,7 @@ function modalSeg(m) {
     if (st) { const bo = !!s.blow, planned = !bo && st.plan === 'blow' && (st.planWk || 0) <= (UI.selWeek || G.week);
       body += `<label class="f"><span>Blow-off match</span><div class="seg-ctl" role="group" aria-label="Blow-off match"><button class="${bo || planned ? '' : 'on'}" aria-pressed="${!bo && !planned}" data-act="segBlow" data-id="0">Keep it going</button><button class="${bo || planned ? 'on' : ''}" aria-pressed="${bo || planned}" data-act="segBlow" data-id="1">🏁 End the feud here</button></div><div class="tiny muted" style="margin-top:4px">${bo || planned ? 'The feud ends after this match if someone wins clean enough (no DQ or count-out). The payoff is bigger at a big event and after about 3 months of build.' : `${esc(feudCall(st)?.t || '')}`}</div></label>`; }
     if (!st && !mt.ffa) body += storyStartCtl(s);
-    if (!mt.ffa) body += `<label class="f"><span>Winner</span><div class="seg-ctl"><button class="${s.winner === -1 || s.winner == null ? 'on' : ''}" data-act="segWin" data-id="-1">🎲 Sim</button>${s.sides.map((side, i) => `<button class="${s.winner === i ? 'on' : ''}" data-act="segWin" data-id="${i}">${side.length ? esc(side.map(shortOf).join(' & ')) : 'Side ' + (i + 1)}</button>`).join('')}<button class="${s.winner === -2 ? 'on' : ''}" data-act="segWin" data-id="-2">🤝 Draw</button></div>${relWarn(s)}${s.sides.flat().length ? `<div class="tiny muted" style="margin-top:4px">${s.sides.map(side => side.map(W).filter(Boolean).map(w => `${esc(lastName(w))} ${recStr(w)}${w.streak >= 3 ? ' 🔥W' + w.streak : w.streak <= -3 ? ' 🥶L' + -w.streak : ''}`).join(' & ')).filter(Boolean).join(' · ')}</div>` : ''}</label>`;
+    if (!mt.ffa) body += `<label class="f"><span>Winner</span><div class="seg-ctl"><button class="${s.winner === -1 || s.winner == null ? 'on' : ''}" data-act="segWin" data-id="-1">🎲 Sim</button>${s.sides.map((side, i) => `<button class="${s.winner === i ? 'on' : ''}" data-act="segWin" data-id="${i}">${side.length ? esc(side.map(shortOf).join(' & ')) : 'Side ' + (i + 1)}</button>`).join('')}<button class="${s.winner === -2 ? 'on' : ''}" data-act="segWin" data-id="-2">🤝 Draw</button></div>${relWarn(s)}${bondWarn(s)}${s.sides.flat().length ? `<div class="tiny muted" style="margin-top:4px">${s.sides.map(side => side.map(W).filter(Boolean).map(w => `${esc(lastName(w))} ${recStr(w)}${w.streak >= 3 ? ' 🔥W' + w.streak : w.streak <= -3 ? ' 🥶L' + -w.streak : ''}`).join(' & ')).filter(Boolean).join(' · ')}</div>` : ''}</label>`;
     body += `<label class="f"><span>Gimmick</span><select data-seg="stip">${grp('Gimmicks', Object.keys(STIPS), s.stip)}${grp('Your matches', gmine, s.stip)}</select><div class="tiny muted" style="margin-top:4px">${esc(gm.desc || '')}</div></label>`;
     body += `<button class="link" data-act="matchTypes" style="margin:-4px 0 12px">${ic('pen')} Make your own match</button>`;
     const fcur = finOf(s), F = FINISHES[fcur];
@@ -11961,7 +12002,7 @@ function modalWrestler(m) {
    ${w.retired ? '' : gimBlock(w)}
    ${w.retired ? '' : skillsBlock(w)}
    ${w.retired ? '' : medBlock(w)}
-   ${w.contract ? relBlock(w) + personaBlock(w) : ''}${nxBlock(w)}${indieBlock(w)}${datesBlock(w)}
+   ${w.contract ? relBlock(w) + bondBlock(w) + personaBlock(w) : ''}${nxBlock(w)}${indieBlock(w)}${datesBlock(w)}
    ${(() => { const st = STATS(w), ranks = G.titles.filter(t => !t.tag).map(t => [t, contenders(t, 10).findIndex(x => x.id === w.id)]).filter(x => x[1] >= 0);
      return cmBlock(w) + `<div class="sec">Career stats</div><div class="grid3 cstats"><div><b>${st.m}</b><span>matches</span></div><div><b>${st.m ? Math.round(st.sum / st.m) : '–'}</b><span>avg rating</span></div><div><b>${st.best || '–'}</b><span>best match</span></div><div><b>${st.tw}</b><span>title wins</span></div><div><b>${st.def}</b><span>defenses</span></div><div><b>${st.motn}</b><span>match of the night</span></div></div>
      ${ranks.length ? `<div class="small" style="margin-top:6px">${ranks.map(([t, i]) => `🏆 <b>#${i + 1}</b> contender for the ${esc(t.short)} title`).join('<br>')}</div>` : ''}${shotsOf(w.id).length ? `<div class="small" style="margin-top:6px">${shotsOf(w.id).map(x => esc(shotLine(x))).join('<br>')}</div>` : ''}`; })()}
@@ -17668,6 +17709,7 @@ function relVeto(seg) {
     if (!w || Math.random() >= relRefuseOdds(w)) continue;
     const was = seg.sides[seg.winner].map(W).filter(Boolean);
     seg.winner = si;
+    bondRefused(w, was);
     for (const x of was) if (relMine(x)) x.morale = clamp(x.morale - 4, 0, 100);
     G.promo.prestige = clamp(G.promo.prestige - .5, 1, 100);
     const t = `😤 ${w.name} refused to lose to ${was.map(x => x.name).join(' & ') || `${pn(w).their} opponent`} and changed the finish.`;
@@ -17825,6 +17867,7 @@ function lockerView() {
   const ls = G.sit?.lst, lw = ls && W(ls.wid);
   return `<div class="card" style="border-color:var(--accent)"><div class="row"><div class="sp"><b>Sit-downs this week</b><div class="tiny muted">One-on-one talks with your wrestlers. You get ${mx} a week${staffQ('talent') ? '' : ' (more with a Talent Relations hire)'}.</div></div><b class="rel-big">${left}/${mx}</b></div></div>
   <div class="tiny muted" style="margin:8px 2px 0">How your wrestlers feel about you changes how they work, what they cost and whether they stay. ${PER() ? 'Their personality decides how hard things hit them.' : 'Turn on personalities in Menu → Settings and they react in their own way and text you asks too.'}</div>
+  ${bondView()}
   <div class="sec">Needs a word</div>
   ${need.length ? need.map(w => relRow(w, true)).join('') : '<div class="empty">Nobody needs a word right now. Nice work.</div>'}
   ${lw ? `<div class="sec">Last sit-down</div><div class="card"><div class="row" style="gap:10px">${av(lw, 36)}<div class="sp small"><b>${esc(lw.name)}</b>: “${esc(ls.say)}”<div class="tiny" style="margin-top:4px;color:${ls.dt < 0 ? 'var(--bad)' : 'var(--good)'}">Relationship ${ls.dt >= 0 ? '+' : ''}${ls.dt} · Morale ${ls.dm >= 0 ? '+' : ''}${ls.dm}${ls.wk !== G.week ? ` · week ${ls.wk}` : ''}</div></div></div></div>` : ''}
@@ -17863,6 +17906,273 @@ function relWarn(s) {
   const r = relRisks([s])[0]; if (!r) return '';
   return `<div class="warnline" style="margin-top:6px">😤 ${esc(lastName(r[0]))} is ${r[0].trust < 20 ? 'against you' : 'wary of you'} right now: about ${Math.round(r[1] * 100)}% chance ${pn(r[0]).they} refuse${pn(r[0]).s} this finish on the night. A sit-down or a win first can help.</div>`;
 }
+// ---------- wrestler bonds and locker room reputation: how wrestlers feel about each other ----------
+// G.bonds holds pairs that have history: { a, b, v -100..100, wk, why, apart (week), air (week) }. A pair with no entry
+// sits at its seed: a little random, plus how their personalities mix. Bonds move with tag wins, feuds, great matches,
+// who loses to whom, backstage incidents, a random push or pull each week, and what you do in Office → Locker room.
+// w.att (0-100) is a wrestler's attitude: the locker room reputation. Low = bad attitude, high = makes everyone better.
+const BOND_LV = [
+  { k: 'best', min: 60, n: 'Best friends', ic: 'heart', col: 'var(--good)' },
+  { k: 'friend', min: 25, n: 'Friends', ic: 'smile', col: 'var(--good)' },
+  { k: 'none', min: -24, n: 'Neutral', ic: 'equal', col: 'var(--info)' },
+  { k: 'cold', min: -59, n: 'Don\'t get along', ic: 'frown', col: 'var(--warn)' },
+  { k: 'heat', min: -101, n: 'Real heat', ic: 'flame', col: 'var(--bad)' }
+];
+const bondLvOf = v => BOND_LV.find(l => v >= l.min) || BOND_LV[4];
+// how two personalities mix (personalities on only)
+const PERS_MIX = { 'ego|ego': -10, 'ego|star': -6, 'ego|hot': -6, 'hot|hot': -8, 'star|star': -4, 'loyal|loyal': 6, 'work|work': 5, 'team|team': 6, 'loyal|team': 5, 'team|work': 4, 'money|money': 2 };
+function persMix(a, b) {
+  if (!PER() || !a.pers || !b.pers) return 0;
+  const k = [a.pers, b.pers].sort().join('|');
+  return PERS_MIX[k] ?? (a.pers === 'team' || b.pers === 'team' ? 3 : 0);
+}
+const bondHash = (a, b) => { let h = 7; for (const ch of [a.id, b.id].sort().join('~')) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return h; };
+const bondSeed = (a, b) => (bondHash(a, b) % 25) - 12 + persMix(a, b);
+let BOND_QUIET = false, BIX = null; // index: 'idA|idB' → entry, rebuilt when G or the list changes
+const bondKey = (x, y) => x < y ? x + '|' + y : y + '|' + x;
+function bondIdx() {
+  if (!Array.isArray(G.bonds)) G.bonds = [];
+  if (!BIX || BIX.g !== G || BIX.list !== G.bonds || BIX.n !== G.bonds.length) { BIX = { g: G, list: G.bonds, n: G.bonds.length, m: new Map() }; for (const e of G.bonds) BIX.m.set(bondKey(e.a, e.b), e); }
+  return BIX.m;
+}
+const bondGet = (a, b) => a && b && a.id !== b.id ? bondIdx().get(bondKey(a.id, b.id)) : null;
+const bondV = (a, b) => { if (!a || !b || a.id === b.id) return 0; const e = bondGet(a, b); return e ? e.v : bondSeed(a, b); };
+const bondLv = (a, b) => bondLvOf(bondV(a, b));
+const bondMine = w => !!w?.contract && !w.loan && !w.retired;
+function bondAdd(a, b, d, why) {
+  if (!bondMine(a) || !bondMine(b) || a.id === b.id || !d) return 0;
+  let e = bondGet(a, b);
+  if (!e) { const [x, y] = [a.id, b.id].sort(); e = { a: x, b: y, v: bondSeed(a, b), wk: G.week }; G.bonds.push(e); bondIdx().set(bondKey(x, y), e); BIX.n = G.bonds.length; }
+  const was = bondLvOf(e.v).k;
+  e.v = Math.round(clamp(e.v + d, -100, 100) * 10) / 10; e.wk = G.week;
+  if (why && Math.abs(d) >= 2.5) { e.why = String(why).slice(0, 60); e.ws = Math.sign(d); }
+  const now = bondLvOf(e.v).k;
+  if (now !== was && (now === 'best' || now === 'heat') && !e.said && !BOND_QUIET) {
+    e.said = G.week;
+    news(now === 'best' ? `🤝 ${a.name} and ${b.name} are best friends now. They travel together and look out for each other.` : `🔥 There's real heat between ${a.name} and ${b.name}. It isn't a work any more.`, 'office');
+  }
+  if (now !== 'best' && now !== 'heat') delete e.said;
+  return d;
+}
+// the people someone has strong feelings about, strongest first
+function bondsOf(w, n = 8) {
+  const out = [];
+  for (const e of Array.isArray(G.bonds) ? G.bonds : []) {
+    if (e.a !== w.id && e.b !== w.id) continue;
+    const o = W(e.a === w.id ? e.b : e.a); if (!bondMine(o) || Math.abs(e.v) < 25) continue;
+    out.push([o, e]);
+  }
+  return out.sort((x, y) => Math.abs(y[1].v) - Math.abs(x[1].v)).slice(0, n);
+}
+// ---- reputation ----
+const ATT_BASE = { ego: 30, hot: 38, money: 48, star: 46, loyal: 66, team: 76, work: 62 };
+const attBase = w => PER() && ATT_BASE[w.pers] ? ATT_BASE[w.pers] : 38 + (bondHash(w, { id: 'att' }) % 37);
+const attV = w => clamp(isFinite(+w?.att) && w.att !== null ? +w.att : attBase(w), 0, 100);
+function attAdd(w, d) { if (!w) return; w.att = Math.round(clamp(attV(w) + d, 0, 100) * 10) / 10; }
+const REP_LV = [
+  { min: 80, n: 'Makes everyone better', col: 'var(--good)', d: 'Puts people over and lifts the whole room.' },
+  { min: 65, n: 'Team player', col: 'var(--good)', d: 'Easy to work with. Does what the show needs.' },
+  { min: 45, n: 'Professional', col: 'var(--info)', d: 'Shows up, does the job, keeps to themselves.' },
+  { min: 35, n: 'Difficult', col: 'var(--warn)', d: 'Complains about finishes and keeps score.' },
+  { min: 0, n: 'Bad attitude', col: 'var(--bad)', d: 'Hates doing jobs and lets everyone know it.' }
+];
+const repLv = w => REP_LV.find(l => attV(w) >= l.min) || REP_LV[4];
+const repBad = w => attV(w) < 35;
+const repSore = w => attV(w) < 30 || (attV(w) < 45 && PER() && (w.pers === 'ego' || w.pers === 'hot'));
+const repOver = w => attV(w) >= 70;
+const repBoost = w => bondMine(w) && (attV(w) >= 75 && w.pop >= 40 || (G.leader === w.id && attV(w) >= 60));
+// the badges on a profile: [icon, name, good?, what it does]
+function repTags(w) {
+  const t = [];
+  if (w.pop >= 70) t.push(['star', 'Big draw', true, 'Their star power lifts any show they headline.']);
+  if (repBad(w)) t.push(['frown', 'Sore winner', false, `People who lose to ${pn(w).them} lose morale and like ${pn(w).them} less.`]);
+  if (repSore(w)) t.push(['zap', 'Sore loser', false, `Losing hits ${pn(w).them} harder, and ${pn(w).they} hold${pn(w).s} it against whoever beat ${pn(w).them}.`]);
+  if (repOver(w)) t.push(['megaphone', 'Puts people over', true, `Whoever beats ${pn(w).them} gets extra pop, and ${pn(w).they} take${pn(w).s} losses well.`]);
+  if (repBoost(w)) t.push(['heart', 'Morale booster', true, `Everyone on the same show feels it: a little morale every week ${pn(w).they} work${pn(w).s}.`]);
+  if (attV(w) < 45 && w.pop >= 60 && (!PER() || w.pers === 'ego' || w.pers === 'money' || w.pers === 'star')) t.push(['message', 'Backstage politician', false, `Lobbies for ${pn(w).their} own spot. Friends side with ${pn(w).them}.`]);
+  return t;
+}
+// ---- the show: partners, opponents, and who loses to whom ----
+// rating pieces for simSegment (read only: also used for the preview)
+function bondRate(sides, st) {
+  const out = [];
+  for (const sd of sides) if (sd.length >= 2) {
+    const vs = []; for (let i = 0; i < sd.length; i++) for (let j = i + 1; j < sd.length; j++) vs.push(bondV(sd[i], sd[j]));
+    const v = avg(vs);
+    if (v >= 25) out.push([Math.min(4, v / 18), v >= 60 ? 'Best friends as partners' : 'Partners who like each other']);
+    else if (v <= -25) out.push([Math.max(-5, v / 15), v <= -60 ? 'Partners with real heat' : 'Partners who don\'t get along']);
+  }
+  if (st && sides.length === 2) { let lo = 0; for (const a of sides[0]) for (const b of sides[1]) lo = Math.min(lo, bondV(a, b)); if (lo <= -60) out.push([2, 'Real heat makes the feud feel real']); }
+  return out;
+}
+// the reason shown for a pair, only while it still points the same way as how they feel
+const bondWhy = e => e.why && (!e.ws || Math.sign(e.v) === e.ws) ? e.why : '';
+// after a match: bonds, morale and attitude move
+function bondsAfterMatch(seg, res, ctx) {
+  if (seg.kind !== 'match' || res.ffa || ctx.proj) return [];
+  const notes = [], sides = (seg.sides || []).map(sd => sd.map(W).filter(bondMine)), win = new Set(res.winners || []);
+  const st = sides.length === 2 && storyBetween(sides[0].map(w => w.id), sides[1].map(w => w.id));
+  // partners
+  for (const sd of sides) for (let i = 0; i < sd.length; i++) for (let j = i + 1; j < sd.length; j++) {
+    const a = sd[i], b = sd[j], won = win.has(a.id), lost = win.size && !won;
+    if (won) bondAdd(a, b, 3, 'Won together'); else if (lost) bondAdd(a, b, bondV(a, b) < 0 ? -3 : -1, bondV(a, b) < 0 ? 'Blamed each other for a loss' : '');
+  }
+  // opponents
+  for (let i = 0; i < sides.length; i++) for (let j = i + 1; j < sides.length; j++) for (const a of sides[i]) for (const b of sides[j]) {
+    if (st) bondAdd(a, b, -(1 + st.heat / 50) * (PER() && (a.pers === 'hot' || b.pers === 'hot') ? 1.5 : 1), 'Their feud got personal');
+    else if (res.rating >= 75) bondAdd(a, b, 2.5, 'Respect after a great match');
+    else if (bondV(a, b) <= -60 && Math.random() < .35) { a.fatigue = clamp(a.fatigue + 6, 0, 100); b.fatigue = clamp(b.fatigue + 6, 0, 100); notes.push(`🔥 ${lastName(a)} and ${lastName(b)} worked stiff. There's real heat there.`); }
+  }
+  if (!win.size) return notes;
+  const winners = sides.flat().filter(w => win.has(w.id)), losers = sides.flat().filter(w => !win.has(w.id));
+  let grumble = null;
+  for (const L of losers) for (const Wn of winners) {
+    if (repBad(Wn) && L.pop >= 30 && !repOver(L)) { L.morale = clamp(L.morale - 4, 0, 100); bondAdd(L, Wn, -4, `${lastName(L)} had to lose to ${lastName(Wn)}`); grumble ||= [L, Wn]; }
+    if (repSore(L)) { L.morale = clamp(L.morale - 2, 0, 100); bondAdd(L, Wn, -3, `${lastName(L)} can't let a loss go`); }
+    if (repOver(L) && L.pop >= 30) { addPop(Wn, .6); L.morale = clamp(L.morale + 1, 0, 100); }
+    // a star doing a clean job for someone lower on the card earns the room's respect
+    if (L.pop >= 55 && Wn.pop <= L.pop - 10 && !res.fin?.cheap && res.fin !== FINISHES.Cheating) attAdd(L, 1.2);
+    if (repBad(Wn) && Wn.pop >= 60) for (const [f, e] of bondsOf(L, 4)) if (e.v >= 25 && f !== Wn) bondAdd(f, Wn, -1.5, `Took ${lastName(L)}'s side`);
+  }
+  if (grumble) notes.push(`😤 ${lastName(grumble[0])} wasn't happy doing the job for ${lastName(grumble[1])}.`);
+  if (losers.some(l => repOver(l) && l.pop >= 40)) notes.push(`📣 ${losers.filter(l => repOver(l) && l.pop >= 40).map(lastName).join(' & ')} put ${winners.map(lastName).join(' & ')} over.`);
+  return notes;
+}
+// a refused finish costs the one who refused, with the room and with the person they were meant to put over
+function bondRefused(w, was) { attAdd(w, -8); for (const x of was) bondAdd(x, w, -12, `${lastName(w)} refused to lose to ${lastName(x)}`); }
+// ---- each week ----
+function ensureBonds() {
+  if (Array.isArray(G.bonds) && G.bondsOn) return;
+  G.bonds = Array.isArray(G.bonds) ? G.bonds : []; G.bondsOn = 1;
+  // a roster starts with a few friendships and grudges from before your time
+  const s = shuffle(signed().filter(bondMine));
+  BOND_QUIET = true;
+  for (const a of s) {
+    if (Math.random() < .7) { const b = pick(s.filter(x => x !== a && (x.style === a.style || x.align === a.align || x.age - a.age < 4))); if (b && !bondGet(a, b)) bondAdd(a, b, rint(30, 70), pick(['Came up together on the indies', 'Travel buddies for years', 'Trained at the same school', 'Old tag partners'])); }
+    if (Math.random() < .35) { const b = pick(s.filter(x => x !== a)); if (b && !bondGet(a, b)) bondAdd(a, b, -rint(30, 70), pick(['Bad blood from another company', 'An old real-life falling out', 'Never got along', 'Fell out over a finish years ago'])); }
+  }
+  BOND_QUIET = false;
+  for (const e of G.bonds) { e.wk = G.week; if (bondLvOf(e.v).k === 'best' || bondLvOf(e.v).k === 'heat') e.said = G.week; }
+}
+function bondWeek(booked) {
+  ensureBonds();
+  const mine = signed().filter(bondMine), ids = new Set(mine.map(w => w.id));
+  // drift: old feelings fade toward where the pair naturally sits; kept apart, heat cools faster
+  G.bonds = G.bonds.filter(e => {
+    const a = W(e.a), b = W(e.b); if (!ids.has(e.a) || !ids.has(e.b)) return G.week - e.wk < 26 && a && b;
+    const seed = bondSeed(a, b), apart = (e.apart || 0) >= G.week;
+    e.v = Math.round((e.v + (G.week - e.wk >= 6 ? (seed - e.v) * .015 : 0) + (apart && e.v < seed ? 3 : 0)) * 10) / 10;
+    return Math.abs(e.v - seed) >= 3 || G.week - e.wk < 8 || e.apart || e.air;
+  });
+  BIX = null;
+  // feuds wear on people, teams bring them together
+  for (const st of G.stories.filter(x => x.status === 'active' && x.type !== 'Alliance')) for (const a of st.a.map(W)) for (const b of st.b.map(W)) if (a && b && Math.random() < .6) bondAdd(a, b, -1.2 * (st.heat / 50), 'Their feud got personal');
+  for (const t of G.teams || []) { const ms = t.members.map(W).filter(bondMine); for (let i = 0; i < ms.length; i++) for (let j = i + 1; j < ms.length; j++) bondAdd(ms[i], ms[j], .6, 'Teammates'); }
+  // the random part: people click, or rub each other the wrong way
+  for (let n = Math.min(6, Math.floor(mine.length / 4)); n > 0; n--) {
+    const [a, b] = shuffle(mine).slice(0, 2); if (!a || !b) break;
+    const lean = bondSeed(a, b) + (attV(a) + attV(b) - 100) / 5;
+    bondAdd(a, b, (Math.random() * 16 - 8) + lean / 4, lean >= 0 ? pick(['Hit it off on the road', 'Started training together', 'Bonded over a long drive']) : pick(['Argued in catering', 'Rubbed each other the wrong way', 'Bickered on the bus']));
+  }
+  // morale: friends lift you, heat drags you down, and morale boosters lift everyone they work with
+  const boost = mine.filter(w => repBoost(w) && booked.has(w.id)).length;
+  for (const w of mine) {
+    let d = 0, f = 0, h = 0;
+    // (morale settles 2% a week toward its target, so a steady nudge of .1 moves where it settles by about 5)
+    for (const [, e] of bondsOf(w, 10)) { if (e.v >= 25 && f < 3) { d += e.v >= 60 ? .1 : .06; f++; } else if (e.v <= -25 && h < 3) { d -= e.v <= -60 ? .14 : .08; h++; } }
+    if (boost && booked.has(w.id) && !repBoost(w)) d += Math.min(.2, boost * .1);
+    w.morale = clamp(w.morale + d, 0, 100);
+    if (isFinite(+w.att)) w.att = Math.round((w.att + (attBase(w) - w.att) * .03) * 10) / 10;
+  }
+}
+// someone leaves: their friends feel it
+function bondLeave(w) {
+  if (!Array.isArray(G.bonds)) return;
+  for (const [f, e] of bondsOf(w, 6)) if (e.v >= 25 && f.contract) { f.morale = clamp(f.morale - (e.v >= 60 ? 6 : 3), 0, 100); if (e.v >= 60) news(`💔 ${f.name} is taking ${w.name}'s exit hard. They were best friends.`, 'office'); }
+}
+// ---- the match editor ----
+function bondWarn(s) {
+  if (s.kind !== 'match') return '';
+  const sides = (s.sides || []).map(sd => sd.map(W).filter(bondMine)), out = [];
+  for (const sd of sides) for (let i = 0; i < sd.length; i++) for (let j = i + 1; j < sd.length; j++) {
+    const v = bondV(sd[i], sd[j]);
+    if (v <= -25) out.push(['bad', 'flame', `${lastName(sd[i])} and ${lastName(sd[j])} ${v <= -60 ? 'have real heat' : 'don\'t get along'}. As partners they'll hurt the match.`]);
+    else if (v >= 60) out.push(['good', 'heart', `${lastName(sd[i])} and ${lastName(sd[j])} are best friends: better as a team.`]);
+  }
+  for (let i = 0; i < sides.length; i++) for (let j = i + 1; j < sides.length; j++) for (const a of sides[i]) for (const b of sides[j]) {
+    const e = bondGet(a, b);
+    if (e && (e.apart || 0) >= G.week) out.push(['bad', 'stop', `You said you'd keep ${lastName(a)} and ${lastName(b)} apart until week ${e.apart}.`]);
+    else if (bondV(a, b) <= -60) out.push(['', 'flame', `${lastName(a)} and ${lastName(b)} have real heat: great for a feud, but they may work stiff.`]);
+  }
+  if (s.winner >= 0 && s.sides[s.winner]) {
+    const wn = s.sides[s.winner].map(W).filter(bondMine), ls = s.sides.filter((_, i) => i !== s.winner).flat().map(W).filter(bondMine);
+    const bad = wn.find(repBad), hurt = bad && ls.filter(l => l.pop >= 30 && !repOver(l));
+    if (hurt?.length) out.push(['bad', 'frown', `${hurt.map(lastName).join(' & ')} won't like losing to ${lastName(bad)}: morale down, and ${hurt.length > 1 ? 'they' : pn(hurt[0]).they} will like ${lastName(bad)} less.${bad.pop >= 60 ? ` ${lastName(bad)}'s star power still helps the show.` : ''}`]);
+    const over = ls.filter(repOver); if (over.length) out.push(['good', 'megaphone', `${over.map(lastName).join(' & ')} will put ${wn.map(lastName).join(' & ') || 'them'} over: extra pop for the winner.`]);
+  }
+  return out.slice(0, 3).map(([k, i, t]) => `<div class="warnline${k === 'good' ? ' ok' : ''}" style="margin-top:6px">${ic(i)} ${esc(t)}</div>`).join('');
+}
+// ---- the profile ----
+function bondBlock(w) {
+  if (!bondMine(w)) return '';
+  ensureBonds();
+  const R = repLv(w), a = Math.round(attV(w)), tags = repTags(w), bs = bondsOf(w, 6);
+  return `<div class="sec">${ic('users')} Backstage</div><div class="card">
+    <div class="row" style="align-items:center"><div class="sp"><b style="color:${R.col}">${esc(R.n)}</b><div class="tiny muted">${esc(R.d)}</div></div></div>
+    ${statLine('Attitude', a, R.col)}
+    ${tags.length ? `<div class="rep-tags">${tags.map(([i, n, g]) => `<span class="tag" style="border-color:${g ? 'var(--good)' : 'var(--bad)'};color:${g ? 'var(--good)' : 'var(--bad)'}">${ic(i)} ${esc(n)}</span>`).join('')}</div>${tags.map(([, , g, d]) => `<div class="small mem ${g ? 'pos' : 'neg'}">${esc(d)}</div>`).join('')}` : ''}
+    <div class="small muted" style="margin:10px 0 2px">Friends and heat</div>
+    ${bs.length ? bs.map(([o, e]) => { const L = bondLvOf(e.v); return `<button class="bond-row" data-act="openW" data-id="${o.id}">${av(o, 30)}<span class="sp"><b class="small">${esc(o.name)}</b><span class="tiny muted">${esc(bondWhy(e) || (e.v > 0 ? 'Get on well' : 'Never got along'))}</span></span><span class="tag" style="border-color:${L.col};color:${L.col}">${ic(L.ic)} ${L.n}</span></button>`; }).join('') : `<div class="tiny muted">No close friends or enemies on the roster yet.</div>`}
+    <div class="tiny muted" style="margin-top:8px">Reputation is earned: how ${pn(w).they} take${pn(w).s} losses, who ${pn(w).they} help${pn(w).s} and ${PER() ? `${pn(w).their} personality. ` : 'how '}${PER() ? '' : `${pn(w).they} treat${pn(w).s} people. `}Bonds grow from feuds, wins together and time on the road.</div>
+  </div>`;
+}
+// ---- Office → Locker room: who gets along ----
+function bondView() {
+  ensureBonds();
+  const mine = new Set(signed().filter(bondMine).map(w => w.id));
+  const live = G.bonds.filter(e => mine.has(e.a) && mine.has(e.b));
+  const heat = live.filter(e => e.v <= -25).sort((x, y) => x.v - y.v).slice(0, 5);
+  const best = live.filter(e => e.v >= 60).sort((x, y) => y.v - x.v).slice(0, 4);
+  const left = sitLeft();
+  const pair = (e, btns) => { const a = W(e.a), b = W(e.b), L = bondLvOf(e.v), ap = (e.apart || 0) >= G.week;
+    return `<div class="bond-pair"><span class="bond-avs">${av(a, 30)}${av(b, 30)}</span><span class="sp"><b class="small">${esc(lastName(a))} and ${esc(lastName(b))}</b><span class="tiny muted"><span style="color:${L.col}">${L.n}</span>${bondWhy(e) ? ' · ' + esc(bondWhy(e)) : ''}${ap ? ` · kept apart until week ${e.apart}` : ''}</span></span><span class="bond-btns">${btns}</span></div>`; };
+  const heatRows = heat.map(e => pair(e, `<button class="btn sm" data-act="bondAir" data-id="${e.a}|${e.b}" ${!left || (e.air || -9) > G.week - 4 ? 'disabled' : ''}>${ic('coffee')} Clear the air</button><button class="btn sm" data-act="bondApart" data-id="${e.a}|${e.b}" ${(e.apart || 0) >= G.week ? 'disabled' : ''}>${ic('stop')} Keep apart</button>`)).join('');
+  const bestRows = best.map(e => { const a = W(e.a), b = W(e.b), tm = otherTeamOf(a.id, null) || otherTeamOf(b.id, null);
+    return pair(e, tm ? `<span class="tiny muted">${teamOf([a.id, b.id]) ? 'Teamed' : 'In a team'}</span>` : `<button class="btn sm" data-act="bondTeam" data-id="${e.a}|${e.b}">${ic('users')} Team them</button>`); }).join('');
+  const reps = signed().filter(bondMine).filter(w => repBad(w) || repBoost(w)).sort((x, y) => attV(x) - attV(y)).slice(0, 6);
+  return `<div class="sec">${ic('users')} Who gets along</div>
+  <div class="card">
+    <div class="small muted" style="margin-bottom:6px">Wrestlers build friendships and grudges with each other: from feuds, wins together, great matches, who loses to whom${PER() ? ', personality' : ''} and a little luck. Friends lift each other's morale and team better. Real heat drags morale down and can boil over.</div>
+    <div class="small" style="margin:10px 0 2px"><b>${ic('flame')} Trouble</b></div>
+    ${heatRows || '<div class="tiny muted">No bad blood right now.</div>'}
+    <div class="small" style="margin:12px 0 2px"><b>${ic('heart')} Best friends</b></div>
+    ${bestRows || '<div class="tiny muted">No best friends yet. Teams that win together get there.</div>'}
+    <div class="tiny muted" style="margin-top:8px">Clear the air uses one of this week's sit-downs (${left} left). Keep apart cools things off for 4 weeks.</div>
+  </div>
+  ${reps.length ? `<div class="sec">${ic('crown')} Reputations</div><div class="card">${reps.map(w => { const R = repLv(w); return `<div class="bond-pair"><span class="bond-avs">${av(w, 30)}</span><span class="sp"><b class="small">${esc(w.name)}</b><span class="tiny muted"><span style="color:${R.col}">${esc(repBoost(w) ? 'Morale booster' : R.n)}</span>${w.pop >= 70 ? ' · big draw' : ''}</span></span><span class="bond-btns">${repBad(w) ? `<button class="btn sm" data-act="sitOpen" data-id="${w.id}" ${w.sitWk === G.week || !left ? 'disabled' : ''}>${ic('coffee')} Sit down</button>` : `<button class="btn sm" data-act="openW" data-id="${w.id}">${ic('user')} Profile</button>`}</span></div>`; }).join('')}<div class="tiny muted" style="margin-top:8px">A bad attitude upsets the people who lose to them. A sit-down where you lay down the law improves it a little.</div></div>` : ''}`;
+}
+function bondPair(v) { const [x, y] = String(v).split('|'); const a = W(x), b = W(y); return bondMine(a) && bondMine(b) ? [a, b] : null; }
+Object.assign(A, {
+  bondAir(v) {
+    const p = bondPair(v); if (!p) return; const [a, b] = p;
+    if (!sitLeft()) return toast('No sit-downs left this week.');
+    const e = bondGet(a, b); if (e && (e.air || -9) > G.week - 4) return toast('You already tried that recently.');
+    const odds = clamp(.45 + (attV(a) + attV(b) - 100) / 200 + staffQ('talent') * .02 + (relV(a) + relV(b) - 100) / 400, .15, .85);
+    const ok = Math.random() < odds;
+    bondAdd(a, b, ok ? rint(18, 28) : -6, ok ? 'You cleared the air' : 'A sit-down that went badly');
+    const e2 = bondGet(a, b); if (e2) e2.air = G.week;
+    G.sit = { wk: G.week, used: sitUsed() + 1, lst: G.sit?.lst };
+    for (const w of p) w.morale = clamp(w.morale + (ok ? 2 : -2), 0, 100);
+    news(ok ? `☕ You sat ${a.name} and ${b.name} down together. They shook hands.` : `☕ You sat ${a.name} and ${b.name} down together. It turned into a shouting match.`, 'office');
+    G.booker.xp += 1; commit(ok ? `${lastName(a)} and ${lastName(b)} cleared the air.` : `It went badly. ${lastName(a)} and ${lastName(b)} like each other even less.`);
+  },
+  bondApart(v) {
+    const p = bondPair(v); if (!p) return; const [a, b] = p;
+    bondAdd(a, b, .1); const e = bondGet(a, b); if (!e) return; e.apart = G.week + 4;
+    commit(`${lastName(a)} and ${lastName(b)} are kept apart until week ${e.apart}. No backstage trouble, and the heat cools.`);
+  },
+  bondTeam(v) { const p = bondPair(v); if (!p) return; openModal({ type: 'editTeam', isNew: true, draft: { id: uid(), name: '', members: p.map(w => w.id), w: 0, l: 0, d: 0 } }); }
+});
 Object.assign(A, {
   sitOpen(id) { const w = W(id); if (!w) return; openModal({ type: 'sit', id: w.id }); },
   sitDo(v) { const [id, k] = String(v).split(':'), w = W(id); if (!w) return; const msg = sitDo(w, k); if (!msg) return; if (UI.modal?.type === 'sit') UI.modal = null; G.booker.xp += 1; commit(msg); },
@@ -20753,10 +21063,11 @@ const MUSIC = (() => {
 document.addEventListener('visibilitychange', () => MUSIC.sync());
 
 // ---------- crash safety ----------
-const VERSION = '1.9.136';
+const VERSION = '1.9.137';
 const SUBREDDIT = 'https://www.reddit.com/r/BookItSim/'; // the player community on Reddit
 const subBtn = (cls = 'btn block') => `<a class="${cls}" href="${SUBREDDIT}" target="_blank" rel="noopener noreferrer" data-act="subreddit">${ic('message')} Join r/BookItSim on Reddit</a>`;
 const WHATS_NEW = [
+  ['🤝 Friends, heat and reputations', 'Wrestlers now build friendships and grudges with each other over time: from feuds, wins together, great matches, who loses to whom, personality and a little luck. Every wrestler has a locker room reputation too. A bad-attitude star still draws, but nobody likes losing to them. Others put people over and lift the whole room. See it on each profile and in Office → Locker room, where you can clear the air, keep people apart or team up best friends.'],
   ['🏆 No more empty title belts', 'When a champion retires or leaves, Auto-fill books a match for the vacant title on the next show. In quick setup, wrestlers aged 38 and up are marked as close to retirement, so your first World champion sticks around.'],
   ['👥 A healthier company', 'Your assistant texts you when the roster gets thin, and big events no longer run short cards. A month in the red now has a cost: an investor pays the debt, cuts payroll and costs you fans and prestige.'],
   ['✨ Smarter Auto-fill', 'Auto-fill now books face vs heel matches, rests tired wrestlers, opens the show with a match and saves feud matches for the big event in the same week. A show no longer repeats the same promo line.'],

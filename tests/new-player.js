@@ -28,7 +28,7 @@ async function playShows(p, label) {
     // finish the live show and answer whatever comes up, until the show is in the books and the next card is ready
     let done = false;
     for (let t = 0; t < 80 && !done; t++) {
-      for (const s of ['[data-act="momPick"]', '[data-act="cutGo"]', '[data-act="afterShow"]', '[data-act="liveSkip"]', '[data-act="closeModal"]', '[data-act="tutNext"]']) if (await has(p, s)) { await p.locator(s).filter({ visible: true }).first().click({ timeout: 1500 }).catch(() => {}); await p.waitForTimeout(150); }
+      for (const s of ['[data-act="momPick"]', '[data-act="cutGo"]', '[data-act="bfGo"]', '[data-act="afterShow"]', '[data-act="liveSkip"]', '[data-act="closeModal"]', '[data-act="tutNext"]']) if (await has(p, s)) { await p.locator(s).filter({ visible: true }).first().click({ timeout: 1500 }).catch(() => {}); await p.waitForTimeout(150); }
       await p.waitForTimeout(150); await check(p, `${label} after show wk ${wk}`);
       done = (await G(() => window.__rb.G.history.length)) > ran && !(await has(p, '.modal, .cs, [data-act="liveSkip"], [data-act="afterShow"]'));
     }
