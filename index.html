@@ -1871,15 +1871,25 @@ const FINISHES = {
   'Screwjob': { r: -4, heat: 12, win: [2, 0], lose: [0, 0.8], cheap: true, desc: 'The ref robs the loser. Huge heat, and fans feel for the loser.' },
   'DQ': { r: -5, heat: 8, win: [2, 0.2], lose: [-1, 0], cheap: true, dq: true, keep: true, desc: 'The loser is disqualified. A champion who loses this way keeps the belt.' },
   'Count-out': { r: -5, heat: 7, win: [2, 0.2], lose: [-2, 0], cheap: true, dq: true, keep: true, desc: 'The loser stays outside for ten. A champion who loses this way keeps the belt.' },
-  'No Contest': { r: -8, heat: 12, cheap: true, desc: 'It breaks down into a brawl. Lots of heat, no winner.' }
+  // no-winner endings (seg.winner -2). 'both' = [momentum, pop] for everyone in the match
+  'Time-limit Draw': { r: -1, heat: 4, none: true, both: [2, 0.2], desc: 'The time limit runs out before anyone wins. Both look strong, and fans want a rematch.' },
+  'Double Count-out': { r: -5, heat: 7, cheap: true, dq: true, none: true, both: [-1, 0], desc: 'They brawl on the floor and nobody beats the ten count. No winner, and a champion keeps the belt.' },
+  'Double DQ': { r: -5, heat: 9, cheap: true, dq: true, none: true, desc: 'It gets out of hand and the ref disqualifies both sides. No winner, and a champion keeps the belt.' },
+  'No Contest': { r: -8, heat: 12, cheap: true, none: true, desc: 'It breaks down into a brawl and the ref throws the match out. Lots of heat, no winner.' }
 };
+// match time limits: seg.tl = minutes (none = no limit)
+const TL_MIN = 5, TL_MAX = 60, TL_PICKS = [10, 15, 20, 30, 60];
+const tlOf = s => { const t = s && s.kind === 'match' && !MT(s.mtype).ffa ? Math.round(+s.tl) : 0; return t >= TL_MIN && t <= TL_MAX ? t : 0; };
 const OLD_FIN = { 'DQ / Count-out': 'DQ' };
-const SUB_FIN = ['Submission', 'Cheating', 'Run-in', 'Screwjob', 'No Contest'];
+const SUB_FIN = ['Submission', 'Cheating', 'Run-in', 'Screwjob', 'Time-limit Draw', 'No Contest'];
 // some finishes make no sense with some rules (no DQ in a cage, no pin in a submission match)
-const KO_FIN = ['Clean', 'Cheating', 'Run-in', 'Screwjob', 'No Contest'];
+const KO_FIN = ['Clean', 'Cheating', 'Run-in', 'Screwjob', 'Time-limit Draw', 'No Contest'];
 const finOK = (stip, f) => { const g = GM(stip); return Object.hasOwn(FINISHES, f) && !(FINISHES[f].dq && g.noDQ) && (g.rule !== 'sub' || SUB_FIN.includes(f)) && (g.rule !== 'ko' || KO_FIN.includes(f)); };
 const finFallback = stip => GM(stip).rule === 'sub' ? 'Submission' : 'Clean';
-function finOf(seg) { let k = OLD_FIN[seg.finish] || seg.finish; if (!Object.hasOwn(FINISHES, k)) k = 'Clean'; if (!finOK(seg.stip, k)) k = finFallback(seg.stip); return k; }
+function finOf(seg) { let k = OLD_FIN[seg.finish] || seg.finish; if (!Object.hasOwn(FINISHES, k)) k = 'Clean'; if (!finOK(seg.stip, k)) k = finFallback(seg.stip);
+  // a match booked with no winner always has a no-winner ending (older saves: a plain draw reads as a time-limit draw)
+  if (seg.winner === -2 && !FINISHES[k].none) k = 'Time-limit Draw';
+  return k; }
 // one-fall matches with more than two people: the booker can pick who scores the fall (seg.scorer) and who takes it (seg.pinned).
 // Words follow the finish and the gimmick; a: the winner's pick, b: the loser's pick, null when that pick makes no sense.
 function pinWords(seg) {
@@ -2788,7 +2798,7 @@ function organicStories(results, before) {
       if (teamed) ideas.push({ p: 5, a: b, b: a, heat: 40, title: `Betrayal: ${ln(a)} turns on ${ln(b)}`, why: `${ln(a)} attacked ${pn(a).their} own tag partner ${ln(b)}.` });
     }
     // 4. a draw or a great match leaves unfinished business
-    if (sg.kind === 'match' && sides.length === 2 && sides.every(sd => sd.length === 1) && (wi < 0 && sg.winner === -2 || r.rating >= 82)) ideas.push({ p: 2, a: sides[0], b: sides[1], heat: 25, title: `${ln(sides[0])} vs ${ln(sides[1])}: Unfinished business`, why: wi < 0 ? 'Their match ended in a draw. Nobody is satisfied.' : `Their ${r.rating}-rated match left fans wanting more.` });
+    if (sg.kind === 'match' && sides.length === 2 && sides.every(sd => sd.length === 1) && (wi < 0 && (sg.winner === -2 || r.draw) || r.rating >= 82)) ideas.push({ p: 2, a: sides[0], b: sides[1], heat: 25, title: `${ln(sides[0])} vs ${ln(sides[1])}: Unfinished business`, why: wi < 0 ? 'Their match ended in a draw. Nobody is satisfied.' : `Their ${r.rating}-rated match left fans wanting more.` });
   }
   // 5. the same two keep crossing paths: three times in the last four shows becomes a feud
   const pairOf = sg => { const sd = sg.kind === 'match' ? sg.sides.filter(x => x.length) : [sg.who || [], sg.target || []]; return sd.length === 2 && sd[0].length === 1 && sd[1].length === 1 ? [sd[0][0], sd[1][0]].sort().join('|') : null; };
@@ -4686,7 +4696,14 @@ function simSegment(seg, ctx) {
   if (seg.kind === 'match') {
     const sides = seg.sides.map(s => s.map(W).filter(Boolean)).filter(s => s.length);
     if (sides.length < 2) { out.rating = 25; out.text = 'Not enough wrestlers for a match.'; why.push([-25, 'Match had only one side']); return out; }
-    const stip = GM(seg.stip), mt = MT(seg.mtype), ffa = !!mt.ffa, fk = finOf(seg), fin = FINISHES[fk];
+    const stip = GM(seg.stip), mt = MT(seg.mtype), ffa = !!mt.ffa, tl = tlOf(seg);
+    let fk = finOf(seg), fin = FINISHES[fk];
+    // a time limit with the sim picking the winner: a close match, or one planned to run past the limit, can go to a draw
+    if (tl && !ffa && !ctx.proj && (seg.winner == null || seg.winner === -1) && !fin.none && !seg.cash && !seg.blow) {
+      const P0 = prodOf(seg), pp = sides.map(sd => avg(sd.map(w => w.pop))), gap = Math.max(...pp) - Math.min(...pp);
+      const p = (P0 && P0.mins >= tl ? 0.35 : 0.05) * (gap < 8 ? 1.5 : gap > 20 ? 0.3 : 1) * (sides.length > 2 ? 0.5 : 1);
+      if (Math.random() < p) { fk = 'Time-limit Draw'; fin = FINISHES[fk]; }
+    }
     // a big free-for-all is carried by its stars, not dragged down by the opening entrants
     const core = ffa ? people.slice().sort((a, b) => b.pop - a.pop).slice(0, 8) : people;
     r = (ffa ? avg(core.map(w => w.ring)) : BR.quality(core)) * 0.55 + (ffa ? avg(core.map(w => w.pop)) : BR.power(core)) * 0.22 + avg(core.map(w => w.cha)) * 0.08 + 4;
@@ -4771,15 +4788,21 @@ function simSegment(seg, ctx) {
     }
     // decide winner
     let wi = seg.winner;
-    const draw = wi === -2;
+    const draw = wi === -2 || !!fin.none;
     if (draw) wi = -1;
     else if (wi == null || wi < 0 || wi >= sides.length) {
       const pw = sides.map((s, i) => avg(s.map(w => w.pop + (w.momentum || 0) * 0.3 + Math.min(5, Math.max(-5, w.streak || 0)) * 1.2 + winPct(w) * 8 + (ctx.proj ? 0 : rnd(0, 40)))) + (push[i] || 0));
       wi = pw.indexOf(Math.max(...pw));
     }
-    if (seg.finish === 'No Contest') wi = -1;
     if (wi >= 0) { const loserStreak = Math.max(0, ...sides.filter((_, i) => i !== wi).flat().map(w => w.streak || 0)); if (loserStreak >= 5) r += add(4, 'Streak snapped!'); }
-    if (draw) r += add(-2, 'Draw: the crowd wanted a winner');
+    if (fk === 'Time-limit Draw') {
+      if (ctx.big && ctx.main) r += add(-4, 'A big main event ended with no winner');
+      else if (tl >= 15 && sides.every(sd => avg(sd.map(w => +w.stam || 50)) >= 60)) r += add(2, `They went the full ${tl} minutes`);
+      else r += add(-1, 'Draw: the crowd wanted a winner');
+    }
+    // a winner with the clock nearly out: the planned match runs right up to the time limit
+    const beatClock = wi >= 0 && tl && prodOf(seg)?.mins >= tl - 1;
+    if (beatClock) r += add(2, 'Won with seconds left before the time limit');
     // squash check
     if (wi >= 0 && sides.length === 2) {
       const gap = avg(sides[wi].map(w => w.pop)) - avg(sides[1 - wi].map(w => w.pop));
@@ -4788,7 +4811,8 @@ function simSegment(seg, ctx) {
     }
     // the booker's plan for the match, beat by beat
     { const P = prodOf(seg); if (P && sides.length >= 2) { const ps = prodScore(seg, P, sides, wi, ctx, fk, stip, st); ps.items.forEach(([v, t]) => r += add(v, t));
-      out.prod = { fat: ps.fat, risk: ps.risk }; if (!ctx.proj) Object.assign(out.prod, prodBeats(seg, P, sides, wi, clamp(r, 20, 100))); } }
+      out.prod = { fat: ps.fat, risk: ps.risk }; if (!ctx.proj) { const tld = fk === 'Time-limit Draw' && tl; Object.assign(out.prod, prodBeats(seg, tld ? { ...P, mins: tl } : P, sides, wi, clamp(r, 20, 100)));
+        if (tld) out.prod.pbp.push([tl + ':00', 'The bell! The time limit has expired. Nobody wins.']); } } }
     out.winners = wi >= 0 ? sides[wi].map(w => w.id) : [];
     out.losers = sides.flat().map(w => w.id).filter(id => !out.winners.includes(id));
     // one fall with more than two people: someone scores it and someone takes it. Booked picks win; the sim protects stars.
@@ -4833,8 +4857,14 @@ function simSegment(seg, ctx) {
     let turnTxt = '';
     if (tw) { const mates = sides.find(sd => sd.some(w => w.id === tw.id))?.filter(w => w.id !== tw.id) || [];
       turnTxt = ` ${tw.name} ${mates.length ? 'turned on ' + mates.map(w => w.name).join(' & ') : 'shocked everyone'} and became a ${tw.align === 'face' ? 'heel' : 'face'}!`; }
-    out.text = (draw ? `${sides.map(sideName).join(' and ')} fought to a draw.` : wi < 0 ? 'The match broke down into a wild brawl. No winner.' :
-      `${wname} ${sides.length === 2 ? 'beat ' + lname : ffa ? `won the ${sides.length}-person ${seg.mtype}` : 'won'}${how}${tTxt}.${pinTxt}`) + turnTxt
+    const both = sides.map(sideName).join(' and ');
+    const noTxt = ({ 'Time-limit Draw': tl ? `${both} fought to a ${tl}-minute time-limit draw.` : `${both} fought to a draw when time ran out.`,
+      'Double Count-out': `${both} brawled on the floor and nobody beat the ten count. Double count-out.`,
+      'Double DQ': `The ref lost control and disqualified ${sides.length > 2 ? 'everyone' : both}. Double DQ.`,
+      'No Contest': 'The match broke down into a wild brawl. No contest.' }[fk] || `${both} fought to a draw.`) + (title && title.holder.length ? ` The ${title.short} title stays with ${title.holder.map(nameOf).join(' & ')}.` : '');
+    out.draw = draw; out.tl = tl;
+    out.text = (draw ? noTxt : wi < 0 ? 'The match broke down into a wild brawl. No winner.' :
+      `${wname} ${sides.length === 2 ? 'beat ' + lname : ffa ? `won the ${sides.length}-person ${seg.mtype}` : 'won'}${how}${beatClock ? ' with seconds left on the clock' : ''}${tTxt}.${pinTxt}`) + turnTxt
       + cs.filter(c => c.plan === 'involve' && !(ri && ri.id === c.m.id)).map(c => ej.has(c.m.id) ? ` The ref threw ${c.m.name} out from ringside.` : ` ${c.m.name} got involved at ringside.`).join('')
       + (out.elim ? ` Eliminated in order: ${out.elim.order.map(nameOf).join(', ')}.${out.elim.team ? ` ${nameOf(out.elim.last)} was the sole survivor.` : ''}` : '');
     // a cash-in: the contract holder runs out after the bell, and the champion has to defend right there
@@ -5014,7 +5044,7 @@ function applySegment(seg, res, ctx) {
       if (res.elim?.team && W(res.elim.last)) { const sv = W(res.elim.last); sv.momentum = clamp(sv.momentum + 3, -50, 50); addPop(sv, 0.5); }
       // losing a rumble or battle royal to 29 others is no shame: it doesn't count as a loss
       if (!res.ffa) for (const id of res.losers) { const w = W(id), k = pb && id !== pb.id ? 0.5 : 1; w.record.l++; w.momentum = clamp(w.momentum + lm * k, -50, 50); addPop(w, lp * k); w.morale = clamp(w.morale - (w.momentum < -20 ? 3 : 1), 0, 100); }
-    } else if (!res.ffa) ws.forEach(w => w.record.d++);
+    } else if (!res.ffa) { const [bm, bp] = res.fin?.both || [0, 0]; ws.forEach(w => { w.record.d++; if (bm) w.momentum = clamp(w.momentum + bm, -50, 50); if (bp) addPop(w, bp); }); }
     notes.push(...bookRecord(seg, res, res.rating));
     learnFromMatch(ws);
     notes.push(...bondsAfterMatch(seg, res, ctx));
@@ -5287,7 +5317,7 @@ const BR = {
     }
     const win = res.winners || [], wi = sides.findIndex(sd => sd.some(w => win.includes(w.id)));
     const e = sd => avg(sd.map(BR.elo)), cheap = res.fin?.keep || res.fin?.cheap ? 0.5 : 1;
-    if (wi < 0) { if (sides.length === 2 && seg.winner === -2) { const [A, B] = sides, ea = 1 / (1 + Math.pow(10, (e(B) - e(A)) / 400)), d = 12 * (0.5 - ea); A.forEach(w => w.elo += Math.round(d)); B.forEach(w => w.elo -= Math.round(d)); } return; }
+    if (wi < 0) { if (sides.length === 2 && (seg.winner === -2 || res.draw) && res.fk !== 'No Contest') { const [A, B] = sides, ea = 1 / (1 + Math.pow(10, (e(B) - e(A)) / 400)), d = 12 * (0.5 - ea); A.forEach(w => w.elo += Math.round(d)); B.forEach(w => w.elo -= Math.round(d)); } return; }
     const Wn = sides[wi], L = sides.filter((_, i) => i !== wi).flat(), ex = 1 / (1 + Math.pow(10, (e(L) - e(Wn)) / 400));
     const K = 28 * cheap / Math.sqrt(Wn.length), gain = K * (1 - ex);
     Wn.forEach(w => w.elo = Math.round(BR.elo(w) + gain));
@@ -6974,7 +7004,7 @@ function cueOf(seg, res, ctx = {}) {
     const faceLost = (res.losers || []).map(W).some(w => w?.align === 'face');
     let booed = wHeel || (!ws.length ? false : (fk === 'Cheating' && wFace) || (fk === 'Screwjob' && faceLost));
     if (tw) booed = tw.align === 'face'; // someone turning heel gets booed, turning face gets cheered
-    m = !ws.length ? (seg.finish === 'No Contest' || fk === 'DQ' ? 'chaos' : 'mixed') : changed ? (booed ? 'champH' : 'champF') : booed ? 'heat' : 'cheer';
+    m = !ws.length ? (['No Contest', 'DQ', 'Double DQ', 'Double Count-out'].includes(fk) || seg.finish === 'No Contest' ? 'chaos' : 'mixed') : changed ? (booed ? 'champH' : 'champF') : booed ? 'heat' : 'cheer';
   } else if (seg.kind === 'promo') {
     const sp = (seg.who || []).map(W).filter(Boolean), a = sp.length ? sp : ppl;
     m = res.land != null && res.land <= -4 ? 'flat' : ws.length ? (wHeel ? 'heat' : 'cheer') : a.every(w => w.align === 'heel') ? 'heat' : a.every(w => w.align === 'face') ? 'cheer' : 'mixed';
@@ -10753,7 +10783,8 @@ function matchRow(s, i, n, o) {
     if (!o.past && s.turn && W(s.turn)) chips.push('🔄 turn');
     { const P = !o.past && prodOf(s); if (P) chips.push(`${ic('wrestle')} ${esc(PROD_TPL[P.t].n)}${P.own ? ` · ${P.beats.length} beat${P.beats.length === 1 ? '' : 's'}` : ''} · ${P.mins} min${P.live ? ' · ' + ic('mic') : ''}`); }
     const st = storyBetween(s.sides[0] || [], s.sides.slice(1).flat()); if (st) chips.push(`🔥 ${esc(st.title)}`);
-    if (!o.past) chips.push(s.winner >= 0 && s.sides[s.winner]?.length ? `👑 ${esc(s.sides[s.winner].map(shortOf).join(' & '))}` : s.winner === -2 ? '🤝 draw' : '🎲 sim decides');
+    if (!o.past) chips.push(s.winner >= 0 && s.sides[s.winner]?.length ? `👑 ${esc(s.sides[s.winner].map(shortOf).join(' & '))}` : s.winner === -2 ? `${ic('equal')} no winner` : '🎲 sim decides');
+    if (!o.past && tlOf(s)) chips.push(`${ic('bell')} ${tlOf(s)}-min limit`);
   } else {
     chips.push(s.kind === 'promo' ? '🎤 ' + esc(s.ptype) + (PROMO_TONES[s.tone] && s.tone ? ' · ' + esc(PROMO_TONES[s.tone].n) : '') : '🎬 ' + esc(s.atype));
     const pl = segPlace(s), ln = segLen(s), en = segEnd(s);
@@ -11853,6 +11884,17 @@ function segPlanEditor(s) {
   return h;
 }
 // the match editor's producer: a plan template (or every beat by hand), the length, and live calls on the headset
+// time limit: no limit, a quick pick, or fine-tune a minute at a time
+function tlEditor(s, F) {
+  const tl = tlOf(s), P = prodOf(s);
+  let h = `<label class="f"><span>${ic('bell')} Time limit</span><div class="seg-ctl" role="group" aria-label="Time limit"><button class="${tl ? '' : 'on'}" aria-pressed="${!tl}" data-act="segTl" data-id="0">No limit</button>${TL_PICKS.map(m => `<button class="${tl === m ? 'on' : ''}" aria-pressed="${tl === m}" data-act="segTl" data-id="${m}">${m} min</button>`).join('')}</div>`;
+  if (tl) h += `<div class="pd-min" role="group" aria-label="Time limit minutes"><button class="btn" data-act="segTlStep" data-id="-1" aria-label="One minute less" ${tl <= TL_MIN ? 'disabled' : ''}>−</button><div class="pd-min-v" aria-live="polite"><b>${tl}</b> min</div><button class="btn" data-act="segTlStep" data-id="1" aria-label="One minute more" ${tl >= TL_MAX ? 'disabled' : ''}>+</button></div>`;
+  const tip = !tl ? 'No time limit: the match goes until someone wins.'
+    : F.none ? (F === FINISHES['Time-limit Draw'] ? `Nobody wins inside ${tl} minutes: a time-limit draw.${P && P.mins !== tl ? ` The match goes the full ${tl} minutes, not the ${P.mins} you planned.` : ''}` : `${tl}-minute limit, but the match ends early with no winner.`)
+    : s.winner === -1 || s.winner == null ? `If nobody wins inside ${tl} minutes it's a draw. With the sim deciding, a close match${P && P.mins >= tl ? ', or one planned to run this long,' : ''} might go the distance.`
+    : P && P.mins >= tl - 1 ? `Planned for ${P.mins} minutes: they win with seconds left on the clock.` : `If nobody wins inside ${tl} minutes it's a draw. Pick No winner and Time-limit Draw to book one.`;
+  return h + `<div class="tiny muted" style="margin-top:4px">${tip}</div></label>`;
+}
 function prodEditor(s) {
   const P = prodOf(s), cur = P ? P.t : '';
   let h = `<div class="sec">${ic('wrestle')} Produce the match</div><div class="pd-tpl" role="group" aria-label="Match plan">${[['', 'Agent calls it', 'dice'], ...Object.entries(PROD_TPL).map(([k, v]) => [k, v.n, v.ic])].map(([k, n, i]) => `<button class="${k === cur ? 'on' : ''}" aria-pressed="${k === cur}" data-act="prodTpl" data-id="${k || 'agent'}">${ic(i)} ${esc(n)}</button>`).join('')}</div>`;
@@ -11965,12 +12007,14 @@ function modalSeg(m) {
     if (st) { const bo = !!s.blow, planned = !bo && st.plan === 'blow' && (st.planWk || 0) <= (UI.selWeek || G.week);
       body += `<label class="f"><span>Blow-off match</span><div class="seg-ctl" role="group" aria-label="Blow-off match"><button class="${bo || planned ? '' : 'on'}" aria-pressed="${!bo && !planned}" data-act="segBlow" data-id="0">Keep it going</button><button class="${bo || planned ? 'on' : ''}" aria-pressed="${bo || planned}" data-act="segBlow" data-id="1">🏁 End the feud here</button></div><div class="tiny muted" style="margin-top:4px">${bo || planned ? 'The feud ends after this match if someone wins clean enough (no DQ or count-out). The payoff is bigger at a big event and after about 3 months of build.' : `${esc(feudCall(st)?.t || '')}`}</div></label>`; }
     if (!st && !mt.ffa) body += storyStartCtl(s);
-    if (!mt.ffa) body += `<label class="f"><span>Winner</span><div class="seg-ctl"><button class="${s.winner === -1 || s.winner == null ? 'on' : ''}" data-act="segWin" data-id="-1">🎲 Sim</button>${s.sides.map((side, i) => `<button class="${s.winner === i ? 'on' : ''}" data-act="segWin" data-id="${i}">${side.length ? esc(side.map(shortOf).join(' & ')) : 'Side ' + (i + 1)}</button>`).join('')}<button class="${s.winner === -2 ? 'on' : ''}" data-act="segWin" data-id="-2">🤝 Draw</button></div>${relWarn(s)}${bondWarn(s)}${s.sides.flat().length ? `<div class="tiny muted" style="margin-top:4px">${s.sides.map(side => side.map(W).filter(Boolean).map(w => `${esc(lastName(w))} ${recStr(w)}${w.streak >= 3 ? ' 🔥W' + w.streak : w.streak <= -3 ? ' 🥶L' + -w.streak : ''}`).join(' & ')).filter(Boolean).join(' · ')}</div>` : ''}</label>`;
+    if (!mt.ffa) body += `<label class="f"><span>Winner</span><div class="seg-ctl"><button class="${s.winner === -1 || s.winner == null ? 'on' : ''}" data-act="segWin" data-id="-1">🎲 Sim</button>${s.sides.map((side, i) => `<button class="${s.winner === i ? 'on' : ''}" data-act="segWin" data-id="${i}">${side.length ? esc(side.map(shortOf).join(' & ')) : 'Side ' + (i + 1)}</button>`).join('')}<button class="${s.winner === -2 ? 'on' : ''}" data-act="segWin" data-id="-2">${ic('equal')} No winner</button></div>${relWarn(s)}${bondWarn(s)}${s.sides.flat().length ? `<div class="tiny muted" style="margin-top:4px">${s.sides.map(side => side.map(W).filter(Boolean).map(w => `${esc(lastName(w))} ${recStr(w)}${w.streak >= 3 ? ' 🔥W' + w.streak : w.streak <= -3 ? ' 🥶L' + -w.streak : ''}`).join(' & ')).filter(Boolean).join(' · ')}</div>` : ''}</label>`;
     if (!mt.ffa) body += pinEditor(s);
     body += `<label class="f"><span>Gimmick</span><select data-seg="stip">${grp('Gimmicks', Object.keys(STIPS), s.stip)}${grp('Your matches', gmine, s.stip)}</select><div class="tiny muted" style="margin-top:4px">${esc(gm.desc || '')}</div></label>`;
     body += `<button class="link" data-act="matchTypes" style="margin:-4px 0 12px">${ic('pen')} Make your own match</button>`;
     const fcur = finOf(s), F = FINISHES[fcur];
-    body += `<label class="f"><span>Finish</span><select data-seg="finish">${Object.keys(FINISHES).filter(k => finOK(s.stip, k)).map(k => `<option ${k === fcur ? 'selected' : ''}>${k}</option>`).join('')}</select><div class="tiny muted" style="margin-top:4px">${esc(F.desc)}${F.cheap && isBig(G.week) ? ' Fans hate cheap finishes in a big main event.' : ''}</div></label>`;
+    if (!mt.ffa) body += tlEditor(s, F);
+    const fopt = ks => ks.map(k => `<option ${k === fcur ? 'selected' : ''}>${k}</option>`).join(''), fks = Object.keys(FINISHES).filter(k => finOK(s.stip, k) && (!mt.ffa || !FINISHES[k].none || k === 'No Contest'));
+    body += `<label class="f"><span>Finish</span><select data-seg="finish"><optgroup label="With a winner">${fopt(fks.filter(k => !FINISHES[k].none))}</optgroup><optgroup label="No winner">${fopt(fks.filter(k => FINISHES[k].none))}</optgroup></select><div class="tiny muted" style="margin-top:4px">${esc(F.desc)}${fcur === 'Time-limit Draw' && !tlOf(s) && !mt.ffa ? ' Set a time limit above to name it on commentary.' : ''}${F.cheap && isBig(G.week) ? ' Fans hate cheap finishes in a big main event.' : ''}</div></label>`;
     if (F.runin) body += `<div class="side"><div class="lbl">Who runs in</div>${chipsFor(s.runin || [], 'runin', 1)}<div class="tiny muted" style="margin-top:4px">${(s.runin || []).length ? 'They help whoever wins.' : 'Leave empty and the winner\'s manager runs in, or a mystery helper.'}</div></div>`;
     const tops = [...s.sides.flat(), ...(F.runin ? s.runin || [] : [])].map(W).filter(Boolean);
     if (tops.length) body += `<label class="f"><span>Turn during the match</span><select data-seg="turn"><option value="">No turn</option>${tops.map(w => `<option value="${w.id}" ${s.turn === w.id ? 'selected' : ''}>${esc(w.name)} turns ${w.align === 'face' ? 'heel' : 'face'}</option>`).join('')}</select>${s.turn && W(s.turn) && turnedSoon(W(s.turn)) ? '<div class="tiny muted" style="margin-top:4px">They turned recently. Fans may not buy it.</div>' : ''}</label>`;
@@ -13385,7 +13429,13 @@ const A = {
   segUp(id) { const c = BK(), i = c.findIndex(x => x.id === id); if (i > 0) { [c[i - 1], c[i]] = [c[i], c[i - 1]]; commit(); } },
   segMain(id) { const c = BK(), i = c.findIndex(x => x.id === id); if (i >= 0) { c.forEach(x => delete x.isMain); c.push(...c.splice(i, 1)); c[c.length - 1].isMain = true; commit('Moved to the main event.'); } },
   segDown(id) { const c = BK(), i = c.findIndex(x => x.id === id); if (i >= 0 && i < c.length - 1) { [c[i + 1], c[i]] = [c[i], c[i + 1]]; commit(); } },
-  segWin(i) { const d = UI.modal.draft; if (d.winner !== +i) { delete d.scorer; delete d.pinned; } d.winner = +i; render(); },
+  segWin(i) { const d = UI.modal.draft; if (d.winner !== +i) { delete d.scorer; delete d.pinned; } d.winner = +i;
+    // no winner goes with a no-winner ending, and a winner with an ending that has one
+    const fk = FINISHES[OLD_FIN[d.finish] || d.finish];
+    if (d.winner === -2 && !fk?.none) d.finish = 'Time-limit Draw'; else if (d.winner !== -2 && fk?.none) d.finish = finFallback(d.stip);
+    render(); },
+  segTl(v) { const d = UI.modal.draft, m = +v; if (m >= TL_MIN && m <= TL_MAX) d.tl = m; else delete d.tl; render(); },
+  segTlStep(v) { const d = UI.modal.draft, m = clamp((tlOf(d) || 20) + (+v || 0), TL_MIN, TL_MAX); d.tl = m; render(); },
   segPin(v) { const d = UI.modal.draft, [k, id] = String(v).split(':'), key = k === 'a' ? 'scorer' : 'pinned'; if (id) d[key] = id; else delete d[key]; render(); },
   segNst(i) { const d = UI.modal.draft; if (+i) d.nst = d.nst || { k: 'Feud' }; else delete d.nst; render(); },
   segNstK(k) { const d = UI.modal.draft; if (d.nst && STORY_KINDS.includes(k)) d.nst.k = k; render(); },
@@ -16101,7 +16151,7 @@ function scrubGame(raw) {
   // segments must still make sense after cleaning
   const fixSeg = x => {
     if (!x || !x.kind) return null;
-    if (x.kind === 'match') { if (!okMT.has(x.mtype)) x.mtype = 'Singles'; if (!okGM.has(x.stip)) x.stip = 'Standard'; if (x.n != null) x.n = clamp(Math.round(+x.n) || 10, 3, 40); x.finish = finOf(x); if (x.elim !== undefined && x.elim !== true) delete x.elim; if (x.runin !== undefined && !Array.isArray(x.runin)) delete x.runin; if (x.corner !== undefined && !Array.isArray(x.corner)) delete x.corner; if (x.cplan !== undefined && !Array.isArray(x.cplan)) delete x.cplan; if (Array.isArray(x.cplan)) x.cplan = x.cplan.map(v => CPLANS.includes(v) ? v : null); if (x.turn !== undefined && typeof x.turn !== 'string') delete x.turn; if (!Array.isArray(x.sides) || x.sides.length < 2) x.sides = [[], []]; x.sides = x.sides.map(sd => Array.isArray(sd) ? sd : []); }
+    if (x.kind === 'match') { if (!okMT.has(x.mtype)) x.mtype = 'Singles'; if (!okGM.has(x.stip)) x.stip = 'Standard'; if (x.n != null) x.n = clamp(Math.round(+x.n) || 10, 3, 40); x.finish = finOf(x); if (x.elim !== undefined && x.elim !== true) delete x.elim; if (x.tl !== undefined) { const t = Math.round(+x.tl); if (t >= TL_MIN && t <= TL_MAX) x.tl = t; else delete x.tl; } if (x.runin !== undefined && !Array.isArray(x.runin)) delete x.runin; if (x.corner !== undefined && !Array.isArray(x.corner)) delete x.corner; if (x.cplan !== undefined && !Array.isArray(x.cplan)) delete x.cplan; if (Array.isArray(x.cplan)) x.cplan = x.cplan.map(v => CPLANS.includes(v) ? v : null); if (x.turn !== undefined && typeof x.turn !== 'string') delete x.turn; if (!Array.isArray(x.sides) || x.sides.length < 2) x.sides = [[], []]; x.sides = x.sides.map(sd => Array.isArray(sd) ? sd : []); }
     else { if (x.kind === 'promo') x.ptype ||= Object.keys(PROMO_TYPES)[0]; else x.atype ||= Object.keys(ANGLE_TYPES)[0]; x.who = Array.isArray(x.who) ? x.who : []; x.target = Array.isArray(x.target) ? x.target : []; if (x.inter !== undefined && !Array.isArray(x.inter)) delete x.inter; if (x.line !== undefined) x.line = segSay(x) || undefined; if (x.line === undefined) delete x.line; }
     if (x.blow !== undefined && x.blow !== true) delete x.blow;
     x.id ||= uid(); return x;
@@ -20939,6 +20989,8 @@ document.addEventListener('change', e => {
     else if (k === 'shotT') { if (d.shot) d.shot.titleId = el.value; }
     else if (k === 'shotWk') { if (d.shot) d.shot.wk = +el.value || 0; }
     else if (k === 'turn') d.turn = el.value || null;
+    else if (k === 'finish') { const F = FINISHES[el.value]; if (!F) return; d.finish = el.value;
+      if (F.none && d.winner !== -2 && !MT(d.mtype).ffa) { d.winner = -2; delete d.scorer; delete d.pinned; } else if (!F.none && d.winner === -2) d.winner = -1; }
     else if (k === 'loc' || k === 'outro') { if (el.value) d[k] = el.value; else delete d[k]; if (k === 'outro' && el.value !== 'inter') delete d.inter; }
     else if (k === 'stip') { d.stip = el.value; d.finish = finOf(d); const m = gmMT(d.stip); if (m && m !== d.mtype) setSegMT(d, m); }
     else d[k] = el.value;
@@ -21213,10 +21265,11 @@ const MUSIC = (() => {
 document.addEventListener('visibilitychange', () => MUSIC.sync());
 
 // ---------- crash safety ----------
-const VERSION = '1.9.140';
+const VERSION = '1.9.141';
 const SUBREDDIT = 'https://www.reddit.com/r/BookItSim/'; // the player community on Reddit
 const subBtn = (cls = 'btn block') => `<a class="${cls}" href="${SUBREDDIT}" target="_blank" rel="noopener noreferrer" data-act="subreddit">${ic('message')} Join r/BookItSim on Reddit</a>`;
 const WHATS_NEW = [
+  ['🔔 Time limits and no-winner finishes', 'Give any match a time limit (10, 15, 20, 30 or 60 minutes, or fine-tune it a minute at a time). Book a match with No winner and pick how it ends: a time-limit draw, a double count-out, a double DQ or a no contest. Champions keep their belts, and a draw leaves fans wanting a rematch. Leave the winner to the sim and a close match might go the distance.'],
   ['🤝 Friends, heat and reputations', 'Wrestlers now build friendships and grudges with each other over time: from feuds, wins together, great matches, who loses to whom, personality and a little luck. Every wrestler has a locker room reputation too. A bad-attitude star still draws, but nobody likes losing to them. Others put people over and lift the whole room. See it on each profile and in Office → Locker room, where you can clear the air, keep people apart or team up best friends.'],
   ['🏆 No more empty title belts', 'When a champion retires or leaves, Auto-fill books a match for the vacant title on the next show. In quick setup, wrestlers aged 38 and up are marked as close to retirement, so your first World champion sticks around.'],
   ['👥 A healthier company', 'Your assistant texts you when the roster gets thin, and big events no longer run short cards. A month in the red now has a cost: an investor pays the debt, cuts payroll and costs you fans and prestige.'],
