@@ -1880,6 +1880,21 @@ const KO_FIN = ['Clean', 'Cheating', 'Run-in', 'Screwjob', 'No Contest'];
 const finOK = (stip, f) => { const g = GM(stip); return Object.hasOwn(FINISHES, f) && !(FINISHES[f].dq && g.noDQ) && (g.rule !== 'sub' || SUB_FIN.includes(f)) && (g.rule !== 'ko' || KO_FIN.includes(f)); };
 const finFallback = stip => GM(stip).rule === 'sub' ? 'Submission' : 'Clean';
 function finOf(seg) { let k = OLD_FIN[seg.finish] || seg.finish; if (!Object.hasOwn(FINISHES, k)) k = 'Clean'; if (!finOK(seg.stip, k)) k = finFallback(seg.stip); return k; }
+// one-fall matches with more than two people: the booker can pick who scores the fall (seg.scorer) and who takes it (seg.pinned).
+// Words follow the finish and the gimmick; a: the winner's pick, b: the loser's pick, null when that pick makes no sense.
+function pinWords(seg) {
+  const f = finOf(seg), g = GM(seg.stip), sub = f === 'Submission' || g.rule === 'sub';
+  if (f === 'No Contest') return null;
+  if (f === 'DQ') return { b: 'Gets disqualified', t: (a, b) => `${b} was disqualified.` };
+  if (f === 'Count-out') return { b: 'Gets counted out', t: (a, b) => `${b} was counted out.` };
+  if (sub) return { a: 'Gets the tap-out', b: 'Taps out', t: (a, b) => `${b} tapped out to ${a}.` };
+  if (g.rule === 'ko') return { a: 'Keeps them down', b: 'Stays down for ten', t: (a, b) => `${a} kept ${b} down for the ten count.` };
+  if (seg.stip === 'Tables') return { a: 'Wins it with the table', b: 'Goes through the table', t: (a, b) => `${a} put ${b} through the table.` };
+  if (seg.stip === 'Ladder') return { a: 'Climbs up and wins', t: a => `${a} climbed the ladder to win it.` };
+  if (f === 'Roll-up') return { a: 'Scores the pin', b: 'Takes the pin', t: (a, b) => `${a} rolled up ${b} for the three.` };
+  return { a: 'Scores the pin', b: 'Takes the pin', t: (a, b) => `${a} pinned ${b}.` };
+}
+const pinOK = seg => seg.kind === 'match' && !MT(seg.mtype).ffa && !elimOn(seg) && (seg.sides || []).flat().length > 2 && !!pinWords(seg);
 // a manager only helps while they are on the roster and healthy
 function mgrOf(w) { const m = w && w.manager && W(w.manager); return m && m.id !== w.id && m.contract && !m.retired && !m.away && !offTV(m) && !(m.injury > 0) ? m : null; }
 const managing = id => G.wrestlers.filter(w => w.manager === id && w.contract && !w.retired);
@@ -4776,6 +4791,17 @@ function simSegment(seg, ctx) {
       out.prod = { fat: ps.fat, risk: ps.risk }; if (!ctx.proj) Object.assign(out.prod, prodBeats(seg, P, sides, wi, clamp(r, 20, 100))); } }
     out.winners = wi >= 0 ? sides[wi].map(w => w.id) : [];
     out.losers = sides.flat().map(w => w.id).filter(id => !out.winners.includes(id));
+    // one fall with more than two people: someone scores it and someone takes it. Booked picks win; the sim protects stars.
+    let pinTxt = '';
+    if (wi >= 0 && !elim && !ffa && sides.flat().length > 2 && pinOK(seg)) {
+      const pw = pinWords(seg), los = sides.filter((_, i) => i !== wi).flat(), wsd = sides[wi];
+      const sc = w => w.pop + (w.momentum || 0) * 0.3 + (ctx.proj ? 0 : rnd(0, 25));
+      const best = (arr, id, hi) => arr.find(w => w.id === id) || arr.map(w => [w, sc(w)]).sort((x, y) => hi ? y[1] - x[1] : x[1] - y[1])[0][0];
+      const a = pw.a ? best(wsd, seg.scorer, true) : null, b = pw.b ? best(los, seg.pinned, false) : null;
+      out.pin = { a: a?.id || null, b: b?.id || null };
+      pinTxt = ' ' + pw.t(a?.name, b?.name);
+      if (a && b && b.pop >= a.pop + 15) r += add(2, `${a.name} pinning ${b.name} is a big moment`);
+    }
     // elimination: everyone on the losing sides goes out one by one, and maybe some of the winners too; one wrestler is left standing
     if (elim && wi >= 0) {
       const wsd = sides[wi], sv = wsd.slice().sort((a, b) => (b.pop + (ctx.proj ? 0 : rnd(0, 30))) - (a.pop + (ctx.proj ? 0 : rnd(0, 30))))[0];
@@ -4808,7 +4834,7 @@ function simSegment(seg, ctx) {
     if (tw) { const mates = sides.find(sd => sd.some(w => w.id === tw.id))?.filter(w => w.id !== tw.id) || [];
       turnTxt = ` ${tw.name} ${mates.length ? 'turned on ' + mates.map(w => w.name).join(' & ') : 'shocked everyone'} and became a ${tw.align === 'face' ? 'heel' : 'face'}!`; }
     out.text = (draw ? `${sides.map(sideName).join(' and ')} fought to a draw.` : wi < 0 ? 'The match broke down into a wild brawl. No winner.' :
-      `${wname} ${sides.length === 2 ? 'beat ' + lname : ffa ? `won the ${sides.length}-person ${seg.mtype}` : 'won'}${how}${tTxt}.`) + turnTxt
+      `${wname} ${sides.length === 2 ? 'beat ' + lname : ffa ? `won the ${sides.length}-person ${seg.mtype}` : 'won'}${how}${tTxt}.${pinTxt}`) + turnTxt
       + cs.filter(c => c.plan === 'involve' && !(ri && ri.id === c.m.id)).map(c => ej.has(c.m.id) ? ` The ref threw ${c.m.name} out from ringside.` : ` ${c.m.name} got involved at ringside.`).join('')
       + (out.elim ? ` Eliminated in order: ${out.elim.order.map(nameOf).join(', ')}.${out.elim.team ? ` ${nameOf(out.elim.last)} was the sole survivor.` : ''}` : '');
     // a cash-in: the contract holder runs out after the bell, and the champion has to defend right there
@@ -4981,9 +5007,13 @@ function applySegment(seg, res, ctx) {
     if (res.winners.length) {
       const F = res.fin || FINISHES.Clean, [wm, wp] = F.win || [8, 1.2], [lm, lp] = F.lose || [-6, -0.6];
       for (const id of res.winners) { const w = W(id); w.record.w++; w.momentum = clamp(w.momentum + wm, -50, 50); addPop(w, wp); w.morale = clamp(w.morale + 2, 0, 100); }
+      // the one who scores the fall gets a little extra; partners of the one who took it share less of the loss
+      const pa = W(res.pin?.a), pb = W(res.pin?.b);
+      if (pa) { pa.momentum = clamp(pa.momentum + 2, -50, 50); addPop(pa, 0.3); }
+      if (pa && pb && pb.pop >= pa.pop + 15 && res.losers.includes(pb.id)) { pb.morale = clamp(pb.morale - 2, 0, 100); notes.push(`😒 ${pb.name} wasn't thrilled to take the fall for ${pa.name}`); }
       if (res.elim?.team && W(res.elim.last)) { const sv = W(res.elim.last); sv.momentum = clamp(sv.momentum + 3, -50, 50); addPop(sv, 0.5); }
       // losing a rumble or battle royal to 29 others is no shame: it doesn't count as a loss
-      if (!res.ffa) for (const id of res.losers) { const w = W(id); w.record.l++; w.momentum = clamp(w.momentum + lm, -50, 50); addPop(w, lp); w.morale = clamp(w.morale - (w.momentum < -20 ? 3 : 1), 0, 100); }
+      if (!res.ffa) for (const id of res.losers) { const w = W(id), k = pb && id !== pb.id ? 0.5 : 1; w.record.l++; w.momentum = clamp(w.momentum + lm * k, -50, 50); addPop(w, lp * k); w.morale = clamp(w.morale - (w.momentum < -20 ? 3 : 1), 0, 100); }
     } else if (!res.ffa) ws.forEach(w => w.record.d++);
     notes.push(...bookRecord(seg, res, res.rating));
     learnFromMatch(ws);
@@ -11860,6 +11890,17 @@ function shotEditor(s, mt) {
   }
   return h;
 }
+// tag and multi-person one-fall matches: who scores the fall for the winners, and who takes it for the losers
+function pinEditor(s) {
+  if (!pinOK(s)) return '';
+  const pw = pinWords(s), win = s.winner >= 0 && s.sides[s.winner] ? s.sides[s.winner].filter(id => W(id)) : null;
+  if (!win) return s.winner === -2 ? '' : `<div class="tiny muted" style="margin:-6px 0 12px">${ic('bell')} Pick a winner to choose who ${pw.a ? 'scores the fall' : 'takes the fall'}${pw.a && pw.b ? ' and who takes it' : ''}.</div>`;
+  const los = s.sides.filter((_, i) => i !== s.winner).flat().filter(id => W(id));
+  const row = (k, lbl, ids, cur) => ids.length < 2 ? '' : `<label class="f"><span>${lbl}</span><div class="seg-ctl" role="group" aria-label="${lbl}"><button class="${ids.includes(cur) ? '' : 'on'}" aria-pressed="${!ids.includes(cur)}" data-act="segPin" data-id="${k}:">${ic('dice')} Sim</button>${ids.map(id => `<button class="${cur === id ? 'on' : ''}" aria-pressed="${cur === id}" data-act="segPin" data-id="${k}:${id}">${esc(shortOf(id))}</button>`).join('')}</div></label>`;
+  const a = pw.a ? row('a', pw.a, win, s.scorer) : '', b = pw.b ? row('b', pw.b, los, s.pinned) : '';
+  if (!a && !b) return '';
+  return a + b + `<div class="tiny muted" style="margin:-6px 0 12px">${pw.a && W(s.scorer) && win.includes(s.scorer) ? 'Scoring the fall gives a little extra momentum. ' : ''}${pw.b ? 'The one who takes the fall carries the loss. Their partners lose less. Sim protects your bigger stars.' : ''}</div>`;
+}
 function modalSeg(m) {
   const s = m.draft;
   let body = '';
@@ -11891,6 +11932,7 @@ function modalSeg(m) {
       body += `<label class="f"><span>Blow-off match</span><div class="seg-ctl" role="group" aria-label="Blow-off match"><button class="${bo || planned ? '' : 'on'}" aria-pressed="${!bo && !planned}" data-act="segBlow" data-id="0">Keep it going</button><button class="${bo || planned ? 'on' : ''}" aria-pressed="${bo || planned}" data-act="segBlow" data-id="1">🏁 End the feud here</button></div><div class="tiny muted" style="margin-top:4px">${bo || planned ? 'The feud ends after this match if someone wins clean enough (no DQ or count-out). The payoff is bigger at a big event and after about 3 months of build.' : `${esc(feudCall(st)?.t || '')}`}</div></label>`; }
     if (!st && !mt.ffa) body += storyStartCtl(s);
     if (!mt.ffa) body += `<label class="f"><span>Winner</span><div class="seg-ctl"><button class="${s.winner === -1 || s.winner == null ? 'on' : ''}" data-act="segWin" data-id="-1">🎲 Sim</button>${s.sides.map((side, i) => `<button class="${s.winner === i ? 'on' : ''}" data-act="segWin" data-id="${i}">${side.length ? esc(side.map(shortOf).join(' & ')) : 'Side ' + (i + 1)}</button>`).join('')}<button class="${s.winner === -2 ? 'on' : ''}" data-act="segWin" data-id="-2">🤝 Draw</button></div>${relWarn(s)}${bondWarn(s)}${s.sides.flat().length ? `<div class="tiny muted" style="margin-top:4px">${s.sides.map(side => side.map(W).filter(Boolean).map(w => `${esc(lastName(w))} ${recStr(w)}${w.streak >= 3 ? ' 🔥W' + w.streak : w.streak <= -3 ? ' 🥶L' + -w.streak : ''}`).join(' & ')).filter(Boolean).join(' · ')}</div>` : ''}</label>`;
+    if (!mt.ffa) body += pinEditor(s);
     body += `<label class="f"><span>Gimmick</span><select data-seg="stip">${grp('Gimmicks', Object.keys(STIPS), s.stip)}${grp('Your matches', gmine, s.stip)}</select><div class="tiny muted" style="margin-top:4px">${esc(gm.desc || '')}</div></label>`;
     body += `<button class="link" data-act="matchTypes" style="margin:-4px 0 12px">${ic('pen')} Make your own match</button>`;
     const fcur = finOf(s), F = FINISHES[fcur];
@@ -13309,7 +13351,8 @@ const A = {
   segUp(id) { const c = BK(), i = c.findIndex(x => x.id === id); if (i > 0) { [c[i - 1], c[i]] = [c[i], c[i - 1]]; commit(); } },
   segMain(id) { const c = BK(), i = c.findIndex(x => x.id === id); if (i >= 0) { c.forEach(x => delete x.isMain); c.push(...c.splice(i, 1)); c[c.length - 1].isMain = true; commit('Moved to the main event.'); } },
   segDown(id) { const c = BK(), i = c.findIndex(x => x.id === id); if (i >= 0 && i < c.length - 1) { [c[i + 1], c[i]] = [c[i], c[i + 1]]; commit(); } },
-  segWin(i) { UI.modal.draft.winner = +i; render(); },
+  segWin(i) { const d = UI.modal.draft; if (d.winner !== +i) { delete d.scorer; delete d.pinned; } d.winner = +i; render(); },
+  segPin(v) { const d = UI.modal.draft, [k, id] = String(v).split(':'), key = k === 'a' ? 'scorer' : 'pinned'; if (id) d[key] = id; else delete d[key]; render(); },
   segNst(i) { const d = UI.modal.draft; if (+i) d.nst = d.nst || { k: 'Feud' }; else delete d.nst; render(); },
   segNstK(k) { const d = UI.modal.draft; if (d.nst && STORY_KINDS.includes(k)) d.nst.k = k; render(); },
   segBlow(i) { const d = UI.modal.draft; if (+i) d.blow = true; else { delete d.blow; const st = storyBetween(d.sides?.[0] || [], (d.sides || []).slice(1).flat()); if (st?.plan === 'blow') { delete st.plan; delete st.planWk; } } render(); },
@@ -15984,7 +16027,7 @@ function fixCustomMatch(c) {
 function scrubGame(raw) {
   const ENUMS = { align: ['face', 'heel'], style: STYLES, division: DIVISIONS, kind: ['match', 'promo', 'angle', 'trios'], finish: [...Object.keys(FINISHES), ...Object.keys(OLD_FIN)], ptype: Object.keys(PROMO_TYPES), atype: Object.keys(ANGLE_TYPES), topic: Object.keys(PROMO_TOPICS), tone: Object.keys(PROMO_TONES), loc: Object.keys(SEG_PLACES), span: Object.keys(SEG_LENS), outro: Object.keys(SEG_ENDS) };
   const idMap = new Map(), fixId = v => { v = String(v); if (SAFE_ID.test(v)) return v; if (!idMap.has(v)) idMap.set(v, uid()); return idMap.get(v); };
-  const ID_KEYS = /^(id|wid|sid|titleId|holder|a|b|who|target|sides|winners|contenders|ids|champId|rival|members|ents|pair|adv|tid|won|rh|tms|leader|runin|turn|manager|corner|coId|brand|bid|showId|loan|cutBy|inter|ans|lostTitle)$/;
+  const ID_KEYS = /^(id|wid|sid|scorer|pinned|titleId|holder|a|b|who|target|sides|winners|contenders|ids|champId|rival|members|ents|pair|adv|tid|won|rh|tms|leader|runin|turn|manager|corner|coId|brand|bid|showId|loan|cutBy|inter|ans|lostTitle)$/;
   let budget = 4000000; // values, not characters: a 2,000-wrestler save with years of history needs well over a million
   // a few short keys are ids or numbers almost everywhere but text inside these objects (by the key that holds them):
   // a storyline's own promo lines {a, b}, Dirt Sheet reviews and takes {h, b}, a storyline's one-line summary,
@@ -21132,7 +21175,7 @@ const MUSIC = (() => {
 document.addEventListener('visibilitychange', () => MUSIC.sync());
 
 // ---------- crash safety ----------
-const VERSION = '1.9.138';
+const VERSION = '1.9.139';
 const SUBREDDIT = 'https://www.reddit.com/r/BookItSim/'; // the player community on Reddit
 const subBtn = (cls = 'btn block') => `<a class="${cls}" href="${SUBREDDIT}" target="_blank" rel="noopener noreferrer" data-act="subreddit">${ic('message')} Join r/BookItSim on Reddit</a>`;
 const WHATS_NEW = [
