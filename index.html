@@ -2267,36 +2267,67 @@ const ROSTER_FILE_MAX = 40e6; // a roster file can be bigger: 2000 wrestlers wit
 // The reader is a separate file (lib/tew-import.js, about 1.3 MB), loaded only the first time someone opens a mod.
 let TEWA = null, TEWPICS = null, TEWLOAD = null;
 const loadTew = () => TEWLOAD ||= new Promise((ok, no) => { const sc = document.createElement('script'); sc.src = 'lib/tew-import.js?v=' + VERSION; sc.onload = () => window.BKTEW ? ok(window.BKTEW) : no(); sc.onerror = () => { TEWLOAD = null; no(); }; document.head.append(sc); });
+const RIV_CAP = 12; // the most AI rival companies a world keeps (saves hold no more)
+const rivRoom = () => G ? Math.max(0, RIV_CAP - (G.rivalPromos || []).length) : 0;
+// a roster pack becomes a new AI rival company (its top 120 people)
+function rivalFromPack(pk) {
+  ensureRivals();
+  const p = pk, r = makeRival(p.promo || p.title || 'New Rival', { custom: true });
+  const skipped = importClash(p, 'rival'), skip = new Set(skipped.map(x => nameKey(x.name)));
+  for (const pw of [...p.wrestlers].sort((a, b) => (b.pop ?? 0) - (a.pop ?? 0)).slice(0, 120)) { const k = nameKey(pw.name); if (skip.has(k) || r.roster.some(w => nameKey(w.name) === k)) continue;
+    // an indie star with the same name is that person: they sign with the new company
+    const ex = G.wrestlers.find(w => !w.contract && !w.retired && nameKey(w.name) === k);
+    if (ex) { G.wrestlers = G.wrestlers.filter(x => x !== ex); if (pw.photo) { delete ex.photoGen; delete ex.photoLocal; } Object.assign(ex, pw, { id: ex.id }); r.roster.push(rivWrestler(ex, r)); }
+    else r.roster.push(rivWrestler(fromPack(pw, false), r)); }
+  setRivalChamp(r); G.rivalPromos.push(r); syncRivals();
+  news(`🏢 ${r.name} arrived as a rival promotion with ${r.roster.length} wrestlers.`, 'office');
+  if (skipped.length) news(`${ic('alert')} ${skipped.length} from "${p.title || r.name}" ${skipped.length > 1 ? 'were' : 'was'} left out of ${r.name} because they already work for another company in this world: ${clashTxt(skipped, 30)}.`, 'contract');
+  return { r, skipped };
+}
+// the other companies and indie stars picked from a TEW mod, after your own company is in
+function tewMoreApply(more) {
+  let n = 0, full = 0;
+  for (const p of more.rivals || []) { if (!rivRoom()) { full++; continue; } rivalFromPack(p); n++; }
+  const ind = more.indies ? importPack(more.indies, 'free') : null;
+  return [n ? `${n} rival compan${n > 1 ? 'ies' : 'y'} added.` : '', full ? `${full} didn't fit (a world holds ${RIV_CAP} rivals).` : '', ind ? `${ind.added} indie stars added.` : ''].filter(Boolean).join(' ');
+}
 function tewView(m) {
   const T = m.tew, a = TEWA;
   if (T.busy) return `<div class="card" style="text-align:center;padding:24px"><div class="small">${esc(T.busy)}</div></div>`;
   if (T.pw) return `<p class="small">This mod's database has a password. Type it to open it.</p><label class="f"><span>Password</span><input type="password" id="tewPw" autocomplete="off"></label>
     ${T.err ? `<div class="alert bad" style="margin-top:10px"><span class="ic">${ic('alert')}</span><div class="small">${esc(T.err)}</div></div>` : ''}`;
   if (!a) return '';
-  const opts = [...a.fedList.map(f => [f.id, `${f.name}${f.init ? ' (' + f.init + ')' : ''}: ${f.n}`]), ['all', `Everyone in the mod: ${a.people.length}`], ...(a.freeN ? [['free', `People with no contract: ${a.freeN}`]] : [])];
-  const r = BKTEW_R(m), np = TEWPICS ? window.BKTEW.matched(r, TEWPICS) : 0;
-  const lines = [`${r.ws.length} people, ${r.titles.length} title${r.titles.length === 1 ? '' : 's'}, ${r.teams.length} tag team${r.teams.length === 1 ? '' : 's'}, ${r.factions.length} stable${r.factions.length === 1 ? '' : 's'}.`,
-    ...a.missing.map(x => 'Not found in this mod: ' + x + '.'), ...a.notes, ...r.warn.slice(0, 3)];
-  return `<div class="small" style="margin-bottom:8px"><span class="tag warn">TEST</span> <b>${esc(a.file)}</b></div>
-    <label class="f"><span>Which roster?</span><select data-in="tewFed">${opts.map(([v, l]) => `<option value="${esc(v)}" ${v === T.fed ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
-    <label class="f" style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" data-in="tewDeep" ${T.deep ? 'checked' : ''}> <span>Bring their deep sim skills too</span></label>
+  const room = rivRoom(), nRiv = a.fedList.filter(f => T.pick[f.id] === 'rival').length, P = window.BKTEW.plan(a, T.pick, T.indies);
+  const cnt = x => x ? x.ids.size : 0, nPeople = cnt(P.mine) + P.rivals.reduce((s, x) => s + x.ids.size, 0) + cnt(P.indies);
+  const row = f => { const v = T.pick[f.id] || '';
+    return `<div class="news" style="align-items:center"><span class="sp"><b>${esc(f.name)}</b>${f.init ? ` <span class="tiny muted">${esc(f.init)}</span>` : ''}<div class="tiny muted">${f.n} ${f.n === 1 ? 'person' : 'people'}</div></span>
+      <select data-in="tewPick" data-id="${esc(f.id)}" aria-label="${esc(f.name)}" style="width:auto;min-width:122px"><option value="" ${!v ? 'selected' : ''}>Leave out</option><option value="mine" ${v === 'mine' ? 'selected' : ''}>My company</option>${G ? `<option value="rival" ${v === 'rival' ? 'selected' : ''}>AI rival</option>` : ''}</select></div>`; };
+  const lines = [P.mine ? `Yours: ${P.mine.fed.name}, ${cnt(P.mine)} people.` : 'None picked as your company.',
+    G ? `AI rivals: ${nRiv} of ${room} free spot${room === 1 ? '' : 's'}${P.rivals.length ? `, ${P.rivals.reduce((s, x) => s + Math.min(120, x.ids.size), 0)} people` : ''}.` : '',
+    T.indies ? `Indie stars: ${cnt(P.indies)}.` : '',
+    ...a.missing.map(x => 'Not found in this mod: ' + x + '.'), ...a.notes];
+  return `<div class="small" style="margin-bottom:8px"><span class="tag warn">TEST</span> <b>${esc(a.file)}</b>: ${a.fedList.length} compan${a.fedList.length === 1 ? 'y' : 'ies'}</div>
+    <p class="tiny muted" style="margin-top:0">Pick one as your company${G ? ` and up to ${room} as AI rivals (a world holds ${RIV_CAP} rivals)` : ''}. Leave the rest out.${G ? ` Rivals keep their top 120 people.` : ''}</p>
+    ${G && room > 0 && a.fedList.length > 1 ? `<div class="grid2" style="margin-bottom:8px"><button class="btn" data-act="tewAll" data-id="rival">Fill rival spots</button><button class="btn" data-act="tewAll" data-id="">Clear rivals</button></div>` : ''}
+    <div class="card" style="padding:2px 12px;max-height:46vh;overflow:auto">${a.fedList.map(row).join('')}</div>
+    ${G ? `<label class="f" style="display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" data-in="tewIndies" ${T.indies ? 'checked' : ''}> <span>Everyone else joins as indie stars${a.freeN ? ` (incl. ${a.freeN} with no contract)` : ''}</span></label>` : ''}
+    <label class="f" style="display:flex;gap:8px;align-items:center;margin-top:6px"><input type="checkbox" data-in="tewDeep" ${T.deep ? 'checked' : ''}> <span>Bring their deep sim skills too</span></label>
     <div class="sec" style="margin-top:12px">Photos (optional)</div>
     <p class="tiny muted" style="margin-top:0">Mod pictures come as a separate folder (usually Pictures, with People inside).</p>
-    <button class="btn block" data-act="tewPics">${ic('camera')} ${TEWPICS ? `Pictures folder: ${np} of ${r.ws.length} matched` : 'Choose the pictures folder'}</button>
-    <div class="card" style="margin-top:12px"><div class="tiny muted">${lines.map(esc).join('<br>')}</div></div>
-    <p class="tiny muted" style="margin-top:10px">Ratings are worked out from the mod's skills, so they're close but not exact. Mods belong to the people who made them: ask the maker before sharing a converted roster in Community.</p>`;
+    <button class="btn block" data-act="tewPics">${ic('camera')} ${TEWPICS ? `Pictures folder: ${TEWPICS.size} pictures` : 'Choose the pictures folder'}</button>
+    <div class="card" style="margin-top:12px"><div class="tiny muted">${lines.filter(Boolean).map(esc).join('<br>')}</div></div>
+    <p class="tiny muted" style="margin-top:10px">Ratings are worked out from the mod's skills, so they're close but not exact. Rival companies don't bring their titles. Mods belong to the people who made them: ask the maker before sharing a converted roster in Community.</p>${nPeople ? '' : ''}`;
 }
 async function tewRead(f, pw) {
   const m = UI.modal; if (!m) return;
-  m.tew = { f, fed: '', deep: true, busy: 'Opening the mod...' }; render();
+  m.tew = { f, pick: {}, deep: true, busy: 'Opening the mod...' }; render();
   let lib; try { lib = await loadTew(); } catch (e) { m.tew = null; render(); return toast('The TEW importer could not load. Check your connection and try again.'); }
-  try { TEWA = await lib.open(f, pw); TEWPICS = null; m.tew = { f, fed: TEWA.fedList[0]?.id || 'all', deep: true }; }
+  try { TEWA = await lib.open(f, pw); TEWPICS = null; m.tew = { f, pick: TEWA.fedList[0] ? { [TEWA.fedList[0].id]: 'mine' } : {}, indies: false, deep: true }; }
   catch (e) { TEWA = null; const pwd = /password|decrypt|encrypt/i.test(e?.message || '');
     if (pwd) m.tew = { f, pw: true, err: pw ? 'That password did not work.' : '' };
     else { m.tew = null; toast(e?.message === 'notdb' ? 'That is not a TEW database. Pick the .mdb or .db file in the mod folder.' : 'That mod could not be read: ' + String(e?.message || e).slice(0, 120)); } }
   if (UI.modal === m) render();
 }
-const BKTEW_R = m => window.BKTEW.build(TEWA, { fed: m.tew.fed, deep: m.tew.deep });
 const RT_SHOW = 200000; // a file bigger than this isn't put in the paste box, where it would make every redraw slow
 const SLOTS = 3, KEY = n => 'ringsideBooker.slot' + n, META = 'ringsideBooker.meta';
 const ls = {
@@ -13261,6 +13292,7 @@ const A = {
     const d = UI.modal.draft, name = String(d.name || '').trim().slice(0, 40); if (!name) return toast('Give it a name.');
     ensureRivals();
     let r = d.id && RV(d.id);
+    if (!r && !rivRoom()) return toast(`A world can have up to ${RIV_CAP} rival companies.`);
     if (!r) { r = makeRival(name, { custom: true }); G.rivalPromos.push(r); fillRival(r, +d.size || 0); news(`🏢 ${name} opened as a rival promotion.`, 'office'); }
     r.name = name; r.short = (String(d.short || '').trim() || abbr(name)).slice(0, 5); r.show = String(d.show || '').trim().slice(0, 40) || r.show;
     r.color = safeColor(d.color) || r.color; r.prestige = clamp(+d.prestige || 40, 1, 100);
@@ -14864,6 +14896,7 @@ function modalRoster(m) {
       ${parsed.titles?.length ? `<div class="belt-row" style="display:flex;gap:6px;overflow-x:auto;margin-top:8px">${parsed.titles.map(t => titleArt(t, 'belt-sm')).join('')}</div>` : ''}
       ${nT || parsed.titles?.length ? `<div class="tiny muted" style="margin-top:6px">${[nT ? `${nT} tag team${nT > 1 ? 's and factions' : ' or faction'} come with them, except in a rival promotion` : '', parsed.titles?.length ? `The titles${nP ? ` and ${nP} belt photo${nP > 1 ? 's' : ''}` : ''} come in when you replace your roster${nP ? '. A title with the same name as one of yours picks up its photo' : ''}` : ''].filter(Boolean).join('. ')}.</div>` : ''}
       ${cl.length ? `<div class="alert" style="margin-top:10px"><span class="ic">${ic('alert')}</span><div class="small"><b>${go > 0 ? `${cl.length} already work${cl.length > 1 ? '' : 's'} for another company in this world, so ${cl.length > 1 ? 'they' : 'that one'} will be left out.` : `${n > 1 ? 'All of them already work' : 'Already works'} for another company in this world.`}</b> One person can only be in one company at a time.<div class="tiny muted" style="margin-top:4px">${esc(clashTxt(cl, 20))}</div></div></div>` : ''}
+      ${m.tewMore ? `<div class="alert" style="margin-top:10px"><span class="ic">${ic('layers')}</span><div class="small">Also coming from the TEW mod: ${[m.tewMore.rivals.length ? `${m.tewMore.rivals.length} AI rival compan${m.tewMore.rivals.length > 1 ? 'ies' : 'y'}` : '', m.tewMore.indies ? `${m.tewMore.indies.wrestlers.length} indie stars` : ''].filter(Boolean).join(' and ')}.</div></div>` : ''}
       <div class="sec" style="margin-top:12px">How should they join?</div>
       <div class="list">${modes.filter(x => G || x[0] !== 'rival').map(([k, l, dsc]) => `<button class="pick ${m.mode === k ? 'sel' : ''}" data-act="rtMode" data-id="${k}"><span class="ck">${m.mode === k ? '✓' : ''}</span><div><b>${l}</b><div class="tiny muted">${dsc}</div></div></button>`).join('')}</div>
       <details class="rt-list" style="margin-top:12px"><summary class="small"><b>See who's in it</b> ▾</summary>
@@ -16187,7 +16220,7 @@ function scrubGame(raw) {
   if (!g.cos.length) delete g.cos; else g.coId ||= uid();
   for (const k of ['news', 'todos', 'bigEvents', 'rivals']) if (!Array.isArray(g[k])) delete g[k];
   if (g.dirt !== undefined) { const D = g.dirt; if (!D || typeof D !== 'object' || !Array.isArray(D.list)) delete g.dirt; else { D.list = D.list.filter(x => x && typeof x === 'object' && !Array.isArray(x) && +x.no > 0).slice(0, DIRT_KEEP); D.n = Math.max(+D.n || 0, ...D.list.map(x => +x.no)); D.seen = +D.seen || 0; } }
-  if (g.rivalPromos !== undefined) g.rivalPromos = (Array.isArray(g.rivalPromos) ? g.rivalPromos : []).filter(r => r && r.id).slice(0, 12).map(r => ({ ...r, name: r.name || 'Rival', short: r.short || 'RIV', show: r.show || 'Weekly Show', hist: Array.isArray(r.hist) ? r.hist.slice(-12) : [],
+  if (g.rivalPromos !== undefined) g.rivalPromos = (Array.isArray(g.rivalPromos) ? g.rivalPromos : []).filter(r => r && r.id).slice(0, RIV_CAP).map(r => ({ ...r, name: r.name || 'Rival', short: r.short || 'RIV', show: r.show || 'Weekly Show', hist: Array.isArray(r.hist) ? r.hist.slice(-12) : [],
     roster: (Array.isArray(r.roster) ? r.roster : []).filter(w => w && w.id && w.name).slice(0, CO_ROSTER_MAX).map(w => ({ ...w, contract: null, align: w.align === 'heel' ? 'heel' : 'face', style: STYLES.includes(w.style) ? w.style : 'Brawler', pop: clamp(+w.pop || 30, 0, 100), ring: clamp(+w.ring || 40, 0, 100), mic: clamp(+w.mic || 40, 0, 100), cha: clamp(+w.cha || 40, 0, 100), stam: clamp(+w.stam || 50, 0, 100) })) }));
   if (!g.settings || typeof g.settings !== 'object' || Array.isArray(g.settings)) g.settings = {};
   for (const k of ['injuries', 'finances', 'contracts', 'organic', 'aging', 'shared']) if (k in g.settings) g.settings[k] = g.settings[k] !== false;
@@ -16798,7 +16831,7 @@ const CREATOR_ACTIONS = {
   rtPlace() { const ws = G.wrestlers.filter(w => !w.photo); if (!ws.length) return; confirmBox('New faces for everyone?', `The ${ws.length} wrestlers without a photo get a new random pixel face. Faces you made in the editor are replaced too.`, 'New faces', () => { for (const w of ws) w.look = faceRandom(Math.random(), looksWomen(w), true); UI.modal = { type: 'rtools', tab: 'photos' }; commit(`${ws.length} new face${ws.length > 1 ? 's' : ''}.`); }); },
   rtPhotosOff() { confirmBox('Remove imported photos?', 'Wrestlers with a photo from the mass import go back to their pixel face or initials. Other photos stay.', 'Remove', () => { for (const w of G.wrestlers) if (w.photoLocal) { w.photo = ''; delete w.photoLocal; } UI.modal = { type: 'rtools', tab: 'photos' }; commit('Removed.'); }, true); },
   rtParse() { const m = UI.modal, v = document.getElementById('rtIn').value; if (v.trim() || !(m.file && m.text?.length > RT_SHOW)) { m.text = v; m.file = ''; } const r = parseImport(m.text); m.parsed = r.pack || null; m.error = r.error || ''; render(); rtTop(); },
-  rtBack() { const m = UI.modal; if (m.fromLib) return A.library(); m.parsed = null; m.error = ''; render(); rtTop(); },
+  rtBack() { const m = UI.modal; if (m.fromLib) return A.library(); m.parsed = null; m.tewMore = null; m.error = ''; render(); rtTop(); },
   tewOpen() {
     const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.mdb,.accdb,.db,.sqlite,.sqlite3';
     inp.onchange = () => { const f = inp.files[0]; if (f) tewRead(f); };
@@ -16811,18 +16844,29 @@ const CREATOR_ACTIONS = {
     inp.onchange = () => { const m = UI.modal; if (!m?.tew || !inp.files.length) return; TEWPICS = window.BKTEW.pictures(inp.files); if (!TEWPICS.size) { TEWPICS = null; toast('No pictures (jpg, png, gif) in that folder.'); } render(); };
     inp.click();
   },
+  tewAll(k) { const m = UI.modal, T = m?.tew; if (!T || !TEWA) return; let room = rivRoom();
+    for (const f of TEWA.fedList) { if (T.pick[f.id] === 'mine') continue; if (k === 'rival') { if (T.pick[f.id] === 'rival') room--; } else if (T.pick[f.id] === 'rival') delete T.pick[f.id]; }
+    if (k === 'rival') for (const f of TEWA.fedList) { if (room <= 0) break; if (!T.pick[f.id]) { T.pick[f.id] = 'rival'; room--; } }
+    render(); },
   async tewGo() {
     const m = UI.modal, T = m?.tew; if (!T || !TEWA) return;
-    const r = BKTEW_R(m), f = TEWA.fedList.find(x => x.id === T.fed), name = f ? f.name : TEWA.file.replace(/\.\w+$/, '');
-    let ph = null;
-    if (TEWPICS) { T.busy = 'Adding photos...'; render(); ph = await window.BKTEW.photos(r, TEWPICS, ROSTER_FILE_MAX * 0.95, (i, n) => { if (UI.modal === m) { T.busy = `Adding photos: ${i} of ${n}`; render(); } }); }
+    const B = window.BKTEW, P = B.plan(TEWA, T.pick, T.indies), mk = (x, fed) => B.build(TEWA, { fed, ids: x.ids, deep: T.deep });
+    const parts = [...(P.mine ? [{ k: 'mine', r: mk(P.mine, P.mine.fed.id), name: P.mine.fed.name }] : []), ...P.rivals.map(x => ({ k: 'rival', r: mk(x, x.fed.id), name: x.fed.name })), ...(P.indies ? [{ k: 'free', r: mk(P.indies, 'free'), name: TEWA.file.replace(/\.\w+$/, '') + ' indie stars' }] : [])];
+    if (!parts.length) return toast('Pick at least one company, or turn on indie stars.');
+    for (const x of parts) if (x.k === 'rival') x.r.ws = x.r.ws.sort((a, b) => (b.pop ?? 0) - (a.pop ?? 0)).slice(0, 120); // a rival keeps its top 120
+    let ph = { added: 0, left: 0, used: 0 };
+    if (TEWPICS) { T.busy = 'Adding photos...'; render();
+      for (const x of parts) { const q = await B.photos(x.r, TEWPICS, ROSTER_FILE_MAX * 0.95, (i, n) => { if (UI.modal === m) { T.busy = `Adding photos for ${x.name}: ${i} of ${n}`; render(); } }, ph.used); ph = { added: ph.added + q.added, left: ph.left + q.left, used: q.used }; } }
     if (UI.modal !== m) return;
-    const pack = cleanPack(window.BKTEW.toPack(r, name + ' (from TEW)', name));
+    const packs = parts.map(x => ({ k: x.k, pack: cleanPack(B.toPack(x.r, x.name + (x.k === 'free' ? '' : ' (from TEW)'), x.name)) })).filter(x => x.pack);
     T.busy = '';
-    if (!pack) { toast('Nobody to import from that roster.'); render(); return; }
-    m.tew = null; m.parsed = pack; m.error = ''; m.text = ''; m.file = '';
-    if (ph?.left) toast(`${ph.added} photos added. ${ph.left} more didn't fit, so the least popular went without.`);
-    TEWA = null; TEWPICS = null; render(); rtTop();
+    if (ph.left) toast(`${ph.added} photos added. ${ph.left} more didn't fit, so the least popular went without.`);
+    const mine = packs.find(x => x.k === 'mine'), more = { rivals: packs.filter(x => x.k === 'rival').map(x => x.pack), indies: packs.find(x => x.k === 'free')?.pack || null };
+    TEWA = null; TEWPICS = null;
+    if (mine) { m.tew = null; m.parsed = mine.pack; m.tewMore = more.rivals.length || more.indies ? more : null; m.error = ''; m.text = ''; m.file = ''; render(); rtTop(); return; }
+    m.tew = null; render();
+    const say = [more.rivals.length ? `${more.rivals.length} rival compan${more.rivals.length > 1 ? 'ies' : 'y'}` : '', more.indies ? `${more.indies.wrestlers.length} indie stars` : ''].filter(Boolean).join(' and ');
+    confirmBox('Add them to your world?', `This adds ${say}. Your own roster stays as it is.`, 'Add them', () => { const t = tewMoreApply(more); UI.modal = null; UI.tab = more.rivals.length ? 'office' : 'roster'; if (more.rivals.length) UI.faTab = 'rivals'; commit(t); });
   },
   rtFile() { const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.json,.txt,.csv,.tsv,application/json,text/*'; inp.onchange = () => { const f = inp.files[0]; if (!f) return; if (f.size > ROSTER_FILE_MAX) return toast('That file is too big to import.'); f.text().then(t => { UI.modal.text = t; UI.modal.file = f.name; const r = parseImport(t); UI.modal.parsed = r.pack || null; UI.modal.error = r.error || ''; render(); rtTop(); }); }; inp.click(); },
   fitPayOpen() { UI.modal = { type: 'fitPay', pct: 75, all: false }; render(); },
@@ -16845,20 +16889,12 @@ const CREATOR_ACTIONS = {
   rtMode(k) { UI.modal.mode = k; render(); },
   rtImport() {
     const m = UI.modal;
+    const more = m.tewMore;
     if (m.mode === 'rival') {
-      ensureRivals();
-      const p = m.parsed, r = makeRival(p.promo || p.title || 'New Rival', { custom: true });
-      const skipped = importClash(p, 'rival'), skip = new Set(skipped.map(x => nameKey(x.name)));
-      for (const pw of p.wrestlers.slice(0, 120)) { const k = nameKey(pw.name); if (skip.has(k) || r.roster.some(w => nameKey(w.name) === k)) continue;
-        // an indie star with the same name is that person: they sign with the new company
-        const ex = G.wrestlers.find(w => !w.contract && !w.retired && nameKey(w.name) === k);
-        if (ex) { G.wrestlers = G.wrestlers.filter(x => x !== ex); if (pw.photo) { delete ex.photoGen; delete ex.photoLocal; } Object.assign(ex, pw, { id: ex.id }); r.roster.push(rivWrestler(ex, r)); }
-        else r.roster.push(rivWrestler(fromPack(pw, false), r)); }
-      setRivalChamp(r); G.rivalPromos.push(r); syncRivals();
-      news(`🏢 ${r.name} arrived as a rival promotion with ${r.roster.length} wrestlers.`, 'office');
-      if (skipped.length) news(`${ic('alert')} ${skipped.length} from "${p.title || r.name}" ${skipped.length > 1 ? 'were' : 'was'} left out of ${r.name} because they already work for another company in this world: ${clashTxt(skipped, 30)}.`, 'contract');
-      UI.tab = 'office'; UI.faTab = 'rivals'; UI.modal = { type: 'rival', id: r.id }; return commit(`${r.name} is now a rival.${skipped.length ? ` ${skipped.length} already at other companies were left out.` : ''}`);
-    } const go = () => { const r = importPack(m.parsed, m.mode); UI.modal = null; UI.tab = 'roster';
+      if (!rivRoom()) return toast(`A world can have up to ${RIV_CAP} rival companies.`);
+      const { r, skipped } = rivalFromPack(m.parsed), extra = more ? ' ' + tewMoreApply(more) : '';
+      UI.tab = 'office'; UI.faTab = 'rivals'; UI.modal = { type: 'rival', id: r.id }; return commit(`${r.name} is now a rival.${skipped.length ? ` ${skipped.length} already at other companies were left out.` : ''}${extra}`);
+    } const go = () => { const r = importPack(m.parsed, m.mode), extra = more ? ' ' + tewMoreApply(more) : ''; UI.modal = null; UI.tab = 'roster';
       const o = MON() && CON() && m.mode !== 'free' ? weekOutlook() : null, over = o && o.net < 0 && r.added >= 5;
       if (over) { news(`${ic('alert')} Payroll is now ${money(o.payroll)} a week, more than a normal week brings in. Fit it to your budget in Office → Money.`, 'office');
         try { asstText('Payroll is over budget', `Boss, that import puts payroll at ${money(o.payroll)} a week, and a normal week brings in ${money(o.income)}. A month in the red and an investor takes over the books. Fit payroll in Office → Money${G.fans < BUDGETS.major.fans ? ', or start this roster as a Major promotion (New company → budget step), which is made for big rosters' : ''}.`); } catch (e) { } }
@@ -20998,7 +21034,11 @@ document.addEventListener('change', e => {
   if (el.dataset.in) {
     const k = el.dataset.in;
     if (k === 'rosterSort') { UI.rosterSort = el.value; render(); }
-    else if (k === 'tewFed' && UI.modal?.tew) { UI.modal.tew.fed = el.value; render(); }
+    else if (k === 'tewPick' && UI.modal?.tew) { const T = UI.modal.tew, id = el.dataset.id, v = el.value;
+      if (v === 'rival' && T.pick[id] !== 'rival' && Object.values(T.pick).filter(x => x === 'rival').length >= rivRoom()) { toast(`A world can have up to ${RIV_CAP} rival companies.`); render(); return; }
+      if (v === 'mine') for (const k2 of Object.keys(T.pick)) if (T.pick[k2] === 'mine') delete T.pick[k2];
+      if (v) T.pick[id] = v; else delete T.pick[id]; render(); }
+    else if (k === 'tewIndies' && UI.modal?.tew) { UI.modal.tew.indies = el.checked; render(); }
     else if (k === 'tewDeep' && UI.modal?.tew) { UI.modal.tew.deep = el.checked; render(); }
     else if (k === 'rbWho' && UI.modal?.type === 'records') { UI.modal.wid = el.value; render(); }
     else if ((k === 'buzzW' || k === 'buzzR') && UI.modal?.type === 'buzz') { UI.modal[k === 'buzzW' ? 'wid' : 'rid'] = el.value; render(); }
@@ -21265,7 +21305,7 @@ const MUSIC = (() => {
 document.addEventListener('visibilitychange', () => MUSIC.sync());
 
 // ---------- crash safety ----------
-const VERSION = '1.9.141';
+const VERSION = '1.9.142';
 const SUBREDDIT = 'https://www.reddit.com/r/BookItSim/'; // the player community on Reddit
 const subBtn = (cls = 'btn block') => `<a class="${cls}" href="${SUBREDDIT}" target="_blank" rel="noopener noreferrer" data-act="subreddit">${ic('message')} Join r/BookItSim on Reddit</a>`;
 const WHATS_NEW = [
