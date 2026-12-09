@@ -12104,6 +12104,18 @@ function pickControls(p, s, divs, brandF) {
   // search with the sort beside it, then alignment, division and brand chips, then status chips
   return [`<div class="row" style="margin-bottom:8px;gap:6px"><input type="search" placeholder="Search" aria-label="Search wrestlers" value="${esc(p.q || '')}" data-in="pickQ" style="flex:1;min-width:0">${pickSortSel(s)}${revBtn('pick', 'wrestler')}</div>`, `<div class="filters">${alignC}${divC}${brandC}</div><div class="filters" style="flex-wrap:wrap">${stC}</div>`];
 }
+// tag booking: once someone is picked for a side with room left, their partners come next.
+// Tag/trios partners first (a team that fits the side before a bigger one), then faction mates.
+function pickMates(p) {
+  const m = new Map();
+  if (UI.modal?.type !== 'seg' || !(p.f || '').startsWith('side') || p.max < 2 || !p.sel.length || p.sel.length >= p.max) return m;
+  const add = (id, rank, label) => { if (p.sel.includes(id) || p.others.has(id)) return; const o = m.get(id); if (!o || rank < o.rank) m.set(id, { rank, label }); };
+  p.sel.forEach(sid => {
+    (G.teams || []).filter(t => t.members.includes(sid)).forEach(t => liveMembers(t).forEach(w => add(w.id, t.members.length <= p.max ? 0 : 1, (isTrios(t) ? 'Trios partner' : 'Tag partner') + ' · ' + t.name)));
+    factionsOfW(sid).forEach(f => liveMembers(f).forEach(w => add(w.id, 2, 'Faction mate · ' + f.name)));
+  });
+  return m;
+}
 function renderPicker() {
   const p = UI.picker; if (!p) { lastPickerOpen = false; return ''; }
   const anim = !lastPickerOpen; lastPickerOpen = true;
@@ -12122,6 +12134,7 @@ function renderPicker() {
   if (q) list = list.filter(w => (w.name + ' ' + w.nick + ' ' + w.style).toLowerCase().includes(q));
   const divs = DIVISIONS.filter(d => list.some(w => (w.division || 'Open') === d)), total = list.length;
   if (p.div && !divs.includes(p.div)) p.div = '';
+  const unf = list;
   list = list.filter(w => pickPass(p, w, onCard));
   // suggest story rivals and opposite-alignment opponents of whoever is already in the segment
   const opp = [...inDraft].map(W).filter(Boolean);
@@ -12130,15 +12143,24 @@ function renderPicker() {
   const score = w => (rival.has(w.id) ? 3 : 0) + (opp.length && opp.every(o => sameDiv(o, w)) ? 2 : 0) + (oppAlign && w.align === oppAlign ? 1 : 0);
   const srt = PICK_SORTS().some(([k]) => k === UI.pickSort) ? UI.pickSort : 'fit';
   list.sort(pickSortFn(srt, score, onCard));
+  // partners of whoever is picked jump to the top, under the picks themselves, even past the filters
+  const mates = pickMates(p);
+  if (mates.size) {
+    const have = new Set(list.map(w => w.id));
+    list = list.concat(unf.filter(w => mates.has(w.id) && !have.has(w.id)));
+    const top = w => p.sel.includes(w.id) ? 0 : mates.has(w.id) ? 1 + mates.get(w.id).rank + (w.injury > 0 ? 3 : 0) : 9;
+    list = list.map((w, i) => [w, i]).sort((a, b) => top(a[0]) - top(b[0]) || a[1] - b[1]).map(x => x[0]);
+  }
   const [ctlSearch, ctlChips] = pickControls(p, srt, divs, brandF);
   const body = `${ctlSearch}
    ${gTab ? `<div class="seg-ctl" style="margin-bottom:10px"><button class="${gOn ? '' : 'on'}" data-act="pickTab" data-id="roster" aria-pressed="${!gOn}">🤼 Roster (${signed().length})</button><button class="${gOn ? 'on' : ''}" data-act="pickTab" data-id="guests" aria-pressed="${gOn}">💰 Per appearance (${nG})</button></div>` : ''}
    ${ctlChips}
    ${UI.modal?.type === 'seg' && p.max >= 2 && p.f !== 'ents' && !q ? (() => { const ts = (G.teams || []).filter(t => liveMembers(t).length >= 2 && (!isTrios(t) || p.max >= 3)), fs = (G.factions || []).filter(f => liveMembers(f).length >= 2); return ts.length || fs.length ? `<div class="tiny muted" style="margin-bottom:4px">Teams and factions</div><div class="filters">${ts.map(t => `<button data-act="pickTeam" data-id="${t.id}">👥 ${esc(t.name)}${isTrios(t) ? ' (trios)' : ''}</button>`).join('')}${fs.map(f => `<button data-act="pickFaction" data-id="${f.id}">👑 ${esc(f.name)}</button>`).join('')}</div>` : ''; })() : ''}
    <div class="tiny muted" style="margin-bottom:4px">Pick up to ${p.max}. ${p.sel.length} selected.${pickNF(p) ? ` Showing ${list.length} of ${total}. <button class="link" data-act="pickClear">Clear filters</button>` : ''}${gOn ? ' Paid per show, not weekly. You pay their fee only when they appear. Promos and angles cost a tenth, and a remote promo is free once they like you.' : ''}</div>
+   ${mates.size ? `<div class="tiny muted pick-mates" style="margin:2px 0 2px">${ic('users')} ${esc(andList(p.sel.map(shortOf)))}'s partners are up top. ${p.max - p.sel.length} more to pick for this side.</div>` : ''}
    ${list.map(w => { const g = gOn && guestDeal(w.id, UI.selWeek), sel = p.sel.includes(w.id), other = inDraft.has(w.id), dTag = UI.modal?.type === 'seg' ? datesTag(w) : '', dOut = !!dTag && !sel && !onCard.has(w.id) && datesOut(w); const flags = [w.injury > 0 ? '🩹 injured' : '', dTag, w.fatigue >= 60 ? '😮‍💨 tired' : '', onCard.has(w.id) ? '📋 already on card' : '', brandF && !onBrand(w) ? brandName(brandOf(w)) : '', other ? 'in this segment' : '', titlesOf(w.id).length ? '🏆' : '', storiesOf(w.id).length ? '🔥 ' + storiesOf(w.id).map(s => s.title).join(', ') : ''].filter(Boolean).join(' · ');
      const tmLock = !sel && UI.modal?.type === 'editTeam' && otherTeamOf(w.id, UI.modal.draft.id, UI.modal.draft.kind);
-     return `<button class="pick ${sel ? 'sel' : ''} ${w.injury > 0 || other || tmLock || dOut ? 'dis' : ''}" data-act="pickTog" data-id="${w.id}"><span class="ck">${sel ? '✓' : ''}</span>${av(w, 32)}<div class="main" style="flex:1;min-width:0"><div class="t" style="font-weight:650">${nm(w.id)} <span class="tiny muted">${esc(w.style)}</span></div><div class="tiny muted">${tmLock ? `<span style="color:var(--warn)">👥 In ${esc(tmLock.name)}</span> · ` : ''}${rival.has(w.id) ? '<span class="sugg">⭐ Story rival</span> ' : ''}${isNW(w) ? `<b>${ROLES[roleOf(w)].ic} ${ROLES[roleOf(w)].n}</b> · ` : ''}OVR <b>${overall(w)}</b>${pickStat(srt, w)} · <b>${recStr(w)}</b>${w.streak >= 3 ? ' 🔥W' + w.streak : w.streak <= -3 ? ' 🥶L' + -w.streak : ''} · Pop ${Math.round(w.pop)} · Ring ${w.ring} · Mic ${w.mic}${srt !== 'fresh' && w.fatigue >= 30 && w.fatigue < 60 ? ' · Fatigue ' + Math.round(w.fatigue) : ''}${flags ? ' · ' + esc(flags) : ''}${g ? ` · <span class="tag ${g.excl ? 'gold' : ''} pa-t">${g.excl ? 'Exclusive' : 'Non-exclusive'}</span> · ${w.retired ? 'Legend · ' : ''}until wk ${g.until}` : ''}</div></div>${g ? `<span class="pa-fee">${money(g.fee)}<small>/show</small></span>` : ''}</button>`; }).join('') || `<div class="empty">${gOn && !q && !total ? 'No one on a per-appearance deal yet. Sign one from Office → Indie Stars.' : `Nobody matches.${pickNF(p) ? ' <button class="link" data-act="pickClear">Clear filters</button>' : ''}`}</div>`}
+     return `<button class="pick ${sel ? 'sel' : ''} ${w.injury > 0 || other || tmLock || dOut ? 'dis' : ''}" data-act="pickTog" data-id="${w.id}"><span class="ck">${sel ? '✓' : ''}</span>${av(w, 32)}<div class="main" style="flex:1;min-width:0"><div class="t" style="font-weight:650">${nm(w.id)} <span class="tiny muted">${esc(w.style)}</span></div><div class="tiny muted">${tmLock ? `<span style="color:var(--warn)">👥 In ${esc(tmLock.name)}</span> · ` : ''}${mates.has(w.id) ? `<span class="sugg">${ic('users')} ${esc(mates.get(w.id).label)}</span> · ` : ''}${rival.has(w.id) ? '<span class="sugg">⭐ Story rival</span> ' : ''}${isNW(w) ? `<b>${ROLES[roleOf(w)].ic} ${ROLES[roleOf(w)].n}</b> · ` : ''}OVR <b>${overall(w)}</b>${pickStat(srt, w)} · <b>${recStr(w)}</b>${w.streak >= 3 ? ' 🔥W' + w.streak : w.streak <= -3 ? ' 🥶L' + -w.streak : ''} · Pop ${Math.round(w.pop)} · Ring ${w.ring} · Mic ${w.mic}${srt !== 'fresh' && w.fatigue >= 30 && w.fatigue < 60 ? ' · Fatigue ' + Math.round(w.fatigue) : ''}${flags ? ' · ' + esc(flags) : ''}${g ? ` · <span class="tag ${g.excl ? 'gold' : ''} pa-t">${g.excl ? 'Exclusive' : 'Non-exclusive'}</span> · ${w.retired ? 'Legend · ' : ''}until wk ${g.until}` : ''}</div></div>${g ? `<span class="pa-fee">${money(g.fee)}<small>/show</small></span>` : ''}</button>`; }).join('') || `<div class="empty">${gOn && !q && !total ? 'No one on a per-appearance deal yet. Sign one from Office → Indie Stars.' : `Nobody matches.${pickNF(p) ? ' <button class="link" data-act="pickClear">Clear filters</button>' : ''}`}</div>`}
    ${gOn ? `<button class="btn block" style="margin-top:10px" data-act="localTalent">+ Book local enhancement talent (${money(100)}–${money(250)})</button><div class="tiny muted" style="margin-top:6px">A local wrestler for one month, non-exclusive. Good for squash matches that make your stars look strong.</div>` : ''}`;
   return modal('Choose wrestlers', body, `<button class="btn pri" data-act="pickDone">Done (${p.sel.length})</button>`, { cls: 'picker-bg', closeAct: 'pickDone', anim });
 }
@@ -13625,7 +13647,13 @@ const A = {
     if (i < 0 && UI.modal?.type === 'editTeam') { const t = otherTeamOf(id, UI.modal.draft.id, UI.modal.draft.kind); if (t) return toast(`${nameOf(id)} is already in ${t.name}. A wrestler can only be in one ${isTrios(t) ? 'trios team' : 'tag team'}. Split up ${t.name} or remove ${pn(id).them} from it first.`); }
     if (i >= 0) p.sel.splice(i, 1);
     else { if (p.sel.length >= p.max) { if (p.max === 1) p.sel = []; else return toast('Maximum ' + p.max + ' here.'); } p.sel.push(id); }
+    // a full match side moves straight on to the next one, the same as a singles pick does
+    const side = UI.modal?.type === 'seg' && p.f.startsWith('side');
+    if (side && i < 0 && p.sel.length === p.max) return A.pickDone();
     const sc = document.querySelector('.picker-bg .mb')?.scrollTop; render(); const el = document.querySelector('.picker-bg .mb'); if (el) el.scrollTop = sc;
+    // picked someone with partners? scroll up so the next tap can be a teammate
+    const hd = i < 0 && el && document.querySelector('.picker-bg .pick-mates');
+    if (hd) el.scrollTop += hd.getBoundingClientRect().top - el.getBoundingClientRect().top - 8;
     if (p.max === 1 && p.sel.length === 1) A.pickDone();
   },
   setMgr() { A.pickFor('manager'); },
@@ -21305,7 +21333,7 @@ const MUSIC = (() => {
 document.addEventListener('visibilitychange', () => MUSIC.sync());
 
 // ---------- crash safety ----------
-const VERSION = '1.9.142';
+const VERSION = '1.9.143';
 const SUBREDDIT = 'https://www.reddit.com/r/BookItSim/'; // the player community on Reddit
 const subBtn = (cls = 'btn block') => `<a class="${cls}" href="${SUBREDDIT}" target="_blank" rel="noopener noreferrer" data-act="subreddit">${ic('message')} Join r/BookItSim on Reddit</a>`;
 const WHATS_NEW = [
