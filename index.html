@@ -6613,14 +6613,27 @@ function nxBlock(w) {
     ${w.gigs && !PER() ? `<div class="row small" style="margin-top:8px"><span class="sp muted">Outside dates so far</span><b>${w.gigs}</b></div>` : ''}</div>`;
 }
 // Indie Stars: wrestlers on non-exclusive deals with AI companies. Sign them non-exclusive too, if you're not bigger.
+// Your own non-exclusive wrestlers stay listed here too: this company's, and your other companies' (G.cos).
+function nxMine() {
+  const out = signed().filter(w => nxOn(w) && !w.retired && !w.rip).map(w => ({ w, c: null }));
+  for (const c of G.cos || []) for (const w of c.roster || []) if (w?.contract?.nx != null && !w.retired && !w.rip) out.push({ w, c });
+  return out.sort((a, b) => !!a.c - !!b.c || b.w.pop - a.w.pop);
+}
+function nxMineItem({ w, c }) {
+  const xs = c ? [] : nxCos(w), also = xs.length ? ` · also with ${xs.map(x => esc(x.r.name)).join(', ')}` : '';
+  if (!c) return wItem(w, 'openW', `<b>yours</b> since week ${w.contract.nxWk ?? '?'}${also}`);
+  return `<div class="item">${av(w)}<div class="main"><div class="t">${esc(w.name)}</div><div class="d">OVR <b>${overall(w)}</b> · ${esc(w.style)} · Pop ${Math.round(w.pop)} · with your company <b>${esc(c.promo?.name || '')}</b>. Book ${pn(w).them} there: your own companies can't share one wrestler yet.</div><div class="row wrap" style="gap:4px;margin-top:4px">${wTags(w)}</div></div></div>`;
+}
 function nxList() {
   if (!CON()) return '';
-  const pool = nxPool(); if (!pool.length) return '';
+  const pool = nxPool(), mine = nxMine(); if (!pool.length && !mine.length) return '';
   const ok = pool.filter(x => x.ok), no = pool.filter(x => !x.ok), n = UI.nxAll ? 99 : 6, on = sharedOn();
-  return `<div class="sec">${ic('briefcase')} On non-exclusive deals (${pool.length})</div><div class="small muted" style="margin-bottom:8px">${on ? `Signed by small companies that share talent. You can sign ${ok.length ? 'them' : 'them once your company is no bigger than theirs'} non-exclusive too, for a lot less. Their deal came first, so they get ${ok.length ? 'them' : 'them'} on a double booking.` : 'Signed by small companies that share talent. Your company doesn\'t share talent: turn it on in Menu → Settings → Money &amp; contracts.'}</div>
+  const mineHtml = mine.length ? `<div class="small muted" style="margin-bottom:8px">Your non-exclusive wrestlers stay listed as indie stars, so other small companies can sign them too. Your deal came first, so your shows come first.</div><div class="list" style="margin-bottom:12px">${mine.slice(0, UI.nxAll ? 999 : 6).map(nxMineItem).join('')}</div>` : '';
+  if (!pool.length) return `<div class="sec">${ic('briefcase')} On non-exclusive deals (${mine.length})</div>${mineHtml}${mine.length > 6 && !UI.nxAll ? `<button class="btn block sm" style="margin:-4px 0 12px" data-act="nxAll">Show all ${mine.length}</button>` : ''}`;
+  return `<div class="sec">${ic('briefcase')} On non-exclusive deals (${pool.length + mine.length})</div>${mineHtml}<div class="small muted" style="margin-bottom:8px">${on ? `Signed by small companies that share talent. You can sign ${ok.length ? 'them' : 'them once your company is no bigger than theirs'} non-exclusive too, for a lot less. Their deal came first, so they get ${ok.length ? 'them' : 'them'} on a double booking.` : 'Signed by small companies that share talent. Your company doesn\'t share talent: turn it on in Menu → Settings → Money &amp; contracts.'}</div>
   <div class="list" style="margin-bottom:12px">${ok.slice(0, n).map(({ w, r }) => on ? `<button class="item" data-act="nxSign" data-id="${w.id}">${av(w)}<div class="main"><div class="t">${esc(w.name)}</div><div class="d">OVR <b>${overall(w)}</b> · ${esc(w.style)} · Pop ${Math.round(w.pop)} · with ${esc(r.name)} (${tierOf(r)}) · asks about <b>${money(Math.ceil(askFor(w, prefLen(w)) * NX_PAY / 100) * 100)}</b>/wk</div><div class="row wrap" style="gap:4px;margin-top:4px">${wTags(w)}</div></div></button>` : `<div class="item" style="opacity:.55">${av(w)}<div class="main"><div class="t">${esc(w.name)}</div><div class="d">With ${esc(r.name)} (${tierOf(r)})</div></div></div>`).join('')}
   ${no.slice(0, Math.max(0, n - ok.length)).map(({ w, r }) => `<div class="item" style="opacity:.55">${av(w)}<div class="main"><div class="t">${esc(w.name)} <span class="tag">${ic('lock')} Too big</span></div><div class="d">With ${esc(r.name)} (${tierOf(r)}). You're ${TIERS[myTier()][0]}, so ${pn(w).they} can't sign with you.</div></div></div>`).join('')}</div>
-  ${pool.length > n ? `<button class="btn block sm" style="margin:-4px 0 12px" data-act="nxAll">Show all ${pool.length}</button>` : ''}`;
+  ${pool.length > n || (mine.length > 6 && !UI.nxAll) ? `<button class="btn block sm" style="margin:-4px 0 12px" data-act="nxAll">Show all ${pool.length + mine.length}</button>` : ''}`;
 }
 function removeFromSeg(seg, id) {
   if (seg.sides) seg.sides = seg.sides.map(s => s.filter(x => x !== id));
@@ -21559,10 +21572,11 @@ const MUSIC = (() => {
 document.addEventListener('visibilitychange', () => MUSIC.sync());
 
 // ---------- crash safety ----------
-const VERSION = '1.9.146';
+const VERSION = '1.9.147';
 const SUBREDDIT = 'https://www.reddit.com/r/BookItSim/'; // the player community on Reddit
 const subBtn = (cls = 'btn block') => `<a class="${cls}" href="${SUBREDDIT}" target="_blank" rel="noopener noreferrer" data-act="subreddit">${ic('message')} Join r/BookItSim on Reddit</a>`;
 const WHATS_NEW = [
+  ['💼 Non-exclusive wrestlers stay in Indie Stars', 'Wrestlers you sign to a non-exclusive deal now stay listed in Office → Indie Stars, under On non-exclusive deals, along with any your other companies have signed. AI companies\' non-exclusive wrestlers are still listed there too.'],
   ['🎓 Rookie roster and debut dates', 'Companies with a training school now have a rookie roster. Every rookie has a debut date and joins your roster that week, with a reminder to book a Debut / Return angle. Hold back a real star for their real debut: open their profile and tap Send to the rookie roster, or add a Debut column (like Mar 2002) to an import. Rookies take school spots, and expanding the school (up to level 5) adds more. Send wrestlers from your roster to coach: rookies grow faster and make friends with them, idle veterans stay happy, and coaches text you about possible standouts. New: a starting year in Office → Setup, so a world set in 2001 reads 2001, 2002 and so on.'],
   ['🔔 Time limits and no-winner finishes', 'Give any match a time limit (10, 15, 20, 30 or 60 minutes, or fine-tune it a minute at a time). Book a match with No winner and pick how it ends: a time-limit draw, a double count-out, a double DQ or a no contest. Champions keep their belts, and a draw leaves fans wanting a rematch. Leave the winner to the sim and a close match might go the distance.'],
   ['🤝 Friends, heat and reputations', 'Wrestlers now build friendships and grudges with each other over time: from feuds, wins together, great matches, who loses to whom, personality and a little luck. Every wrestler has a locker room reputation too. A bad-attitude star still draws, but nobody likes losing to them. Others put people over and lift the whole room. See it on each profile and in Office → Locker room, where you can clear the air, keep people apart or team up best friends.'],
