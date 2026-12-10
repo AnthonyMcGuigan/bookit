@@ -215,8 +215,8 @@ textarea { min-height: 120px; resize: vertical; line-height: 1.5; }
    even when the Text size setting shrinks the page (body zoom) and over any inline font-size */
 input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):not([type=file]), select, textarea { font-size: max(16px, calc(16px / var(--zoom, 1))) !important; }
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
-label.f { display: block; margin-bottom: 12px; }
-label.f > span { display: block; font-size: 12px; font-weight: 700; color: var(--dim); margin-bottom: 5px; text-transform: uppercase; letter-spacing: .04em; }
+label.f, div.f { display: block; margin-bottom: 12px; }
+label.f > span, div.f > span { display: block; font-size: 12px; font-weight: 700; color: var(--dim); margin-bottom: 5px; text-transform: uppercase; letter-spacing: .04em; }
 .seg-ctl { display: flex; background: var(--bg2); border: 1px solid var(--line); border-radius: 12px; padding: 3px; gap: 3px; flex-wrap: wrap; }
 .seg-ctl button { flex: 1; border: 0; background: none; border-radius: 9px; padding: 8px 6px; font-size: 13px; font-weight: 650; color: var(--dim); min-height: 36px; white-space: nowrap; }
 .seg-ctl button.on { background: var(--card2); color: var(--ink); box-shadow: 0 1px 0 var(--line); }
@@ -578,7 +578,7 @@ html.in-game .app > main .runbar { bottom: -16px; padding-bottom: 16px; }
 .modal .mh { position: relative; border-bottom: 0; padding-bottom: 18px; }
 .modal .mh::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 10px; opacity: .85; }
 .modal { background: var(--bg); box-shadow: 0 -10px 40px rgba(0,0,0,.45); }
-.stat .k, label.f > span, .show-k, .mpos, .mcard-h, .cal-d, .wz-k { font-family: var(--f-cond); font-weight: 700; letter-spacing: .08em; }
+.stat .k, label.f > span, div.f > span, .show-k, .mpos, .mcard-h, .cal-d, .wz-k { font-family: var(--f-cond); font-weight: 700; letter-spacing: .08em; }
 .stat .v, .dr-ovr, .res-score, .show-score b, .bld-ovr b, .cal-n { font-family: var(--f-display); font-weight: 400; letter-spacing: .01em; }
 .stat .v { font-size: 22px; }
 /* buttons */
@@ -3649,7 +3649,9 @@ function tSeg(T, r, i) {
 // holding their own roster, titles, stories, money and history. Free agents, retired legends, AI rivals,
 // settings and the calendar are shared. Every company runs one show a week; the week moves on after the last one.
 const SHARED_KEYS = new Set(['v', 'created', 'week', 'settings', 'wrestlers', 'rivalPromos', 'rivals', 'wlog', 'dirt', 'wseed', 'wseedN', 'cos', 'savedAt', 'customMatch']);
-const MAX_COS = 4;
+const MAX_COS = 10;
+// most shows one week can hold: every company's weekly shows plus a big event each
+const MAX_UNITS = () => MAX_COS * 5 + 2;
 const multi = () => !!(G && Array.isArray(G.cos) && G.cos.length);
 const waitingCos = () => (G.cos || []).filter(c => (c.ranWk || 0) < G.week);
 const doneThisWeek = () => multi() && (G.ranWk || 0) >= G.week;
@@ -3863,7 +3865,7 @@ function goUnit(u) {
 // after a show: run any shows set to auto-book, then go to the next show in line
 function goNext() {
   let n = 0, guard = 0;
-  for (let u = nextUp(); u && u.auto && guard++ < 12; u = nextUp()) {
+  for (let u = nextUp(); u && u.auto && guard++ < MAX_UNITS(); u = nextUp()) {
     if (weekUnits().every(x => x.auto)) break;
     goUnit(u);
     if (!G.card.some(s => segPeople(s).length)) { G.card = []; autoFill(true); }
@@ -3911,7 +3913,7 @@ function skipShow() {
 // run every show left this week in night order, then go to the first show of the next week
 function autoBookRest() {
   const wk = G.week; let n = 0, guard = 0;
-  for (let u = nextUp(); u && G.week === wk && guard++ < 20; u = nextUp()) {
+  for (let u = nextUp(); u && G.week === wk && guard++ < MAX_UNITS(); u = nextUp()) {
     if (!goUnit(u)) break;
     if (!G.card.some(s => segPeople(s).length)) { G.card = []; autoFill(true); }
     if (G.card.some(s => segPeople(s).length)) runShow({ quiet: true }); else skipShow();
@@ -13761,7 +13763,7 @@ const A = {
     commit(); },
   brandRoster(id) { UI.modal = null; UI.tab = 'roster'; UI.rosterF = 'b:' + id; render(); pageTop(); },
   coSwitch(id) { if (!G.cos?.some(c => c.coId === id)) return; switchCo(id); UI.modal = null; UI.tab = 'book'; UI.selWeek = G.week; UI.calMonth = UI.calWkv = null; save(); render(); pageTop(); toast(`Now booking ${G.promo.name}.`); },
-  coAdd() { if ((G.cos || []).length + 1 >= MAX_COS) return toast(`A world can have up to ${MAX_COS} companies.`); confirmBox('Start another company?', `It joins this world and shares indie stars, rival promotions and the calendar with ${G.promo.name}. Every company you run puts on a show each week.`, 'Start it', () => { UI.modal = null; wizStart(true); }); },
+  coAdd() { if ((G.cos || []).length + 1 >= MAX_COS) return toast(`A world can have up to ${MAX_COS} companies.`); confirmBox('Start another company?', `It joins this world and shares indie stars, rival promotions and the calendar with ${G.promo.name}. Every company you run puts on a show each week.${(G.cos || []).length + 1 >= 4 ? ` That will be ${(G.cos || []).length + 2} companies, so weeks get long. Auto-book the rest (after your show) or set shows to Auto-book. Big worlds can also outgrow cloud saves, so keep a backup file.` : ''}`, 'Start it', () => { UI.modal = null; wizStart(true); }); },
   coAuto() { if (!showRanNow() && !doneThisWeek()) return toast(`Run ${G.promo.show} first.`); autoBookRest(); },
   raid(id, el) {
     const c = (G.cos || []).find(x => x.coId === el?.dataset.co), w = c && (c.roster || []).find(x => x.id === id); if (!w) return;
@@ -16166,7 +16168,7 @@ function applyWorld(z) {
 function saveSummary(g) {
   const sg = (g.wrestlers || []).filter(w => w.contract);
   return {
-    promo: String(g.promo?.name || '').slice(0, 40), ...(Array.isArray(g.cos) && g.cos.length ? { cos: coNames(g).slice(0, 4).map(n => n.slice(0, 40)) } : {}), show: String(g.promo?.show || '').slice(0, 40), week: +g.week || 1, fans: +g.fans || 0, roster: sg.length,
+    promo: String(g.promo?.name || '').slice(0, 40), ...(Array.isArray(g.cos) && g.cos.length ? { cos: coNames(g).slice(0, MAX_COS).map(n => n.slice(0, 40)) } : {}), show: String(g.promo?.show || '').slice(0, 40), week: +g.week || 1, fans: +g.fans || 0, roster: sg.length,
     champs: (g.titles || []).filter(t => t.holder?.length).slice(0, 6).map(t => [String(t.short || '').slice(0, 16), t.holder.map(id => (g.wrestlers.find(w => w.id === id)?.name || '?')).join(' & ').slice(0, 60)]),
     stars: sg.slice().sort((a, b) => b.pop - a.pop).slice(0, 5).map(w => String(w.name).slice(0, 40)),
     avg: g.history?.length ? Math.round(avg(g.history.slice(-8).map(h => h.rating))) : 0,
@@ -20654,8 +20656,8 @@ function viewWizard() {
   }
   if (z.step === 'company') {
     return `<div class="app wz">${wizSteps('company')}
-      ${!z.add && !z.rtake && !z.world ? `<label class="f"><span>How many companies will you run?</span><div class="seg-ctl">${[1, 2, 3, 4].map(n => `<button class="${(z.count || 1) === n ? 'on' : ''}" data-act="wzSet" data-f="count" data-id="${n}">${n}</button>`).join('')}</div>
-        <div class="tiny muted" style="margin-top:4px">${(z.count || 1) > 1 ? 'They share one world and take turns on the calendar. You set them up one after another.' : 'You can start more companies in the same world later, from Office → Setup.'}</div></label>` : ''}
+      ${!z.add && !z.rtake && !z.world ? `<div class="f"><span>How many companies will you run?</span><div class="row" style="gap:10px;align-items:center" role="group" aria-label="Number of companies"><button class="btn" data-act="wzSet" data-f="count" data-id="${Math.max(1, (z.count || 1) - 1)}" aria-label="One fewer company" ${(z.count || 1) <= 1 ? 'disabled' : ''}>−</button><b style="min-width:2.2em;text-align:center;font-size:20px" aria-live="polite">${z.count || 1}</b><button class="btn" data-act="wzSet" data-f="count" data-id="${Math.min(MAX_COS, (z.count || 1) + 1)}" aria-label="One more company" ${(z.count || 1) >= MAX_COS ? 'disabled' : ''}>+</button><span class="tiny muted sp">Up to ${MAX_COS}</span></div>
+        <div class="tiny muted" style="margin-top:4px">${(z.count || 1) > 1 ? `They share one world and take turns on the calendar. You set them up one after another.${(z.count || 1) > 4 ? ' That\'s a lot of shows each week: set some to Auto-book so the week doesn\'t drag.' : ''}` : 'You can start more companies in the same world later, from Office → Setup.'}</div></div>` : ''}
       <div class="wz-k">Step 1 · ${z.rtake ? 'Its shows' : 'Your company'}</div><h2 class="wz-h">${z.rtake ? `Taking over ${esc(z.name)}` : 'Name your promotion'}</h2>
       <div class="wz-preview">${logo}<div><b>${esc(z.name || 'My Promotion')}</b><div class="small muted">${esc(z.show || 'Weekly show')} · ${DAYS[z.day]} nights</div></div></div>
       ${z.rtake ? `<p class="small muted" style="margin-top:0">It keeps its name, its show and its big events. As an AI company it ran one weekly show, so add more shows and a brand split here if you want them. Change anything later in Office → Setup.</p>` : `<label class="f"><span>Promotion name</span><input type="text" data-wz="name" value="${esc(z.name)}" maxlength="40" placeholder="e.g. Thunder Valley Wrestling"></label>
@@ -21506,7 +21508,7 @@ const MUSIC = (() => {
 document.addEventListener('visibilitychange', () => MUSIC.sync());
 
 // ---------- crash safety ----------
-const VERSION = '1.9.144';
+const VERSION = '1.9.145';
 const SUBREDDIT = 'https://www.reddit.com/r/BookItSim/'; // the player community on Reddit
 const subBtn = (cls = 'btn block') => `<a class="${cls}" href="${SUBREDDIT}" target="_blank" rel="noopener noreferrer" data-act="subreddit">${ic('message')} Join r/BookItSim on Reddit</a>`;
 const WHATS_NEW = [
