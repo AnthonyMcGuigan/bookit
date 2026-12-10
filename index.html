@@ -14497,7 +14497,7 @@ function fromPack(pw, signIt) {
   return w;
 }
 function importPack(pack, mode) {
-  let added = 0, updated = 0, rookies = 0, noYr = 0;
+  let added = 0, updated = 0, rookies = 0, noYr = 0, noSchool = 0;
   const skipped = importClash(pack, mode), skip = new Set(skipped.map(x => nameKey(x.name)));
   if (mode === 'replace') {
     G.wrestlers = multi() ? G.wrestlers.filter(w => !w.contract) : []; // in a shared world the indie stars belong to everyone G.stories = []; G.card = []; G.future = {}; G.teams = []; G.factions = [];
@@ -14507,7 +14507,8 @@ function importPack(pack, mode) {
     if (skip.has(nameKey(pw.name))) continue; // already works for another company in this world
     // a debut date still to come: they train on the rookie roster until then (your roster only)
     const dw = mode !== 'free' && pw.debut ? debutWk(pw.debut) : 0; if (dw < 0) noYr++;
-    if (dw > G.week && !trainees().some(x => nameKey(x.name) === nameKey(pw.name))) {
+    if (dw > G.week && !schoolOpen()) noSchool++;
+    else if (dw > G.week && !trainees().some(x => nameKey(x.name) === nameKey(pw.name))) {
       const ex = G.wrestlers.find(w => nameKey(w.name) === nameKey(pw.name) && !w.contract && !w.retired); if (ex) G.wrestlers = G.wrestlers.filter(x => x !== ex);
       const nw = fromPack({ ...pw, debut: undefined }, false); delete nw.debut; G.wrestlers.push(nw); toRookies(nw, dw); rookies++; continue;
     }
@@ -14528,6 +14529,7 @@ function importPack(pack, mode) {
   else news(`📦 Imported "${pack.title}": ${added} new${updated ? ', ' + updated + ' updated' : ''}${mode === 'free' ? ' (as indie stars)' : ''}.`, 'contract');
   if (teams) news(`👥 ${teams} team${teams > 1 ? 's and factions' : ' or faction'} came with "${pack.title}". See Office → Teams.`, 'story');
   if (rookies) news(`🎓 ${rookies} from "${pack.title}" ${rookies > 1 ? 'have' : 'has'} a debut date still to come and wait${rookies > 1 ? '' : 's'} on the rookie roster (Office → Training).`, 'office');
+  if (noSchool) news(`${ic('alert')} ${noSchool} from "${pack.title}" ${noSchool > 1 ? 'have debut dates' : 'has a debut date'} still to come, but ${G.promo.name} has no training school to hold rookies, so ${noSchool > 1 ? 'they' : 'that one'} joined straight away. Open a school in Office → Training for a rookie roster.`, 'office');
   if (noYr) news(`${ic('alert')} ${noYr} debut date${noYr > 1 ? 's' : ''} in "${pack.title}" ${noYr > 1 ? 'use' : 'uses'} a real year, but this world has no starting year, so ${noYr > 1 ? 'they' : 'that one'} joined straight away. Set a starting year in Office → Setup, then send them to the rookie roster from their profiles.`, 'office');
   if (skipped.length) news(`${ic('alert')} ${skipped.length} from "${pack.title}" ${skipped.length > 1 ? 'were' : 'was'} left out because they already work for another company in this world: ${clashTxt(skipped, 30)}.`, 'contract');
   return { added, updated, teams, skipped, rookies };
@@ -19542,8 +19544,8 @@ const SCHOOL_OPEN = 2, SCHOOL_COST = 20000, SCHOOL_WEEKLY = 1200, TRAINEE_WEEKLY
 const schoolCap = () => 4 + (coLvl() >= 12 ? 2 : 0);
 const schoolOpen = () => !!(G && G.school && G.school.open);
 // the rookie roster lives in G.school.trainees: tryout kids from your school, plus real rookies with a debut date
-// (sent from the roster or imported) who are there even before the school opens
-const trainees = () => G && G.school && Array.isArray(G.school.trainees) ? G.school.trainees : [];
+// (sent from the roster or imported). Only a company with an open school has one: small companies sign people as they come.
+const trainees = () => schoolOpen() && Array.isArray(G.school.trainees) ? G.school.trainees : [];
 const schoolCost = () => MON() ? (schoolOpen() ? SCHOOL_WEEKLY : 0) + trainees().length * TRAINEE_WEEKLY : 0;
 const ensureSchool = () => { G.school ||= { open: false, wk: G.week, trainees: [], tryouts: [], next: 0 }; G.school.trainees ||= []; G.school.tryouts ||= []; return G.school; };
 // school spots only count the kids from tryouts: rookies you set up yourself don't take one
@@ -19601,7 +19603,7 @@ function debutWk(v) {
 }
 // a signed wrestler (or an imported one) goes to the rookie roster to debut on week `wk`
 function toRookies(w, wk) {
-  const S = ensureSchool();
+  const S = ensureSchool(); if (!S.open) return null;
   w.contract = null; w.trainee = w.trainee || 0; w.rk = 1; w.deb = Math.max(G.week + 1, Math.round(+wk) || debDefault(w)); delete w.debut;
   G.wrestlers = G.wrestlers.filter(x => x !== w);
   if (!S.trainees.includes(w)) S.trainees.push(w);
@@ -20029,9 +20031,8 @@ function hbNotesCard(wk, card) {
 function trainingView() {
   const S = G.school, cap = schoolCap(), tr = staffOf('trainer');
   const rk = trainees().filter(w => w.rk).sort((a, b) => (a.deb || 0) - (b.deb || 0));
-  const rookies = !schoolOpen() && rk.length ? `<div class="small muted" style="margin-bottom:8px">${rk.length} rookie${rk.length > 1 ? 's' : ''} training for ${pn(rk).their} debut${rk.length > 1 ? 's' : ''}. Each one joins the roster on ${rk.length > 1 ? 'their' : pn(rk[0]).their} date.${MON() ? ` ${money(TRAINEE_WEEKLY)}/wk each.` : ''}</div><div class="list" style="margin-bottom:10px">${rk.map(w => tItem(w, 'trainee')).join('')}</div>` : '';
-  const school = coLvl() < SCHOOL_OPEN && !schoolOpen() ? `${rookies}<div class="card small">🔒 The training school opens at company level ${SCHOOL_OPEN}. Run a show or two.</div>`
-    : !schoolOpen() ? `${rookies}<div class="card"><div class="small">Train your own rookies. Tryouts every ${TRYOUT_EVERY} weeks, room for ${cap}, and they debut on cheap 2-year deals.${MON() ? ` Opening costs <b>${money(SCHOOL_COST)}</b>, then about <b>${money(SCHOOL_WEEKLY)}</b>/wk plus ${money(TRAINEE_WEEKLY)} per trainee.` : ''}</div><button class="btn pri block" style="margin-top:10px" data-act="schoolOpen">🎓 Open the school</button></div>`
+  const school = coLvl() < SCHOOL_OPEN && !schoolOpen() ? `<div class="card small">🔒 The training school opens at company level ${SCHOOL_OPEN}. Run a show or two. With a school you also get a rookie roster: hold people back until their debut date.</div>`
+    : !schoolOpen() ? `<div class="card"><div class="small">Train your own rookies, and keep a rookie roster: anyone you send there waits for their debut date. Tryouts every ${TRYOUT_EVERY} weeks, room for ${cap}, and they debut on cheap 2-year deals.${MON() ? ` Opening costs <b>${money(SCHOOL_COST)}</b>, then about <b>${money(SCHOOL_WEEKLY)}</b>/wk plus ${money(TRAINEE_WEEKLY)} per trainee.` : ''}</div><button class="btn pri block" style="margin-top:10px" data-act="schoolOpen">🎓 Open the school</button></div>`
     : `<div class="small muted" style="margin-bottom:8px">${schoolKids()}/${cap} trainees${rk.length ? ` + ${rk.length} rookie${rk.length > 1 ? 's' : ''}` : ''} · next tryouts week ${S.next}${MON() ? ` · ${money(schoolCost())}/wk` : ''}</div>
       <div class="list">${S.trainees.slice().sort((a, b) => (a.deb || 0) - (b.deb || 0)).map(w => tItem(w, 'trainee')).join('') || '<div class="empty">No trainees yet. Pick from the tryouts.</div>'}</div>
       ${(S.tryouts || []).length ? `<div class="sec">Tryouts</div><div class="list">${S.tryouts.map(w => tItem(w, 'tryout')).join('')}</div>` : ''}`;
@@ -20039,7 +20040,7 @@ function trainingView() {
   return `<button class="item" data-act="${roleOpen('trainer') ? 'staffRole' : 'staffLocked'}" data-id="trainer" style="margin-bottom:8px"><span class="mile-i">🎓</span><div class="main"><div class="t">Head Trainer${tr ? ` <span class="tiny">${starRow(tr.q)}</span>` : ''}</div><div class="d">${tr ? `<b>${esc(tr.n)}</b> · everyone grows faster${jobOn('focus') ? ' · sets focus for you' : ''}` : 'Nobody hired · tap to hire. Everyone grows faster with one.'}</div></div></button>
     ${goalsSection()}
     <div class="sec">🎓 Training school and rookies</div>${school}
-    <div class="tiny muted" style="margin:6px 0 4px">Every rookie has a debut date and joins the roster that week. To hold back a star until their real debut (say, 2002 in a world that starts in 2001), open their profile and tap <b>Send to the rookie roster</b>, or add a Debut column to an import. ${yr0() ? '' : 'Set a starting year in Office → Setup to see real years.'}</div>
+    ${schoolOpen() ? `<div class="tiny muted" style="margin:6px 0 4px">Every rookie has a debut date and joins the roster that week. To hold back a star until their real debut (say, 2002 in a world that starts in 2001), open their profile and tap <b>Send to the rookie roster</b>, or add a Debut column to an import. ${yr0() ? '' : 'Set a starting year in Office → Setup to see real years.'}</div>` : ''}
     <div class="sec">📈 Training</div>
     <div class="small muted" style="margin-bottom:8px">Everyone trains every week. Young wrestlers grow fastest, up to their potential. Pick a focus or a mentor from their profile.</div>
     <div class="list">${kids.map(w => wItem(w, 'openW', `Age ${w.age} · ${esc(FOCUS[w.train || ''][0])}${mentorOf(w) ? ' · mentor ' + esc(mentorOf(w).name) : ''}${potShown(w) ? ' · ' + starRow(potStars(w)) : ''}`)).join('') || '<div class="empty">Nobody young on the roster.</div>'}</div>`;
@@ -20083,7 +20084,7 @@ function skillsBlock(w) {
     <div class="row small" style="margin-top:6px"><span class="muted sp">Mentor</span><button class="link" data-act="mentorPick" data-id="${w.id}">${m ? esc(m.name) : 'Choose a veteran'}</button></div>
     ${badgeRow(w) ? `<div class="chips" style="margin-top:8px">${badgeRow(w)}</div>` : ''}
     ${mine.length ? `<div class="row small"><span class="muted sp">Mentoring</span><b class="clip">${mine.map(x => esc(x.name)).join(', ')}</b></div>` : ''}
-    ${!w.retired && !w.loan ? `<button class="link tiny" style="margin-top:8px" data-act="toRookie" data-id="${w.id}">Send to the rookie roster</button>` : ''}</div>`;
+    ${schoolOpen() && !w.retired && !w.loan ? `<button class="link tiny" style="margin-top:8px" data-act="toRookie" data-id="${w.id}">Send to the rookie roster</button>` : ''}</div>`;
 }
 const focusOpts = (w, rest) => Object.entries(FOCUS).filter(([k]) => (rest || k !== 'rest') && (skillsShown() || !DEEP_FOCUS.includes(k) || w.train === k)).map(([k, f]) => `<option value="${k}" ${(w.train || '') === k ? 'selected' : ''}>${esc(f[0])}</option>`).join('');
 const growWord = w => { const r = growRate(w, false); return r >= 0.9 ? 'fast' : r >= 0.5 ? 'steadily' : r >= 0.25 ? 'slowly' : 'very slowly'; };
@@ -20177,6 +20178,7 @@ Object.assign(A, {
   // a signed wrestler waits on the rookie roster for a debut date
   toRookie(id) {
     const w = W(id); if (!w || !w.contract) return;
+    if (!schoolOpen()) return toast('Open a training school in Office → Training to have a rookie roster.');
     const why = titlesOf(w.id).length ? 'holds a title' : inTeam(w) || factionsOfW(w.id).length ? 'is in a tag team or faction' : storiesOf(w.id).length ? 'is in a storyline' : '';
     if (why) return toast(`${w.name} ${why}. Sort that out first.`);
     confirmBox(`Send ${w.name} to the rookie roster?`, `${pn(w).They} come${pn(w).s} off the roster and out of any booked matches, train until ${pn(w).their} debut date, then join on a 2-year rookie deal. Pick the date next.`, 'Send', () => {
@@ -21428,7 +21430,7 @@ const VERSION = '1.9.144';
 const SUBREDDIT = 'https://www.reddit.com/r/BookItSim/'; // the player community on Reddit
 const subBtn = (cls = 'btn block') => `<a class="${cls}" href="${SUBREDDIT}" target="_blank" rel="noopener noreferrer" data-act="subreddit">${ic('message')} Join r/BookItSim on Reddit</a>`;
 const WHATS_NEW = [
-  ['🎓 Rookie roster and debut dates', 'Every rookie now has a debut date and joins your roster that week, with a reminder to book a Debut / Return angle. Hold back a real star for their real debut: open their profile and tap Send to the rookie roster, or add a Debut column (like Mar 2002) to an import. New: a starting year in Office → Setup, so a world set in 2001 reads 2001, 2002 and so on.'],
+  ['🎓 Rookie roster and debut dates', 'Companies with a training school now have a rookie roster. Every rookie has a debut date and joins your roster that week, with a reminder to book a Debut / Return angle. Hold back a real star for their real debut: open their profile and tap Send to the rookie roster, or add a Debut column (like Mar 2002) to an import. New: a starting year in Office → Setup, so a world set in 2001 reads 2001, 2002 and so on.'],
   ['🔔 Time limits and no-winner finishes', 'Give any match a time limit (10, 15, 20, 30 or 60 minutes, or fine-tune it a minute at a time). Book a match with No winner and pick how it ends: a time-limit draw, a double count-out, a double DQ or a no contest. Champions keep their belts, and a draw leaves fans wanting a rematch. Leave the winner to the sim and a close match might go the distance.'],
   ['🤝 Friends, heat and reputations', 'Wrestlers now build friendships and grudges with each other over time: from feuds, wins together, great matches, who loses to whom, personality and a little luck. Every wrestler has a locker room reputation too. A bad-attitude star still draws, but nobody likes losing to them. Others put people over and lift the whole room. See it on each profile and in Office → Locker room, where you can clear the air, keep people apart or team up best friends.'],
   ['🏆 No more empty title belts', 'When a champion retires or leaves, Auto-fill books a match for the vacant title on the next show. In quick setup, wrestlers aged 38 and up are marked as close to retirement, so your first World champion sticks around.'],
