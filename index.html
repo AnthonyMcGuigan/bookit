@@ -2277,8 +2277,11 @@ function rivalFromPack(pk) {
   for (const pw of [...p.wrestlers].sort((a, b) => (b.pop ?? 0) - (a.pop ?? 0)).slice(0, 120)) { const k = nameKey(pw.name); if (skip.has(k) || r.roster.some(w => nameKey(w.name) === k)) continue;
     // an indie star with the same name is that person: they sign with the new company
     const ex = G.wrestlers.find(w => !w.contract && !w.retired && nameKey(w.name) === k);
-    if (ex) { G.wrestlers = G.wrestlers.filter(x => x !== ex); if (pw.photo) { delete ex.photoGen; delete ex.photoLocal; } Object.assign(ex, pw, { id: ex.id }); r.roster.push(rivWrestler(ex, r)); }
-    else r.roster.push(rivWrestler(fromPack(pw, false), r)); }
+    let nw;
+    if (ex) { G.wrestlers = G.wrestlers.filter(x => x !== ex); if (pw.photo) { delete ex.photoGen; delete ex.photoLocal; } Object.assign(ex, pw, { id: ex.id }); delete ex.nx; r.roster.push(nw = rivWrestler(ex, r)); }
+    else r.roster.push(nw = rivWrestler(fromPack(pw, false), r));
+    // marked non-exclusive: they're that company's shared talent, listed in your Indie Stars
+    if (pw.nx) { nw.rNx = 1; nw.nxSince = G.week; nw.rSal = Math.round(nw.rSal * NX_PAY); r.nxOk = 1; } }
   setRivalChamp(r); G.rivalPromos.push(r); syncRivals();
   news(`🏢 ${r.name} arrived as a rival promotion with ${r.roster.length} wrestlers.`, 'office');
   if (skipped.length) news(`${ic('alert')} ${skipped.length} from "${p.title || r.name}" ${skipped.length > 1 ? 'were' : 'was'} left out of ${r.name} because they already work for another company in this world: ${clashTxt(skipped, 30)}.`, 'contract');
@@ -14590,8 +14593,22 @@ function cleanW(o) {
   { const gs = gimsClean(o.gims); if (gs.length) w.gims = gs; }
   { const mz = merchClean(o.merch); if (mz.length) w.merch = mz.map(x => ({ ...x, wk: G?.week || 1, sold: 0, earned: 0, lw: 0 })); }
   { const db = str(o.debut, 24); if (db) w.debut = db; } // a debut date: future ones wait on the rookie roster
+  if (nxText(o)) w.nx = 1; // a non-exclusive deal (Contract column, share codes, save files)
   if (o.mem === 1 || o.mem === true || /^(in memoriam|deceased|passed away|rip)$/i.test(String(o.status || '').trim())) w.mem = 1; // In Memoriam
   return w;
+}
+// Contract column: "Non-exclusive" (or "Shared", "NX"). An "Exclusive" column answered "No" means the same.
+// Share codes carry nx: 1, and a save file carries the deal itself (contract.nx) or an AI company's rNx.
+function nxText(o) {
+  if (o.nx === 1 || o.nx === true || o.rNx || (o.contract && typeof o.contract === 'object' && o.contract.nx != null)) return true;
+  const t = String(typeof o.contract === 'string' || typeof o.contract === 'number' ? o.contract : '').trim().toLowerCase();
+  return /^(non|not)[- ]?excl|^(nx|shared|share|no|n|false|0)$/.test(t);
+}
+// signed from an import marked non-exclusive: the lower non-exclusive pay, while this company offers those deals
+function nxFromImport(w) {
+  if (!w?.contract || !nxOffer()) return false;
+  w.contract.nx = myTier(); w.contract.nxWk = G.week; w.contract.salary = Math.max(300, Math.round(w.contract.salary * NX_PAY / 100) * 100);
+  return true;
 }
 // "Manager", "GM", "commentary", "on hiatus"... from a spreadsheet or pasted list
 function roleFromText(v) {
@@ -14605,7 +14622,7 @@ function roleFromText(v) {
   if (/wrestl|active|talent|roster/.test(t)) return 'wrestler';
   return '';
 }
-function toPackW(w) { const o = {}; for (const k of PACK_FIELDS) { const v = w[k]; if (v !== undefined && v !== null && v !== '') o[k] = typeof v === 'number' ? Math.round(v) : v; } if (w.rip) o.mem = 1; return o; }
+function toPackW(w) { const o = {}; for (const k of PACK_FIELDS) { const v = w[k]; if (v !== undefined && v !== null && v !== '') o[k] = typeof v === 'number' ? Math.round(v) : v; } if (w.rip) o.mem = 1; if (w.contract?.nx != null || w.rNx) o.nx = 1; return o; }
 function makePack(ws, opt) {
   const p = { rb: 1, kind: ws.length === 1 ? 'wrestler' : 'roster', title: opt?.title || (ws.length === 1 ? ws[0].name : G.promo.name + ' roster'), promo: G.promo.name, wrestlers: ws.map(toPackW) };
   if (opt?.titles) p.titles = G.titles.map(t => ({ name: t.name, short: t.short, tag: t.tag, ...(tsz(t) === 3 ? { size: 3 } : {}), prestige: Math.round(t.prestige), holders: t.holder.map(nameOf),
@@ -14655,7 +14672,7 @@ function packTeams(pack) {
 }
 
 // ---- reading whatever the player pastes: a share code, a JSON file, or a plain list ----
-const COLS = { name: /^(name|wrestler|ring ?name)$/, role: /^(role|job|position|type|roster ?type)$/, nick: /^(nick|nickname|alias)$/, short: /^(short|short ?name|shorthand)$/, psych: /^(psych|psychology)$/, sell: /^(sell|selling)$/, cons: /^(cons|consistency)$/, safety: /^(safe|safety)$/, tech: /^(tech|technical)$/, brawl: /^(brawl|brawling|hardcore)$/, air: /^(air|aerial|flying)$/, pot: /^(pot|potential)$/, align: /^(align|alignment|role|face\/heel|type)$/, style: /^(style|class)$/, division: /^(division|gender|brand)$/, pro: /^(pronouns?|pro)$/,
+const COLS = { name: /^(name|wrestler|ring ?name)$/, role: /^(role|job|position|type|roster ?type)$/, nick: /^(nick|nickname|alias)$/, short: /^(short|short ?name|shorthand)$/, psych: /^(psych|psychology)$/, sell: /^(sell|selling)$/, cons: /^(cons|consistency)$/, safety: /^(safe|safety)$/, tech: /^(tech|technical)$/, brawl: /^(brawl|brawling|hardcore)$/, air: /^(air|aerial|flying)$/, pot: /^(pot|potential)$/, align: /^(align|alignment|role|face\/heel|type)$/, style: /^(style|class)$/, division: /^(division|gender|brand)$/, pro: /^(pronouns?|pro)$/, contract: /^(contract|contract ?type|deal|deal ?type|exclusive|exclusivity|non-?exclusive)$/,
   pop: /^(pop|popularity|over|overness)$/, ring: /^(ring|in-ring|inring|workrate|wrestling|skill)$/, mic: /^(mic|promo|mic skills)$/, cha: /^(cha|charisma|star power)$/, stam: /^(stam|stamina)$/, age: /^age$/,
   hometown: /^(hometown|from)$/, height: /^height$/, weight: /^weight$/, finisher: /^(finisher|finishing move)$/, theme: /^(theme|entrance|music)$/, debut: /^(debut|debut date|debuts|debut year)$/ };
 function parseList(text) {
@@ -14711,9 +14728,9 @@ function parseImport(text) {
 function fromPack(pw, signIt) {
   const base = makeWrestler(pw.name, pw.nick, pw.align, pw.style, pw.pop != null ? clamp((pw.pop - 15) / 75, 0, 1) : 0.45);
   for (const k of SK_ALL) delete base[k];
-  const w = ensureSkills(Object.assign(base, pw, { id: base.id, joined: G.week }));
+  const w = ensureSkills(Object.assign(base, pw, { id: base.id, joined: G.week })); delete w.nx;
   if (!w.division) w.division = 'Open';
-  if (signIt && !w.mem) w.contract = { salary: asking(w), weeks: rint(52, 130) };
+  if (signIt && !w.mem) { w.contract = { salary: asking(w), weeks: rint(52, 130) }; if (pw.nx) nxFromImport(w); }
   if (w.mem) { delete w.mem; ripSet(w, 'quiet'); }
   return w;
 }
@@ -14739,7 +14756,7 @@ function importPack(pack, mode) {
     }
     delete pw.debut;
     const ex = G.wrestlers.find(w => nameKey(w.name) === nameKey(pw.name));
-    if (ex && (mode !== 'replace' || multi())) { if (pw.photo) { delete ex.photoGen; delete ex.photoLocal; } Object.assign(ex, pw); updated++; if (ex.mem) { delete ex.mem; ripSet(ex, 'quiet'); continue; } if (mode !== 'free' && !ex.contract) { ex.contract = { salary: asking(ex), weeks: rint(52, 130) }; ex.joined = G.week; } continue; }
+    if (ex && (mode !== 'replace' || multi())) { if (pw.photo) { delete ex.photoGen; delete ex.photoLocal; } const nx = pw.nx; Object.assign(ex, pw); delete ex.nx; updated++; if (nx && ex.contract && ex.contract.nx == null && mode !== 'free') nxFromImport(ex); if (ex.mem) { delete ex.mem; ripSet(ex, 'quiet'); continue; } if (mode !== 'free' && !ex.contract) { ex.contract = { salary: asking(ex), weeks: rint(52, 130) }; ex.joined = G.week; if (nx) nxFromImport(ex); } continue; }
     G.wrestlers.push(fromPack(pw, mode !== 'free')); added++;
   }
   if (mode === 'replace' && pack.titles?.length) {
@@ -15165,6 +15182,11 @@ function modalRoster(m) {
   } else if (m.parsed) {
     // step 2: confirm. The choice comes first and the Import button is pinned to the bottom.
     const parsed = m.parsed, n = parsed.wrestlers.length, cl = G ? importClash(parsed, m.mode) : [], go = n - cl.length;
+    const nxM = parsed.wrestlers.filter(w => w.nx).length;
+    const nxMTxt = !nxM || !m.mode ? '' : m.mode === 'free' ? `${nxM} ${nxM > 1 ? 'are' : 'is'} marked non-exclusive. As indie stars ${nxM > 1 ? 'they come' : 'that one comes'} in unsigned, so the contract type starts when someone signs ${nxM > 1 ? 'them' : 'them'}.`
+      : m.mode === 'rival' ? `${nxM} ${nxM > 1 ? 'are' : 'is'} marked non-exclusive: the new company's shared talent, listed in your Indie Stars so you can sign ${nxM > 1 ? 'them' : 'them'} too.`
+      : G && !nxOffer() ? `${nxM} ${nxM > 1 ? 'are' : 'is'} marked non-exclusive, but ${esc(G.promo.name)} offers exclusive deals only (Menu → Settings), so ${nxM > 1 ? 'they sign' : 'that one signs'} exclusive.`
+      : `${nxM} ${nxM > 1 ? 'are' : 'is'} marked non-exclusive and ${nxM > 1 ? 'sign non-exclusive deals' : 'signs a non-exclusive deal'} at about 30% less.`;
     const nxN = G && m.mode ? parsed.wrestlers.filter(w => !G.wrestlers.some(x => nameKey(x.name) === nameKey(w.name)) && nxImport(w.name, m.mode)).length : 0;
     const modes = [['sign', 'Sign them to my roster', 'Added to your roster on fresh contracts.'], ['free', 'Add as indie stars', 'You negotiate with each one in the Office.'], ['replace', 'Replace my whole roster', 'Swap everyone out. Stories and the card are cleared.'], ['rival', 'Make it a rival promotion', 'They become a rival company with their own shows.']];
     const nT = (parsed.teams || []).length + (parsed.factions || []).length, nP = (parsed.titles || []).filter(t => t.photo).length;
@@ -15172,6 +15194,7 @@ function modalRoster(m) {
       ${parsed.titles?.length ? `<div class="belt-row" style="display:flex;gap:6px;overflow-x:auto;margin-top:8px">${parsed.titles.map(t => titleArt(t, 'belt-sm')).join('')}</div>` : ''}
       ${nT || parsed.titles?.length ? `<div class="tiny muted" style="margin-top:6px">${[nT ? `${nT} tag team${nT > 1 ? 's and factions' : ' or faction'} come with them, except in a rival promotion` : '', parsed.titles?.length ? `The titles${nP ? ` and ${nP} belt photo${nP > 1 ? 's' : ''}` : ''} come in when you replace your roster${nP ? '. A title with the same name as one of yours picks up its photo' : ''}` : ''].filter(Boolean).join('. ')}.</div>` : ''}
       ${cl.length ? `<div class="alert" style="margin-top:10px"><span class="ic">${ic('alert')}</span><div class="small"><b>${go > 0 ? `${cl.length} already work${cl.length > 1 ? '' : 's'} for another company in this world, so ${cl.length > 1 ? 'they' : 'that one'} will be left out.` : `${n > 1 ? 'All of them already work' : 'Already works'} for another company in this world.`}</b> One person can only be in one company at a time.<div class="tiny muted" style="margin-top:4px">${esc(clashTxt(cl, 20))}</div></div></div>` : ''}
+      ${nxMTxt ? `<div class="alert" style="margin-top:10px"><span class="ic">${ic('briefcase')}</span><div class="small">${nxMTxt}</div></div>` : ''}
       ${nxN ? `<div class="alert" style="margin-top:10px"><span class="ic">${ic('briefcase')}</span><div class="small">${nxN} ${nxN > 1 ? 'are' : 'is'} on non-exclusive deals with other companies. ${m.mode === 'free' ? `${nxN > 1 ? 'They\'re' : 'That one is'} already listed in Office → Indie Stars.` : `${nxN > 1 ? 'They' : 'That one'} sign${nxN > 1 ? '' : 's'} a non-exclusive deal with you too, and the other company's deal comes first on a double booking.`}</div></div>` : ''}
       ${m.tewMore ? `<div class="alert" style="margin-top:10px"><span class="ic">${ic('layers')}</span><div class="small">Also coming from the TEW mod: ${[m.tewMore.rivals.length ? `${m.tewMore.rivals.length} AI rival compan${m.tewMore.rivals.length > 1 ? 'ies' : 'y'}` : '', m.tewMore.indies ? `${m.tewMore.indies.wrestlers.length} indie stars` : ''].filter(Boolean).join(' and ')}.</div></div>` : ''}
       <div class="sec" style="margin-top:12px">How should they join?</div>
@@ -15184,7 +15207,7 @@ function modalRoster(m) {
     body += `<p class="small muted" style="margin-top:0">Paste a <b>share code</b>, a <b>save file</b>, or a <b>plain list</b> with one wrestler per line. For example:</p>
       <pre class="ex">Name, Alignment, Style, Pop, Ring, Mic, Charisma
 Rex Calloway, face, Showman, 80, 74, 88, 90</pre>
-      <p class="tiny muted">Only a name is needed. Missing ratings are filled in.</p>
+      <p class="tiny muted">Only a name is needed. Missing ratings are filled in. Add a <b>Contract</b> column with <b>Non-exclusive</b> for wrestlers on non-exclusive deals (blank means exclusive).</p>
       ${m.text && m.text.length > RT_SHOW && m.file ? `<div class="alert" style="margin-bottom:8px"><span class="ic">${ic('upload')}</span><div class="small"><b>${esc(m.file)}</b> is open (${(m.text.length / 1e6).toFixed(1)} MB). Press Next, or paste something below instead.</div></div>` : ''}
       <textarea id="rtIn" placeholder="Paste here" style="min-height:130px;font-size:13px">${m.text && m.text.length > RT_SHOW ? '' : esc(m.text || '')}</textarea>
       ${m.error ? `<div class="alert bad" style="margin-top:10px"><span class="ic">⚠️</span><div class="small">${esc(m.error)}</div></div>` : ''}`;
@@ -21747,6 +21770,7 @@ const VERSION = '1.9.152';
 const SUBREDDIT = 'https://www.reddit.com/r/BookItSim/'; // the player community on Reddit
 const subBtn = (cls = 'btn block') => `<a class="${cls}" href="${SUBREDDIT}" target="_blank" rel="noopener noreferrer" data-act="subreddit">${ic('message')} Join r/BookItSim on Reddit</a>`;
 const WHATS_NEW = [
+  ['📦 Import non-exclusive deals', 'Roster files can now mark wrestlers as non-exclusive. Add a Contract column and write Non-exclusive for them (blank means exclusive). Share codes and saved rosters carry it too. Sign them and they join on non-exclusive deals; import them as a rival promotion and they become that company\'s shared talent, listed in your Indie Stars.'],
   ['🌍 Non-exclusive deals at any size', 'National and Global companies can now offer non-exclusive deals and sign non-exclusive stars too. The old rule that only the same size or smaller could sign them is gone, and AI companies of any size can sign your non-exclusive wrestlers. The first deal still wins a double booking.'],
   ['📦 Imports and non-exclusive deals', 'Importing a roster that includes someone on a non-exclusive deal with another company (an AI company or one of yours) no longer leaves them out. They sign a non-exclusive deal with you too, and the other deal comes first on a double booking. Wrestlers on exclusive deals elsewhere are still left out.'],
   ['💼 Share a wrestler between your companies', 'Running more than one company? Each one can sign a wrestler your other company has on a non-exclusive deal, just like two separate bookers would. Find them in Office → Indie Stars under On non-exclusive deals. Each company pays its own deal, and the first deal wins a same-night double booking.'],
