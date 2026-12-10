@@ -6351,7 +6351,6 @@ function rivalBooks(r, big) {
   r.fans = Math.max(500, Math.round(r.fans * (1 + (r.last - par) / 1500 + (big ? (r.last - par) / 2500 : 0))));
   r.red = r.money < 0 ? r.red + 1 : 0;
   const t1 = tierOf(r);
-  if (t1 !== t0 && tierIx(r) > NX_TOP && r.roster.some(w => w.rNx)) { for (const w of r.roster) delete w.rNx; wnews(`🖊️ ${r.name} is too big for shared talent now. Its non-exclusive wrestlers are exclusive from here on.`, r); }
   if (t1 !== t0) wnews(TIERS.findIndex(t => t[0] === t1) > TIERS.findIndex(t => t[0] === t0) ? `📈 ${r.name} has grown into a ${t1.toLowerCase()} promotion.` : `📉 ${r.name} has shrunk to a ${t1.toLowerCase()} promotion.`, r, true);
 }
 function closeRival(r, why) {
@@ -6525,14 +6524,14 @@ function guestTick() {
 const NX_TOP = 1, NX_PAY = 0.7;
 const myTier = () => tierIx({ fans: G.fans });
 const sharedOn = () => CON() && G.settings?.shared !== false;
-const nxOffer = () => sharedOn() && myTier() <= NX_TOP;
+const nxOffer = () => sharedOn(); // any size of company can offer non-exclusive deals (Anthony, 2026-12-10)
 const nxOn = w => CON() && w?.contract?.nx != null;
 const nxDownTxt = i => TIERS.slice(0, clamp(i, 0, NX_TOP) + 1).map(t => t[0]).join(' and ');
 const nxShares = r => !!r && tierIx(r) <= NX_TOP && (r.nxOk ??= Math.random() < .65 ? 1 : 0) === 1;
 // a non-exclusive wrestler on an AI company's roster (they aren't in G.wrestlers until you sign them)
 function nxRW(id) { if (id == null) return null; for (const r of G?.rivalPromos || []) for (const w of r.roster) if (w.id === id && w.rNx) return w; return null; }
 const WN = id => W(id) || nxRW(id) || nxOwnView(id);
-const nxCan = r => !!r && myTier() <= tierIx(r);
+const nxCan = r => !!r; // any size of company can sign a non-exclusive star, Global included
 const rHolds = (r, w) => (r.titles || []).some(t => t.holder.includes(w.id));
 // AI companies' non-exclusive wrestlers, for Indie Stars: the ones you can sign and the ones you're too big for
 function nxPool() {
@@ -6569,7 +6568,7 @@ function nxWeek() {
   ensureRivals(); nxSeed(); if (!Array.isArray(G.phone)) G.phone = [];
   // a deal with you ended: they go back to the first company that still has them
   for (const w of G.wrestlers.filter(w => !w.contract && w.nxWith?.length)) {
-    const x = nxCos(w).filter(x => tierIx(x.r) <= NX_TOP).sort((a, b) => a.e.wk - b.e.wk)[0]; delete w.nxWith;
+    const x = nxCos(w).sort((a, b) => a.e.wk - b.e.wk)[0]; delete w.nxWith;
     if (!x || guestDeal(w.id) || w.retired) continue;
     G.wrestlers = G.wrestlers.filter(y => y !== w); x.r.roster.push(rivWrestler(w, x.r)); w.rNx = 1; w.nxSince = x.e.wk; setRivalChamp(x.r);
     news(`🖊️ ${w.name} is back with ${x.r.name} full time on their non-exclusive deal.`, 'contract');
@@ -6577,9 +6576,9 @@ function nxWeek() {
   const nx = G.week + 1, went = [];
   for (const w of signed().filter(w => nxOn(w) && !w.loan)) {
     // companies that grew too big, or closed, drop out
-    if (w.nxWith) { w.nxWith = w.nxWith.filter(e => { const r = RV(e.id); return r && tierIx(r) <= NX_TOP; }); if (!w.nxWith.length) delete w.nxWith; }
+    if (w.nxWith) { w.nxWith = w.nxWith.filter(e => !!RV(e.id)); if (!w.nxWith.length) delete w.nxWith; }
     // another small company that shares talent signs them too
-    const room = (G.rivalPromos || []).filter(r => nxShares(r) && tierIx(r) <= w.contract.nx && !(w.nxWith || []).some(e => e.id === r.id));
+    const room = (G.rivalPromos || []).filter(r => (nxShares(r) || tierIx(r) > NX_TOP) && !(w.nxWith || []).some(e => e.id === r.id));
     if (room.length && (w.nxWith || []).length < 2 && w.pop >= 20 && Math.random() < .04) {
       const r = pick(room); (w.nxWith ||= []).push({ id: r.id, wk: G.week });
       news(`🖊️ ${r.name} signed ${w.name} to a non-exclusive deal. Your deal came first, so your shows come first.`, 'contract');
@@ -6618,9 +6617,9 @@ function nxBox(ws, m) {
   if (r) return `<div class="card" style="margin-top:10px"><div class="small"><b>${ic('briefcase')} Non-exclusive only</b><div class="tiny muted" style="margin-top:4px">${esc(lastName(x))} is on a non-exclusive deal with <b>${esc(r.name)}</b> (${tierOf(r)}). ${pn(x).They} keep${pn(x).s} working for them, and their deal came first: if both of you book ${pn(x).them} on the same night, they get ${pn(x).them}, and a card you booked in advance loses some hype.</div></div></div>`;
   if (!nxOffer()) return '';
   const one = ws.length === 1, nm = one ? esc(lastName(x)) : esc(ws.map(lastName).join(' & ')), P = pn(one ? x : ws);
-  return `<div class="card" style="margin-top:10px"><div class="small" style="margin-bottom:8px"><b>${ic('briefcase')} Contract type</b><div class="tiny muted">You're a${myTier() === 0 ? 'n' : ''} <b>${TIERS[myTier()][0]}</b> company, so you can offer a non-exclusive deal.</div></div>
+  return `<div class="card" style="margin-top:10px"><div class="small" style="margin-bottom:8px"><b>${ic('briefcase')} Contract type</b><div class="tiny muted">Any company can offer a non-exclusive deal, ${TIERS[myTier()][0]} included.</div></div>
     <div class="seg-ctl"><button class="${m.nx ? '' : 'on'}" data-act="negNx" data-id="0" aria-pressed="${!m.nx}">Exclusive</button><button class="${m.nx ? 'on' : ''}" data-act="negNx" data-id="1" aria-pressed="${!!m.nx}">Non-exclusive</button></div>
-    <div class="tiny muted" style="margin-top:8px">${m.nx ? `${nm} ${one ? 'asks' : 'ask'} about 30% less, and stay${one ? P.s : ''} listed in Indie Stars. Other <b>${nxDownTxt(myTier())}</b> companies can sign ${P.them} non-exclusive too, never bigger ones. Your deal comes first, so a double booking goes your way.` : `${P.They} only work${one ? P.s : ''} for you, and ${one ? 'asks' : 'ask'} full price.`}</div>
+    <div class="tiny muted" style="margin-top:8px">${m.nx ? `${nm} ${one ? 'asks' : 'ask'} about 30% less, and stay${one ? P.s : ''} listed in Indie Stars. Other companies of any size can sign ${P.them} non-exclusive too. Your deal comes first, so a double booking goes your way.` : `${P.They} only work${one ? P.s : ''} for you, and ${one ? 'asks' : 'ask'} full price.`}</div>
     ${m.nx ? `<div class="tiny" style="margin-top:6px;color:var(--good)">More likely to say yes${ws.some(wantsIndie) ? '. Workhorses love it' : ''}.</div>` : ''}</div>`;
 }
 // chance change for a non-exclusive offer (the price is already lower)
@@ -6630,7 +6629,7 @@ function nxBlock(w) {
   const xs = nxCos(w);
   return `<div class="sec">Deal</div><div class="card"><div class="row small"><span class="sp muted">Contract</span><b>Non-exclusive · since week ${w.contract.nxWk ?? '?'}</b></div>
     ${xs.length ? xs.map(({ e, r }) => `<div class="row small"><span class="sp muted">Also with</span><b>${esc(r.name)} · ${nxFirst(w, e) ? 'they signed first' : 'you signed first'}</b></div>`).join('') : `<div class="tiny muted" style="margin-top:4px">No other company has signed ${pn(w).them} yet.</div>`}
-    <div class="tiny muted" style="margin:6px 0">Other companies that can sign ${pn(w).them}:</div><div class="row wrap" style="gap:6px">${TIERS.map((t, i) => `<span class="tag ${i <= w.contract.nx ? 'good' : ''}" style="${i <= w.contract.nx ? '' : 'opacity:.55'}">${ic(i <= w.contract.nx ? 'checkc' : 'lock')} ${t[0]}</span>`).join('')}</div>
+    <div class="tiny muted" style="margin-top:6px">Any other company can sign ${pn(w).them} non-exclusive too, Global included.</div>
     ${w.gigs && !PER() ? `<div class="row small" style="margin-top:8px"><span class="sp muted">Outside dates so far</span><b>${w.gigs}</b></div>` : ''}</div>`;
 }
 // Indie Stars: wrestlers on non-exclusive deals with AI companies. Sign them non-exclusive too, if you're not bigger.
@@ -6643,7 +6642,7 @@ function nxMine() {
 function nxMineItem({ w, c }) {
   const xs = c ? [] : [...nxCos(w).map(x => esc(x.r.name)), ...nxOwnOthers(w).map(o => esc(o.promo?.name || ''))], also = xs.length ? ` · also with ${xs.join(', ')}` : '';
   if (!c) return wItem(w, 'openW', `<b>yours</b> since week ${w.contract.nxWk ?? '?'}${also}`);
-  const can = nxOwnCan(w), big = sharedOn() && !can && myTier() > (w.contract.nx ?? 0);
+  const can = nxOwnCan(w), big = false;
   const d = `OVR <b>${overall(w)}</b> · ${esc(w.style)} · Pop ${Math.round(w.pop)} · with ${esc(c.promo?.name || '')} (your company, since week ${w.contract.nxWk ?? '?'})`;
   if (can) return `<button class="item" data-act="nxOwnSign" data-id="${w.id}">${av(w)}<div class="main"><div class="t">${esc(w.name)}</div><div class="d">${d} · asks about <b>${money(Math.ceil(askFor(w, prefLen(w)) * NX_PAY / 100) * 100)}</b>/wk</div><div class="row wrap" style="gap:4px;margin-top:4px">${wTags(w)}</div></div></button>`;
   return `<div class="item" style="opacity:.55">${av(w)}<div class="main"><div class="t">${esc(w.name)}${big ? ` <span class="tag">${ic('lock')} Too big</span>` : ''}</div><div class="d">${d}.${big ? ` You're ${TIERS[myTier()][0]}, so ${pn(w).they} can't sign with you.` : !sharedOn() ? ' Your company doesn\'t share talent.' : ''}</div><div class="row wrap" style="gap:4px;margin-top:4px">${wTags(w)}</div></div></div>`;
@@ -6655,7 +6654,7 @@ function nxMineItem({ w, c }) {
 // The first deal wins a same-night double booking, like with AI companies.
 const nxOwnOthers = w => Object.keys(w?.nxCos || {}).filter(id => id !== G.coId).map(id => (G.cos || []).find(c => c.coId === id)).filter(Boolean);
 function nxOwnAt(id) { for (const c of G.cos || []) for (const w of c.roster || []) if (w?.id === id) return { w, c }; return null; }
-const nxOwnCan = w => !!w && CON() && nxOffer() && w.contract?.nx != null && myTier() <= w.contract.nx && !w.retired && !w.rip && !w.loan && !W(w.id);
+const nxOwnCan = w => !!w && CON() && nxOffer() && w.contract?.nx != null && !w.retired && !w.rip && !w.loan && !W(w.id);
 // the negotiate screen works on a stand-in with no deal, so the talks read like signing an indie star
 function nxOwnView(id) { const o = nxOwnAt(id); if (!o || !nxOwnCan(o.w)) return null; const v = Object.create(o.w); v.contract = null; v.nxFrom = o.c.coId; return v; }
 // signed: the wrestler joins this company too, and keeps the other company's deal
@@ -6726,7 +6725,7 @@ function nxList() {
   const ok = pool.filter(x => x.ok), no = pool.filter(x => !x.ok), n = UI.nxAll ? 99 : 6, on = sharedOn();
   const mineHtml = mine.length ? `<div class="small muted" style="margin-bottom:8px">Your non-exclusive wrestlers stay listed as indie stars, so other small companies can sign them too. Your deal came first, so your shows come first.</div><div class="list" style="margin-bottom:12px">${mine.slice(0, UI.nxAll ? 999 : 6).map(nxMineItem).join('')}</div>` : '';
   if (!pool.length) return `<div class="sec">${ic('briefcase')} On non-exclusive deals (${mine.length})</div>${mineHtml}${mine.length > 6 && !UI.nxAll ? `<button class="btn block sm" style="margin:-4px 0 12px" data-act="nxAll">Show all ${mine.length}</button>` : ''}`;
-  return `<div class="sec">${ic('briefcase')} On non-exclusive deals (${pool.length + mine.length})</div>${mineHtml}<div class="small muted" style="margin-bottom:8px">${on ? `Signed by small companies that share talent. You can sign ${ok.length ? 'them' : 'them once your company is no bigger than theirs'} non-exclusive too, for a lot less. Their deal came first, so they get ${ok.length ? 'them' : 'them'} on a double booking.` : 'Signed by small companies that share talent. Your company doesn\'t share talent: turn it on in Menu → Settings → Money &amp; contracts.'}</div>
+  return `<div class="sec">${ic('briefcase')} On non-exclusive deals (${pool.length + mine.length})</div>${mineHtml}<div class="small muted" style="margin-bottom:8px">${on ? `Signed by companies that share talent. You can sign them non-exclusive too, for a lot less, whatever your size. Their deal came first, so they get them on a double booking.` : 'Signed by companies that share talent. Your company doesn\'t share talent: turn it on in Menu → Settings → Money &amp; contracts.'}</div>
   <div class="list" style="margin-bottom:12px">${ok.slice(0, n).map(({ w, r }) => on ? `<button class="item" data-act="nxSign" data-id="${w.id}">${av(w)}<div class="main"><div class="t">${esc(w.name)}</div><div class="d">OVR <b>${overall(w)}</b> · ${esc(w.style)} · Pop ${Math.round(w.pop)} · with ${esc(r.name)} (${tierOf(r)}) · asks about <b>${money(Math.ceil(askFor(w, prefLen(w)) * NX_PAY / 100) * 100)}</b>/wk</div><div class="row wrap" style="gap:4px;margin-top:4px">${wTags(w)}</div></div></button>` : `<div class="item" style="opacity:.55">${av(w)}<div class="main"><div class="t">${esc(w.name)}</div><div class="d">With ${esc(r.name)} (${tierOf(r)})</div></div></div>`).join('')}
   ${no.slice(0, Math.max(0, n - ok.length)).map(({ w, r }) => `<div class="item" style="opacity:.55">${av(w)}<div class="main"><div class="t">${esc(w.name)} <span class="tag">${ic('lock')} Too big</span></div><div class="d">With ${esc(r.name)} (${tierOf(r)}). You're ${TIERS[myTier()][0]}, so ${pn(w).they} can't sign with you.</div></div></div>`).join('')}</div>
   ${pool.length > n || (mine.length > 6 && !UI.nxAll) ? `<button class="btn block sm" style="margin:-4px 0 12px" data-act="nxAll">Show all ${pool.length + mine.length}</button>` : ''}`;
@@ -11636,7 +11635,7 @@ const ST_SECS = [
   { id: 'money', save: 1, ic: 'coin', t: 'Money & contracts', sum: () => `Money ${onOff(MON())} · Contracts ${onOff(CON())}`, keys: ['finances', 'contracts', 'shared'], items: () => [
     ['money payroll tickets tv deals finances', `<label class="todo"><input type="checkbox" data-in="finances" ${MON() ? 'checked' : ''}><span>Money: payroll, tickets and TV deals</span></label>`],
     ['contracts deals run out leave', `<label class="todo"><input type="checkbox" data-in="contracts" ${CON() ? 'checked' : ''}><span>Contracts: deals run out and wrestlers can leave</span></label>`],
-    ['non-exclusive contracts talent sharing shared', `<label class="todo"><input type="checkbox" data-in="shared" ${G.settings.shared !== false ? 'checked' : ''}><span>Offer non-exclusive contracts<br><span class="tiny muted">Indie and Regional companies only. Cheaper deals, and other companies your size or smaller can sign the same wrestlers. Off: exclusive deals only.</span></span></label>`]] },
+    ['non-exclusive contracts talent sharing shared', `<label class="todo"><input type="checkbox" data-in="shared" ${G.settings.shared !== false ? 'checked' : ''}><span>Offer non-exclusive contracts<br><span class="tiny muted">Any company size, Global included. Cheaper deals, and other companies can sign the same wrestlers. Off: exclusive deals only.</span></span></label>`]] },
   { id: 'people', save: 1, ic: 'users', t: 'Wrestlers & locker room', sum: () => [PER() && 'Personalities', G.settings.injuries && 'injuries', G.settings.aging !== false && 'aging'].filter(Boolean).join(', ').replace(/^./, c => c.toUpperCase()) || 'All off', keys: ['persona', 'injuries', 'aging'], items: () => [
     ['personalities texts demands memory indie dates workhorse', `<label class="todo"><input type="checkbox" data-in="persona" ${PER() ? 'checked' : ''}><span>Personalities<br><span class="tiny muted">Texts, demands, memory, and workhorses who ask for indie dates.</span></span></label>`],
     ['injuries happen hurt', `<label class="todo"><input type="checkbox" data-in="injuries" ${G.settings.injuries ? 'checked' : ''}><span>Injuries happen</span></label>`],
@@ -20855,7 +20854,7 @@ function viewWizard() {
   if (z.step === 'budget') {
     return `<div class="app wz">${wizSteps('budget')}
       <div class="wz-k">Step ${z.take ? 1 : 2} · Sim settings</div><h2 class="wz-h">How do you want to run ${esc(z.name)}?</h2>
-      ${z.add ? `<p class="muted small" style="margin-top:0">This company joins ${esc(G.promo.name)}'s world and uses its rules and challenge level.</p>` : `<div class="list" style="margin-bottom:14px">${[['deep', '🧠 Deep sim', 'See every skill (psychology, selling, consistency, safety and more) and each wrestler\'s potential. Off: the simple six stats.'], ['money', '💰 Money', 'Payroll, tickets and TV deals. Off: unlimited budget.'], ['contracts', '📝 Contracts', 'Deals run out and wrestlers can leave. Off: everyone stays.'], ...(z.contracts ? [['shared', '💼 Non-exclusive contracts', 'Offer cheaper non-exclusive deals while you\'re an Indie or Regional company. Other companies your size or smaller can sign the same wrestlers, and the first deal wins a double booking. Off: exclusive deals only.']] : []), ['persona', '💬 Personalities', 'Wrestlers text you, make demands and remember how you treat them. Off: they just do their job.'], ['sandbox', '🛠️ Sandbox', 'Build the whole world: edit every company, title and roster, and move anyone anywhere. Share it when it\'s ready. Switch it on or off any time.']].map(([k, l, d]) => { const lock = false; return `<button class="pick wz-opt ${z[k] ? 'sel' : ''}" data-act="wzRule" data-id="${k}" role="switch" aria-checked="${!!z[k]}" ${lock ? 'disabled aria-disabled="true" style="opacity:.5"' : ''}><span class="ck">${z[k] ? '✓' : ''}</span><div class="sp"><b>${l}</b> <span class="muted small">· ${z[k] ? 'On' : 'Off'}</span><div class="small muted">${d}${lock ? ' Turn on Deep sim to use this.' : ''}</div></div></button>`; }).join('')}</div>
+      ${z.add ? `<p class="muted small" style="margin-top:0">This company joins ${esc(G.promo.name)}'s world and uses its rules and challenge level.</p>` : `<div class="list" style="margin-bottom:14px">${[['deep', '🧠 Deep sim', 'See every skill (psychology, selling, consistency, safety and more) and each wrestler\'s potential. Off: the simple six stats.'], ['money', '💰 Money', 'Payroll, tickets and TV deals. Off: unlimited budget.'], ['contracts', '📝 Contracts', 'Deals run out and wrestlers can leave. Off: everyone stays.'], ...(z.contracts ? [['shared', '💼 Non-exclusive contracts', 'Offer cheaper non-exclusive deals, whatever your company\'s size. Other companies can sign the same wrestlers too, and the first deal wins a double booking. Off: exclusive deals only.']] : []), ['persona', '💬 Personalities', 'Wrestlers text you, make demands and remember how you treat them. Off: they just do their job.'], ['sandbox', '🛠️ Sandbox', 'Build the whole world: edit every company, title and roster, and move anyone anywhere. Share it when it\'s ready. Switch it on or off any time.']].map(([k, l, d]) => { const lock = false; return `<button class="pick wz-opt ${z[k] ? 'sel' : ''}" data-act="wzRule" data-id="${k}" role="switch" aria-checked="${!!z[k]}" ${lock ? 'disabled aria-disabled="true" style="opacity:.5"' : ''}><span class="ck">${z[k] ? '✓' : ''}</span><div class="sp"><b>${l}</b> <span class="muted small">· ${z[k] ? 'On' : 'Off'}</span><div class="small muted">${d}${lock ? ' Turn on Deep sim to use this.' : ''}</div></div></button>`; }).join('')}</div>
       ${z.world ? '' : `<div class="sec">Rival companies</div>
       <div class="seg-ctl" style="margin-bottom:6px">${[2, 3, 4, 5, 6].map(n => `<button class="${(z.rivN || 4) === n ? 'on' : ''}" data-act="wzSet" data-f="rivN" data-id="${n}">${n}</button>`).join('')}</div>
       <p class="muted tiny" style="margin:0 0 14px">How many AI companies share your world at the start. More open and close over time. Edit any of them in Office → Companies.</p>`}
@@ -21677,10 +21676,11 @@ const MUSIC = (() => {
 document.addEventListener('visibilitychange', () => MUSIC.sync());
 
 // ---------- crash safety ----------
-const VERSION = '1.9.149';
+const VERSION = '1.9.150';
 const SUBREDDIT = 'https://www.reddit.com/r/BookItSim/'; // the player community on Reddit
 const subBtn = (cls = 'btn block') => `<a class="${cls}" href="${SUBREDDIT}" target="_blank" rel="noopener noreferrer" data-act="subreddit">${ic('message')} Join r/BookItSim on Reddit</a>`;
 const WHATS_NEW = [
+  ['🌍 Non-exclusive deals at any size', 'National and Global companies can now offer non-exclusive deals and sign non-exclusive stars too. The old rule that only the same size or smaller could sign them is gone, and AI companies of any size can sign your non-exclusive wrestlers. The first deal still wins a double booking.'],
   ['📦 Imports and non-exclusive deals', 'Importing a roster that includes someone on a non-exclusive deal with another company (an AI company or one of yours) no longer leaves them out. They sign a non-exclusive deal with you too, and the other deal comes first on a double booking. Wrestlers on exclusive deals elsewhere are still left out.'],
   ['💼 Share a wrestler between your companies', 'Running more than one company? Each one can sign a wrestler your other company has on a non-exclusive deal, just like two separate bookers would. Find them in Office → Indie Stars under On non-exclusive deals. Each company pays its own deal, and the first deal wins a same-night double booking.'],
   ['💼 Non-exclusive wrestlers stay in Indie Stars', 'Wrestlers you sign to a non-exclusive deal now stay listed in Office → Indie Stars, under On non-exclusive deals, along with any your other companies have signed. AI companies\' non-exclusive wrestlers are still listed there too.'],
