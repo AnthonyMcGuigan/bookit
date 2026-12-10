@@ -6682,14 +6682,6 @@ function nxMine() {
   for (const c of G.cos || []) for (const w of c.roster || []) if (w?.contract?.nx != null && !w.retired && !w.rip) out.push({ w, c });
   return out.sort((a, b) => !!a.c - !!b.c || b.w.pop - a.w.pop);
 }
-function nxMineItem({ w, c }) {
-  const xs = c ? [] : [...nxCos(w).map(x => esc(x.r.name)), ...nxOwnOthers(w).map(o => esc(o.promo?.name || ''))], also = xs.length ? ` · also with ${xs.join(', ')}` : '';
-  if (!c) return wItem(w, 'openW', `<b>yours</b> since week ${w.contract.nxWk ?? '?'}${also}`);
-  const can = nxOwnCan(w), big = false;
-  const d = `OVR <b>${overall(w)}</b> · ${esc(w.style)} · Pop ${Math.round(w.pop)} · with ${esc(c.promo?.name || '')} (your company, since week ${w.contract.nxWk ?? '?'})`;
-  if (can) return `<button class="item" data-act="nxOwnSign" data-id="${w.id}">${av(w)}<div class="main"><div class="t">${esc(w.name)}</div><div class="d">${d} · asks about <b>${money(Math.ceil(askFor(w, prefLen(w)) * NX_PAY / 100) * 100)}</b>/wk</div><div class="row wrap" style="gap:4px;margin-top:4px">${wTags(w)}</div></div></button>`;
-  return `<div class="item" style="opacity:.55">${av(w)}<div class="main"><div class="t">${esc(w.name)}${big ? ` <span class="tag">${ic('lock')} Too big</span>` : ''}</div><div class="d">${d}.${big ? ` You're ${TIERS[myTier()][0]}, so ${pn(w).they} can't sign with you.` : !sharedOn() ? ' Your company doesn\'t share talent.' : ''}</div><div class="row wrap" style="gap:4px;margin-top:4px">${wTags(w)}</div></div></div>`;
-}
 // ---------- one wrestler, two of your companies ----------
 // You can run several companies as if they were separate bookers: one company can sign another's non-exclusive wrestler.
 // w.nxCos = { coId: contract } holds each of your companies' deals with them. The wrestler sits with the company being
@@ -6762,16 +6754,67 @@ function nxOwnClash() {
     }
   }
 }
+// Office → Contracts: search, sort and filter your roster's deals
+const CT_SORTS = () => [...(CON() ? [['ends', 'Ending soonest'], ['pay', 'Highest pay'], ['payLo', 'Lowest pay']] : []), ['pop', 'Popularity'], ['ovr', 'Overall'], ['morale', 'Morale'], ['young', 'Youngest'], ['old', 'Oldest'], ['name', 'Name']];
+const CT_FILTERS = () => [['all', 'All'], ...(CON() ? [['talks', 'Talks open'], ['soon', 'Ending in 8 weeks'], ['nx', 'Non-exclusive'], ['excl', 'Exclusive']] : []), ...DIVISIONS.filter(d => signed().some(w => (w.division || 'Open') === d)).map(d => ['d:' + d, d])];
+function ctView(list) {
+  const q = (UI.ctQ || '').toLowerCase().trim(), s = CT_SORTS().some(([k]) => k === UI.ctSort) ? UI.ctSort : CON() ? 'ends' : 'pop', fl = CT_FILTERS().some(([k]) => k === UI.ctF) ? UI.ctF : 'all', d = revDir('ct');
+  const ok = w => fl === 'all' || (fl === 'talks' ? w.contract.weeks <= TALKS_OPEN : fl === 'soon' ? w.contract.weeks <= 8 : fl === 'nx' ? nxOn(w) : fl === 'excl' ? !nxOn(w) : (w.division || 'Open') === fl.slice(2));
+  const f = { ends: (a, b) => a.contract.weeks - b.contract.weeks, pay: (a, b) => b.contract.salary - a.contract.salary, payLo: (a, b) => a.contract.salary - b.contract.salary, pop: (a, b) => b.pop - a.pop, ovr: (a, b) => overall(b) - overall(a),
+    morale: (a, b) => b.morale - a.morale, young: (a, b) => a.age - b.age, old: (a, b) => b.age - a.age, name: (a, b) => a.name.localeCompare(b.name) }[s];
+  return list.filter(w => ok(w) && (!q || (w.name + ' ' + (w.nick || '') + ' ' + w.style).toLowerCase().includes(q))).sort((a, b) => d * f(a, b) || b.pop - a.pop);
+}
+function ctTools(list) {
+  if (list.length < 4) return '';
+  const s = CT_SORTS().some(([k]) => k === UI.ctSort) ? UI.ctSort : CON() ? 'ends' : 'pop', fl = CT_FILTERS().some(([k]) => k === UI.ctF) ? UI.ctF : 'all', n = ctView(list).length;
+  return `<div class="row" style="margin-bottom:8px"><input type="search" placeholder="Search your roster" aria-label="Search contracts" value="${esc(UI.ctQ || '')}" data-in="ctQ" style="flex:1">
+    <select data-in="ctSort" style="width:auto;max-width:45%" aria-label="Sort contracts by">${CT_SORTS().map(([k, l]) => `<option value="${k}" ${s === k ? 'selected' : ''}>${l}</option>`).join('')}</select>${revBtn('ct', 'contracts')}</div>
+  <div class="filters">${CT_FILTERS().map(([k, l]) => `<button class="${fl === k ? 'on' : ''}" data-act="ctF" data-id="${esc(k)}" aria-pressed="${fl === k}">${esc(l)}</button>`).join('')}</div>
+  <div class="small muted" style="margin-bottom:8px">${n} of ${list.length} wrestlers</div>`;
+}
+// Indie Stars → On non-exclusive deals: everyone on a non-exclusive deal, with company tags, search, sort and a company filter
+const coTag = (name, col, you) => `<span class="tag co-tag" style="${safeColor(col) ? `border-color:${safeColor(col)};` : ''}${you ? 'color:var(--good)' : ''}">${ic('briefcase')} ${esc(name)}</span>`;
+function nxRows() {
+  const rows = [];
+  for (const { w, c } of nxMine()) {
+    if (!c) rows.push({ w, kind: 'mine', cos: [{ k: G.coId || 'me', n: G.promo.name, col: G.promo.color, you: 1 }, ...nxCos(w).map(x => ({ k: x.r.id, n: x.r.name, col: x.r.color })), ...nxOwnOthers(w).map(o => ({ k: o.coId, n: o.promo?.name || '', col: o.promo?.color }))] });
+    else rows.push({ w, kind: 'own', c, cos: [{ k: c.coId, n: c.promo?.name || '', col: c.promo?.color }], can: nxOwnCan(w) });
+  }
+  for (const { w, r, ok } of nxPool()) rows.push({ w, kind: 'ai', r, cos: [{ k: r.id, n: r.name, col: r.color }], can: ok && sharedOn() });
+  return rows;
+}
+const NX_SORTS = () => [['pop', 'Popularity'], ['ovr', 'Overall'], ['ring', 'In-ring'], ['mic', 'Mic'], ['cheap', 'Cheapest'], ['young', 'Youngest'], ['old', 'Oldest'], ['co', 'Company'], ['name', 'Name']];
+function nxRowHtml(x) {
+  const { w } = x, tags = x.cos.map(c => coTag(c.n, c.col, c.you)).join(''), ask = money(Math.ceil(askFor(w, prefLen(w)) * NX_PAY / 100) * 100);
+  const head = `${av(w)}<div class="main"><div class="t">${esc(w.name)}</div><div class="row wrap" style="gap:4px;margin:3px 0">${tags}</div>`;
+  const stats = `OVR <b>${overall(w)}</b> · ${esc(w.style)} · Pop ${Math.round(w.pop)} · Age ${w.age}`;
+  const foot = `<div class="row wrap" style="gap:4px;margin-top:4px">${wTags(w)}</div></div>`;
+  if (x.kind === 'mine') return `<button class="item" data-act="openW" data-id="${w.id}">${head}<div class="d">${stats} · <b>yours</b> since week ${w.contract.nxWk ?? '?'}</div>${foot}</button>`;
+  const who = x.kind === 'own' ? `your company, since week ${w.contract.nxWk ?? '?'}` : tierOf(x.r);
+  if (x.can) return `<button class="item" data-act="${x.kind === 'own' ? 'nxOwnSign' : 'nxSign'}" data-id="${w.id}">${head}<div class="d">${stats} · ${who} · asks about <b>${ask}</b>/wk</div>${foot}</button>`;
+  return `<div class="item" style="opacity:.55">${head}<div class="d">${stats} · ${who}.${!sharedOn() ? ' Your company doesn\'t share talent.' : ''}</div>${foot}</div>`;
+}
 function nxList() {
   if (!CON()) return '';
-  const pool = nxPool(), mine = nxMine(); if (!pool.length && !mine.length) return '';
-  const ok = pool.filter(x => x.ok), no = pool.filter(x => !x.ok), n = UI.nxAll ? 99 : 6, on = sharedOn();
-  const mineHtml = mine.length ? `<div class="small muted" style="margin-bottom:8px">Your non-exclusive wrestlers stay listed as indie stars, so other small companies can sign them too. Your deal came first, so your shows come first.</div><div class="list" style="margin-bottom:12px">${mine.slice(0, UI.nxAll ? 999 : 6).map(nxMineItem).join('')}</div>` : '';
-  if (!pool.length) return `<div class="sec">${ic('briefcase')} On non-exclusive deals (${mine.length})</div>${mineHtml}${mine.length > 6 && !UI.nxAll ? `<button class="btn block sm" style="margin:-4px 0 12px" data-act="nxAll">Show all ${mine.length}</button>` : ''}`;
-  return `<div class="sec">${ic('briefcase')} On non-exclusive deals (${pool.length + mine.length})</div>${mineHtml}<div class="small muted" style="margin-bottom:8px">${on ? `Signed by companies that share talent. You can sign them non-exclusive too, for a lot less, whatever your size. Their deal came first, so they get them on a double booking.` : 'Signed by companies that share talent. Your company doesn\'t share talent: turn it on in Menu → Settings → Money &amp; contracts.'}</div>
-  <div class="list" style="margin-bottom:12px">${ok.slice(0, n).map(({ w, r }) => on ? `<button class="item" data-act="nxSign" data-id="${w.id}">${av(w)}<div class="main"><div class="t">${esc(w.name)}</div><div class="d">OVR <b>${overall(w)}</b> · ${esc(w.style)} · Pop ${Math.round(w.pop)} · with ${esc(r.name)} (${tierOf(r)}) · asks about <b>${money(Math.ceil(askFor(w, prefLen(w)) * NX_PAY / 100) * 100)}</b>/wk</div><div class="row wrap" style="gap:4px;margin-top:4px">${wTags(w)}</div></div></button>` : `<div class="item" style="opacity:.55">${av(w)}<div class="main"><div class="t">${esc(w.name)}</div><div class="d">With ${esc(r.name)} (${tierOf(r)})</div></div></div>`).join('')}
-  ${no.slice(0, Math.max(0, n - ok.length)).map(({ w, r }) => `<div class="item" style="opacity:.55">${av(w)}<div class="main"><div class="t">${esc(w.name)} <span class="tag">${ic('lock')} Too big</span></div><div class="d">With ${esc(r.name)} (${tierOf(r)}). You're ${TIERS[myTier()][0]}, so ${pn(w).they} can't sign with you.</div></div></div>`).join('')}</div>
-  ${pool.length > n || (mine.length > 6 && !UI.nxAll) ? `<button class="btn block sm" style="margin:-4px 0 12px" data-act="nxAll">Show all ${pool.length + mine.length}</button>` : ''}`;
+  const all = nxRows(); if (!all.length) return '';
+  const q = (UI.nxQ || '').toLowerCase().trim(), s = NX_SORTS().some(([k]) => k === UI.nxSort) ? UI.nxSort : 'pop', d = revDir('nx');
+  const cos = []; for (const x of all) for (const c of x.cos) if (!cos.some(y => y.k === c.k)) cos.push(c);
+  const fco = cos.some(c => c.k === UI.nxCo) ? UI.nxCo : 'all';
+  let list = all.filter(x => (!q || (x.w.name + ' ' + (x.w.nick || '') + ' ' + x.w.style + ' ' + x.cos.map(c => c.n).join(' ')).toLowerCase().includes(q)) && (fco === 'all' || x.cos.some(c => c.k === fco)));
+  const ak = new Map(s === 'cheap' ? list.map(x => [x.w.id, askFor(x.w, prefLen(x.w))]) : []);
+  const f = { pop: (a, b) => b.w.pop - a.w.pop, ovr: (a, b) => overall(b.w) - overall(a.w), ring: (a, b) => b.w.ring - a.w.ring, mic: (a, b) => b.w.mic - a.w.mic, cheap: (a, b) => ak.get(a.w.id) - ak.get(b.w.id),
+    young: (a, b) => a.w.age - b.w.age, old: (a, b) => b.w.age - a.w.age, co: (a, b) => a.cos[0].n.localeCompare(b.cos[0].n) || b.w.pop - a.w.pop, name: (a, b) => a.w.name.localeCompare(b.w.name) }[s];
+  list = list.sort((a, b) => (b.can ? 1 : 0) - (a.can ? 1 : 0) || d * f(a, b) || b.w.pop - a.w.pop);
+  if (s === 'co' || s === 'name') list.sort((a, b) => d * f(a, b));
+  const n = UI.nxAll || q || fco !== 'all' ? 999 : 6, on = sharedOn();
+  return `<div class="sec">${ic('briefcase')} On non-exclusive deals (${all.length})</div>
+  <div class="small muted" style="margin-bottom:8px">${on ? 'Each wrestler shows the companies they\'re signed with. Tap one to sign them non-exclusive too, for a lot less. The deal that came first wins a double booking.' : 'Each wrestler shows the companies they\'re signed with. Your company doesn\'t share talent: turn it on in Menu → Settings → Money &amp; contracts.'}</div>
+  ${all.length > 3 ? `<div class="row" style="margin-bottom:8px"><input type="search" placeholder="Search name, style or company" aria-label="Search non-exclusive wrestlers" value="${esc(UI.nxQ || '')}" data-in="nxQ" style="flex:1">
+    <select data-in="nxSort" style="width:auto;max-width:45%" aria-label="Sort non-exclusive wrestlers by">${NX_SORTS().map(([k, l]) => `<option value="${k}" ${s === k ? 'selected' : ''}>${l}</option>`).join('')}</select>${revBtn('nx', 'non-exclusive')}</div>
+  ${cos.length > 1 ? `<div class="filters">${[{ k: 'all', n: 'All companies' }, ...cos].map(c => `<button class="${fco === c.k ? 'on' : ''}" data-act="nxCo" data-id="${esc(c.k)}" aria-pressed="${fco === c.k}">${esc(c.n)}</button>`).join('')}</div>` : ''}
+  <div class="small muted" style="margin-bottom:8px">${list.length} of ${all.length}</div>` : ''}
+  <div class="list" style="margin-bottom:12px">${list.slice(0, n).map(nxRowHtml).join('') || '<div class="empty">Nobody matches.</div>'}</div>
+  ${list.length > n ? `<button class="btn block sm" style="margin:-4px 0 12px" data-act="nxAll">Show all ${list.length}</button>` : ''}`;
 }
 function removeFromSeg(seg, id) {
   if (seg.sides) seg.sides = seg.sides.map(s => s.filter(x => x !== id));
@@ -11398,8 +11441,8 @@ function viewOffice() {
   ${t === 'medical' ? medView() : ''}
   ${t === 'locker' ? lockerView() : ''}
   ${t === 'rivals' ? rivalsView() : ''}
-  ${t === 'contracts' && !CON() ? `<div class="small muted" style="margin-bottom:8px">Contracts are off. Tap someone to release them.</div><div class="list">${signed().sort((a, b) => b.pop - a.pop).map(w => wItem(w, 'negotiate', 'tap to release')).join('')}</div>` : ''}
-  ${t === 'contracts' && CON() ? `<div class="small muted" style="margin-bottom:8px">Talks open ${TALKS_OPEN} weeks before a deal ends. Rivals call in the last 8.</div><div class="list">${exp.map(w => wItem(w, 'negotiate', `<b>${money(w.contract.salary)}</b>/wk · ${lenLabel(w.contract.weeks)} left${w.contract.weeks <= TALKS_OPEN ? ' · <b>talks open</b>' : ''}`)).join('')}</div>` : ''}
+  ${t === 'contracts' && !CON() ? `<div class="small muted" style="margin-bottom:8px">Contracts are off. Tap someone to release them.</div>${ctTools(signed())}<div class="list">${ctView(signed()).map(w => wItem(w, 'negotiate', 'tap to release')).join('') || '<div class="empty">Nobody matches.</div>'}</div>` : ''}
+  ${t === 'contracts' && CON() ? `<div class="small muted" style="margin-bottom:8px">Talks open ${TALKS_OPEN} weeks before a deal ends. Rivals call in the last 8.</div>${ctTools(exp)}<div class="list">${ctView(exp).map(w => wItem(w, 'negotiate', `<b>${money(w.contract.salary)}</b>/wk · ${lenLabel(w.contract.weeks)} left${w.contract.weeks <= TALKS_OPEN ? ' · <b>talks open</b>' : ''}`)).join('') || '<div class="empty">Nobody matches.</div>'}</div>` : ''}
   ${t === 'fa' ? faView(fa) : ''}
   ${t === 'titles' ? `<div class="seg-ctl" style="margin:0 0 10px" role="group" aria-label="Belts or trophies"><button class="${UI.ttab === 'prizes' ? '' : 'on'}" aria-pressed="${UI.ttab !== 'prizes'}" data-act="tTab" data-id="belts">${ic('crown')} Belts <span class="cnt">${G.titles.length}</span></button><button class="${UI.ttab === 'prizes' ? 'on' : ''}" aria-pressed="${UI.ttab === 'prizes'}" data-act="tTab" data-id="prizes">${ic('trophy')} Awards &amp; Prizes <span class="cnt">${(G.prizes || []).length}</span></button></div>` : ''}
   ${t === 'titles' && UI.ttab === 'prizes' ? prizesView() : ''}
@@ -14218,6 +14261,8 @@ const A = {
   },
   faTab(t) { UI.faTab = t; render(); },
   nxAll() { UI.nxAll = 1; render(); },
+  nxCo(id) { UI.nxCo = id; render(); },
+  ctF(id) { UI.ctF = id; render(); },
   nxOwnSign(id) { const o = nxOwnAt(id); if (!o || !nxOwnCan(o.w)) return toast('They can\'t sign with this company right now.'); const wk = prefLen(o.w); openModal({ type: 'negotiate', id, salary: Math.ceil(askFor(o.w, wk) * NX_PAY / 100) * 100, weeks: wk, team: false, nx: true }); },
   nxSign(id) { const w = nxRW(id), r = w && RV(w.rival); if (!w || !CON()) return; if (!sharedOn()) return toast('Your company doesn\'t share talent. Turn it on in Menu → Settings.'); if (!nxCan(r)) return toast(`${w.name}'s deal with ${r.name} only lets ${pn(w).them} sign with ${nxDownTxt(tierIx(r))} companies.`);
     const wk = prefLen(w); openModal({ type: 'negotiate', id, salary: Math.ceil(askFor(w, wk) * NX_PAY / 100) * 100, weeks: wk, team: false, nx: true }); },
@@ -21406,6 +21451,8 @@ document.addEventListener('input', e => {
     else if (k === 'bothQ' && UI.modal?.type === 'bothPick') { UI.modal.q = v; debRender(el, e); }
     else if (k === 'exQ' && UI.modal?.type === 'exPick') { UI.modal.q = v; debRender(el, e); }
     else if (k === 'faQ') { UI.faQ = v; debRender(el, e); }
+    else if (k === 'nxQ') { UI.nxQ = v; debRender(el, e); }
+    else if (k === 'ctQ') { UI.ctQ = v; debRender(el, e); }
     else if (k === 'pickQ') { UI.picker.q = v; debRender(el, e); }
     else if (k === 'bdQ' && UI.modal?.type === 'bdraft') { UI.modal.q = v; debRender(el, e); }
     else if (k === 'cQ') { UI.modal.q = v; debRender(el, e); }
@@ -21504,6 +21551,8 @@ document.addEventListener('change', e => {
     else if (k === 'rtBtTitle') { const b = UI.modal?.bbatch, it = b?.items[b.i]; if (it) { it.tid = G.titles.some(x => x.id === el.value) ? el.value : ''; render(); } }
     else if (k === 'bdSort') { UI.bdSort = el.value; try { localStorage.setItem('bookit-bdSort', el.value); } catch (e) { } render(); }
     else if (k === 'pickSort') { UI.pickSort = el.value; try { localStorage.setItem('bookit-pickSort', el.value); } catch (e) { } render(); }
+    else if (k === 'nxSort') { UI.nxSort = el.value; render(); }
+    else if (k === 'ctSort') { UI.ctSort = el.value; render(); }
     else if (k === 'faSort') { UI.faSort = el.value; try { localStorage.setItem('bookit-faSort', el.value); } catch (e) { } render(); }
     else if (k === 'shDay') { const x = showById(el.dataset.id); if (x) { const nm = x.id === G.showId ? G.promo.show : x.name; commit(setNight(x, el.value) === 'later' ? `${nm} moves to ${DAYS[x.nextDay]}s from next week. That night has already gone by this week.` : undefined); } }
     else if (k === 'bColOwn') { const x = showById(el.dataset.id), c = safeColor(el.value.toLowerCase()); if (x && c) { x.col = c; commit(); } }
@@ -21766,10 +21815,11 @@ const MUSIC = (() => {
 document.addEventListener('visibilitychange', () => MUSIC.sync());
 
 // ---------- crash safety ----------
-const VERSION = '1.9.153';
+const VERSION = '1.9.154';
 const SUBREDDIT = 'https://www.reddit.com/r/BookItSim/'; // the player community on Reddit
 const subBtn = (cls = 'btn block') => `<a class="${cls}" href="${SUBREDDIT}" target="_blank" rel="noopener noreferrer" data-act="subreddit">${ic('message')} Join r/BookItSim on Reddit</a>`;
 const WHATS_NEW = [
+  ['🔎 Non-exclusive list: company tags, search and sort', 'In Office → Indie Stars, every wrestler on a non-exclusive deal now shows a tag for each company they\'re signed with. Search by name, style or company, sort the list (popularity, overall, price, age, company and more), and filter it to one company. Office → Contracts gets search, sort (ending soonest, pay, popularity, age and more) and filters too: talks open, ending soon, non-exclusive, exclusive and division.'],
   ['📦 Import non-exclusive deals', 'Roster files can now mark wrestlers as non-exclusive. Add a Contract column and write Non-exclusive for them (blank means exclusive). Share codes and saved rosters carry it too. Sign them and they join on non-exclusive deals; import them as a rival promotion and they become that company\'s shared talent, listed in your Indie Stars.'],
   ['🌍 Non-exclusive deals at any size', 'National and Global companies can now offer non-exclusive deals and sign non-exclusive stars too. The old rule that only the same size or smaller could sign them is gone, and AI companies of any size can sign your non-exclusive wrestlers. The first deal still wins a double booking.'],
   ['📦 Imports and non-exclusive deals', 'Importing a roster that includes someone on a non-exclusive deal with another company (an AI company or one of yours) no longer leaves them out. They sign a non-exclusive deal with you too, and the other deal comes first on a double booking. Wrestlers on exclusive deals elsewhere are still left out.'],
