@@ -3784,9 +3784,11 @@ const recSid = h => h.bid === EV || h.big ? EV : showById(h.bid) ? h.bid : mainS
 const ownRec = h => recSid(h) === G.showId;
 const histFor = wk => G.history.find(h => h.wk === wk && ownRec(h));
 const lastRec = () => { for (let i = G.history.length - 1; i >= 0; i--) if (ownRec(G.history[i])) return G.history[i]; return undefined; };
+// the big event's name follows the calendar (a specials-only company stays on its event show from one special to the next)
+const evName = () => { G.promo.show = bigName(bigWk(G.week) ? G.week : nextBig()); };
 function setShow(id) {
   const tgt = id === EV ? evOf(G) : showById(id); if (!tgt) return false;
-  if (id === G.showId) return true;
+  if (id === G.showId) { if (id === EV) evName(); return true; }
   const cur = curShow();
   Object.assign(cur, { card: G.card, future: G.future, wk: G.week, name: G.promo.show, day: G.promo.day ?? 0 });
   G.card = Array.isArray(tgt.card) ? tgt.card : []; G.future = tgt.future && typeof tgt.future === 'object' ? tgt.future : {};
@@ -3806,12 +3808,22 @@ function ensureOrd() {
   const all = [G, ...(G.cos || [])]; let mx = Math.max(-1, ...all.map(c => Number.isFinite(c.ord) ? c.ord : -1));
   for (const c of all) if (!Number.isFinite(c.ord)) c.ord = ++mx;
 }
+// ---------- specials-only companies (indies) ----------
+// A company can skip weekly TV and run only its big events as specials. Between specials the weeks pass quietly:
+// nothing airs, and the game skips ahead to the next special. Wrestlers are paid per show: SP_PAY weeks of salary for each special they work.
+const SP_PAY = 2;
+const SP_HELP = `An indie with no weekly TV: you only run your big events, as specials. The weeks in between go by on their own. Wrestlers are paid per show, ${SP_PAY} weeks of their salary for each special they work, and you run a merch table at every show.`;
+const spOnly = (c = G) => !!c?.spOnly;
+const spPay = w => Math.round((w.contract?.salary || 0) * SP_PAY);
 function weekUnits() {
   ensureOrd(); SHOWS();
   const out = [];
   for (const c of [G, ...(G.cos || [])]) {
     const sh = Array.isArray(c.shows) && c.shows.length ? c.shows : [{ id: null, name: c.promo.show, day: c.promo.day, ran: c.ranWk || 0 }];
     const evWk = bigWkOf(c.bigMonths, G.week);
+    // specials only: the special on its weekend, or a quiet week with nothing on (skipped by goNext)
+    if (spOnly(c)) { out.push({ c, co: c.coId, sid: EV, i: 99, ord: c.ord, auto: !!sh[0]?.auto, day: bigDay(), name: evWk ? bigNameOf(c, G.week) : 'No show', big: evWk, quiet: !evWk,
+      ran: (evOf(c).ran || 0) >= G.week || (c.ranWk || 0) >= G.week, on: c === G && c.showId === EV }); continue; }
     if (!evWk || goHomeOn()) sh.forEach((s, i) => {
       const act = !s.id || s.id === c.showId;
       out.push({ c, co: c.coId, sid: s.id, i, ord: c.ord, auto: !!s.auto, day: +(act ? c.promo.day : s.day) || 0, name: (act ? c.promo.show : s.name) || 'Weekly Show',
@@ -3864,9 +3876,11 @@ function goUnit(u) {
 }
 // after a show: run any shows set to auto-book, then go to the next show in line
 function goNext() {
-  let n = 0, guard = 0;
-  for (let u = nextUp(); u && u.auto && guard++ < MAX_UNITS(); u = nextUp()) {
-    if (weekUnits().every(x => x.auto)) break;
+  let n = 0, q = 0, guard = 0;
+  for (let u = nextUp(); u && (u.auto || u.quiet) && guard++ < MAX_UNITS() + 520; u = nextUp()) {
+    // a specials-only company's quiet week: nothing airs, the week just goes by
+    if (u.quiet) { if (!goUnit(u)) break; quietWeek(); q++; continue; }
+    if (weekUnits().every(x => x.auto || x.quiet)) break;
     goUnit(u);
     if (!G.card.some(s => segPeople(s).length)) { G.card = []; autoFill(true); }
     if (G.card.some(s => segPeople(s).length)) runShow({ quiet: true }); else skipShow();
@@ -3876,8 +3890,8 @@ function goNext() {
   if (moved) goUnit(u);
   // Calendar setting: on a big event week, open the big event first (the go-home shows still air first)
   if (CAL().auto && G.showId !== EV && bigWk(G.week) && !weekUnits().some(x => x.c === G && x.ran)) { setShow(EV); UI.selWeek = G.week; UI.calMonth = UI.calWkv = null; }
-  UNDO = n || moved ? null : UNDO;
-  return { n, u: moved ? u : null };
+  UNDO = n || q || moved ? null : UNDO;
+  return { n, q, u: moved ? u : null };
 }
 function nextLabel(h) {
   const u = nextUp(), wk = h && h.wk < G.week ? 'On to week ' + G.week : '';
@@ -3888,12 +3902,13 @@ function nextLabel(h) {
 function advanceWeek() {
   G.week++; G.curWk = G.week; applyNights();
   // a title with a defense rule loses prestige every week it goes past its deadline
-  for (const t of G.titles || []) { const ev = titleEvery(t); if (!ev || !t.holder.length) continue; const late = G.week - t.lastDefense - ev; if (late > 0) { t.prestige = clamp((t.prestige || 30) - 1.5, 5, 100); if (late === 1) news(`🏆 The ${t.name} is overdue for a defense. It loses prestige every week until it's defended.`, 'title'); } }
+  for (const t of spOnly() ? [] : G.titles || []) { const ev = titleEvery(t); if (!ev || !t.holder.length) continue; const late = G.week - t.lastDefense - ev; if (late > 0) { t.prestige = clamp((t.prestige || 30) - 1.5, 5, 100); if (late === 1) news(`🏆 The ${t.name} is overdue for a defense. It loses prestige every week until it's defended.`, 'title'); } }
   guestTick(); shotTick();
   G.card = (G.future[G.week] || []).filter(s => { removeGone(s); return segPeople(s).length; });
   delete G.future[G.week];
   UI.selWeek = G.week; UI.calMonth = UI.calWkv = null;
   careerWeek(); ripWeek(); griefWeek(); storyTick(); rollEvent(); ensureGoals();
+  if (onEv()) evName();
 }
 function catchUpCo() {
   if (!G.curWk || G.curWk >= G.week) { G.curWk = G.week; return; }
@@ -3910,11 +3925,33 @@ function skipShow() {
   news(`📺 No ${G.promo.show} this week.`, 'show');
   if (world) advanceWeek();
 }
+// a specials-only company's week with no special: the week's upkeep happens, nothing airs, no news
+function quietWeek() {
+  const coLast = coDoneBut(), world = coLast && !waitingCos().length;
+  curShow().ran = G.week;
+  if (coLast) { G.ranWk = G.week; endOfWeek(G.history.filter(h => h.wk === G.week).flatMap(h => h.results.map(r => r.seg)), world); }
+  if (world) advanceWeek();
+}
+// a specials-only company waiting on a quiet week: let the weeks go by until the next special (or another company's show)
+function spCatchUp() { const u = nextUp(); if (u?.quiet && u.c === G) return goNext(); return null; }
+// on the Shows tab: a quiet week, with the way to skip to the special
+function spQuietBar() {
+  const u = nextUp(); if (!u?.quiet || u.c !== G) return '';
+  const nb = nextBig(), n = nb - G.week;
+  return `<div class="alert sp-quiet" style="margin-bottom:12px;flex-wrap:wrap"><span class="ic">${ic('calendar')}</span><div class="sp small" style="flex:1 1 0;min-width:0"><b>No show this week.</b> ${esc(G.promo.name)} runs specials only. Next up: <b>${esc(bigName(nb))}</b>, ${n === 1 ? 'next week' : `in ${n} weeks`}. Book its card now, sign talent in the Office, then skip ahead.</div><button class="btn pri block" style="margin-top:4px" data-act="spSkip">Skip to ${esc(bigName(nb))}</button></div>`;
+}
+// switch a company to specials only (or back to weekly TV)
+function setSpOnly(on) {
+  if (!!on === spOnly()) return;
+  if (on) { G.spOnly = true; setShow(EV); } else { delete G.spOnly; setShow(mainShowId()); }
+  UI.selWeek = G.week; UI.calMonth = UI.calWkv = null;
+}
 // run every show left this week in night order, then go to the first show of the next week
 function autoBookRest() {
   const wk = G.week; let n = 0, guard = 0;
   for (let u = nextUp(); u && G.week === wk && guard++ < MAX_UNITS(); u = nextUp()) {
     if (!goUnit(u)) break;
+    if (u.quiet) { quietWeek(); continue; }
     if (!G.card.some(s => segPeople(s).length)) { G.card = []; autoFill(true); }
     if (G.card.some(s => segPeople(s).length)) runShow({ quiet: true }); else skipShow();
     n++;
@@ -5480,13 +5517,15 @@ function runShow(opts = {}) {
   const attendance = Math.round(Math.min((big ? 22000 : bShow ? 4000 : 9000) * (special ? 1.5 : 1) * sizeF(), G.fans * (big ? 0.16 : bShow ? 0.035 : 0.07) * hype * (special ? 1.4 : 1) * (perk('crowd') ? 1.1 : 1)) * rnd(.93, 1.07) * (G.buzzShow?.wk === G.week ? G.buzzShow.x : 1));
   const tvd = !big && tvOn() ? tvOf(curShow()) : null; // this show's network deal: its fee, plus a bonus for hitting the target
   let MS = null;
+  // specials only: an indie special pays the people on the card (per show), runs a merch table and costs less to put on than a TV company's big event
+  const sp = big && spOnly(), spCrew = sp ? [...new Set(card.flatMap(segPeople))].map(W).filter(w => w && w.contract && !guestDeal(w.id)) : [];
   const fin = {
     gate: attendance * (big ? 35 : 20) * tixF() /* ticket prices: tuned so money stays tight on Normal (it piled up to millions by week 20) */, tv: big ? 0 : Math.round((tvd ? tvd.fee : G.tv * (bShow ? 0.5 : 1)) * (special ? 2 : 1)), ...(tvd && overall >= tvd.tgt && tvd.bon ? { tvBon: tvd.bon } : {}), ppv: big ? Math.round((perk('ppv') ? 1.1 : 1) * G.fans * 0.05 * hype * 12 * (1 + avg(card.filter(x => x.kind === 'match').map(x => x.hype || 0)) / 150) * (sg ? sgOn ? 1.1 : 0.92 : 1)) : 0,
     // a big event is an extra night: pay, merch and TV money come in with the weekly shows
     // each wrestler's products sell at the merch table (see merchRun); their contract cut comes off after
-    merch: big ? 0 : Math.round((MS = merchRun(crew, wsh, share)).gross),
-    payroll: CON() && !big ? -Math.round(sum(crew.map(w => w.contract.salary * wsh(w))) * share) : 0, production: -Math.round((big ? 75000 : bShow ? 25000 : 14000) + prodFans() * (big ? 1.8 : bShow ? 0.4 : 0.6) /* bigger crowds cost more to serve, so the gate can't outrun costs as fans grow */),
-    staff: MON() && !big ? -Math.round(staffCost() / nS) : 0,
+    merch: sp ? Math.round((MS = merchRun(spCrew, () => 1, 1)).gross) : big ? 0 : Math.round((MS = merchRun(crew, wsh, share)).gross),
+    payroll: sp ? (CON() ? -sum(spCrew.map(spPay)) : 0) : CON() && !big ? -Math.round(sum(crew.map(w => w.contract.salary * wsh(w))) * share) : 0, production: -Math.round((sp ? 18000 : big ? 75000 : bShow ? 25000 : 14000) + prodFans() * (sp ? 0.9 : big ? 1.8 : bShow ? 0.4 : 0.6) /* bigger crowds cost more to serve, so the gate can't outrun costs as fans grow */),
+    staff: MON() && sp ? -Math.round(staffCost() * SP_PAY) : MON() && !big ? -Math.round(staffCost() / nS) : 0,
     guests: -guestFees(card)
   };
   if (!fin.guests) delete fin.guests;
@@ -5573,7 +5612,8 @@ function endOfWeek(card, world = true) {
     medHeal(w, booked.has(w.id));
     w.momentum *= 0.92;
     if (!w.contract) { if (!booked.has(w.id)) w.pop = clamp(w.pop - (w.retired ? 0.03 : 0.15), 1, 100); continue; } // a legend's name fades slowly
-    if (!booked.has(w.id) && w.injury === 0 && !w.away && inRing(w) && G.week - w.lastBooked >= 2) w.morale = clamp(w.morale - 2.5, 0, 100);
+    // specials only: nobody minds the quiet weeks, but being left off a special means no payday
+    if (spOnly() ? booked.size && !booked.has(w.id) && w.injury === 0 && !w.away && inRing(w) && w.lastBooked < G.week : !booked.has(w.id) && w.injury === 0 && !w.away && inRing(w) && G.week - w.lastBooked >= 2) w.morale = clamp(w.morale - (spOnly() ? 4 : 2.5), 0, 100);
     if (CON() && w.contract.salary < asking(w) * 0.75) w.morale = clamp(w.morale - 1, 0, 100);
     w.morale += (65 + room + staffQ('talent') * 0.8 + ((w.trust ?? 50) - 50) / 5 - w.morale) * 0.02;
   }
@@ -5582,7 +5622,7 @@ function endOfWeek(card, world = true) {
   // stories cool down when ignored
   for (const st of G.stories.filter(x => x.status === 'active')) {
     if (st._touched !== G.week) {
-      st.heat = clamp(st.heat - 6, 0, 100);
+      st.heat = clamp(st.heat - (spOnly() ? 1.5 : 6), 0, 100); // a specials-only company's feuds wait between shows
       if (st.heat <= 0) { st.status = 'ended'; st.ended = G.week; news(`🧊 The "${st.title}" storyline fizzled out from neglect.`, 'story'); }
     }
     // a feud never ends on its own at a big event: the booker blows it off (a classic feud runs about 3 months)
@@ -10764,7 +10804,7 @@ function viewBookCard() {
   // after the tutorial, tonight's card sits right under the status bar: the week strip and the assistant's text go below it
   const lean = isNow && !tutOn() && G.week > 1;
   const calTop = !isNow, stripTop = isNow && cs.size === 'week' && !lean, extras = (lean ? eventAlert() : '') + (isNow ? gigAlert() + dirtAlert() : '') + datesAlert() + (isNow ? bkBar : '');
-  return `${statusBar}${isNow && !lean ? eventAlert() : ''}${calTop ? extras + cal : stripTop ? calG : ''}${isNow ? (tutOn() ? tutCard() : teaseCard() || ppvFirst()) : ''}${big && !isNow ? `<div class="ppv-note"><b>This is the announced card.</b> Weekly shows build hype for these matches. Plans can change: swap a match any time before the show if another story gets hotter.</div>` : ''}
+  return `${statusBar}${spQuietBar()}${isNow && !lean ? eventAlert() : ''}${calTop ? extras + cal : stripTop ? calG : ''}${isNow ? (tutOn() ? tutCard() : teaseCard() || ppvFirst()) : ''}${big && !isNow ? `<div class="ppv-note"><b>This is the announced card.</b> ${spOnly() ? 'Book it as far ahead as you like: matches announced early build hype.' : 'Weekly shows build hype for these matches.'} Plans can change: swap a match any time before the show if another story gets hotter.</div>` : ''}
   <div class="show-h ${big ? 'big' : ''}"><div class="sp"><div class="show-k">${dayLabel(wk)} · Week ${wk}${isNow ? ' · Tonight' : ' · Booking ahead'}</div><h2>${esc(showTitle(wk))}</h2>
     <div class="small muted">${card.length ? `${card.length} of ${ideal[0]}–${ideal[1]} segments` : 'Nothing booked yet'}${big && !isNow ? ' · Announced card' : ''}</div></div>
     ${card.length ? `<div class="show-score"><b>${proj}</b><span class="stars">${starStr(proj)}</span><span class="tiny muted">projected</span></div>` : ''}</div>
@@ -11207,12 +11247,14 @@ function setupView() {
     <label class="f"><span>Promotion name</span><input type="text" data-in="promoName" value="${esc(G.promo.name)}" maxlength="40"></label>
     <button class="btn block" style="margin-bottom:10px" data-act="cos">🏟️ ${multi() ? `Your companies (${G.cos.length + 1})` : 'Run another company in this world'}</button>
     <div class="sec">Shows</div>
-    <label class="f"><span>${manyShows() ? 'Name of the show you are booking' : 'Weekly show name'}</span><input type="text" data-in="showName" value="${esc(G.promo.show)}" maxlength="40"></label>
+    <label class="f"><span>How it runs</span><div class="seg-ctl">${[['', 'Weekly TV'], ['1', 'Specials only']].map(([v, l]) => `<button class="${spOnly() === !!v ? 'on' : ''}" data-act="spSet" data-id="${v}" aria-pressed="${spOnly() === !!v}">${l}</button>`).join('')}</div></label>
+    ${spOnly() ? `<div class="tiny muted" style="margin:-4px 0 12px">${SP_HELP} Your specials are your big events below.</div>` : ''}
+    ${spOnly() ? '' : `<label class="f"><span>${manyShows() ? 'Name of the show you are booking' : 'Weekly show name'}</span><input type="text" data-in="showName" value="${esc(G.promo.show)}" maxlength="40"></label>`}
     <div class="sec">Calendar</div>
     <label class="f"><span>Starting year <span class="muted">(optional)</span></span><input type="number" data-in="yr0" value="${yr0() || ''}" min="1900" max="2200" step="1" inputmode="numeric" placeholder="Empty: Year 1, Year 2..."></label>
     <div class="tiny muted" style="margin:-4px 0 12px">For a world set in the past, like 2001. The first year of this world reads as that year, and debut dates use it.${multi() ? ' Every company in this world shares it.' : ''}</div>
-    <button class="btn block" style="margin-bottom:10px" data-act="shows">📺 ${manyShows() ? `Weekly shows and brands (${SHOWS().length})` : 'Add another weekly show or brand'}</button>
-    <div class="sec">Big events</div>
+    ${spOnly() ? '' : `<button class="btn block" style="margin-bottom:10px" data-act="shows">📺 ${manyShows() ? `Weekly shows and brands (${SHOWS().length})` : 'Add another weekly show or brand'}</button>`}
+    <div class="sec">${spOnly() ? 'Your specials' : 'Big events'}</div>
     <label class="f"><span>Schedule</span><select data-in="bigEvery"><option value="month" ${G.settings.bigMode === 'month' ? 'selected' : ''}>By month</option>${[3, 4, 5, 6, 8].map(n => `<option value="${n}" ${G.settings.bigMode !== 'month' && G.settings.bigEvery === n ? 'selected' : ''}>Every ${n} weeks</option>`).join('')}</select></label>
     <label class="f"><span>Big event night</span><div class="seg-ctl">${[[5, 'Saturday'], [6, 'Sunday']].map(([d, l]) => `<button class="${bigDay() === d ? 'on' : ''}" data-act="bigDaySet" data-id="${d}" aria-pressed="${bigDay() === d}">${l}</button>`).join('')}</div></label>
     ${G.settings.bigMode === 'month' ? `<label class="f"><span>Name a big event for each month</span></label>${monthRows(G.bigMonths || [], 'data-in="bigMonth"', bigDay(), dateOf(G.week).getUTCFullYear(), officeMoSig)}<div class="tiny muted" style="margin:-4px 0 12px">Each one airs on the last weekend of that month, every year, in place of that week's main show. Leave a month empty for TV only. A signature match is one fans expect every year at that event, like a Rumble in January.${byMonth() ? '' : ` With every month empty you get a big event every ${G.settings.bigEvery} weeks.`}</div>`
@@ -13671,7 +13713,9 @@ const A = {
   cos() { openModal({ type: 'cos' }); },
   shows() { openModal({ type: 'shows' }); },
   afterShow() { liveTimers.forEach(clearTimeout); clearTimeout(LV.auto); momSettle(); UI.modal = null; const r = goNext(); UI.tab = 'book'; UI.selWeek = G.week; UI.calMonth = UI.calWkv = null; save(); render(); pageTop();
-    if (r.u || r.n) toast(`${r.n ? `Auto-booked ${r.n} show${r.n > 1 ? 's' : ''}. ` : ''}Now booking ${G.promo.show}${multi() ? ' for ' + G.promo.name : ''}.`); },
+    if (r.u || r.n || r.q) toast(`${r.q ? `${r.q} quiet week${r.q > 1 ? 's' : ''} went by. ` : ''}${r.n ? `Auto-booked ${r.n} show${r.n > 1 ? 's' : ''}. ` : ''}Now booking ${G.promo.show}${multi() ? ' for ' + G.promo.name : ''}.`); },
+  spSkip() { const r = spCatchUp(); UI.tab = 'book'; UI.selWeek = G.week; UI.calMonth = UI.calWkv = null; save(); render(); pageTop(); if (r) toast(`${r.q} quiet week${r.q === 1 ? '' : 's'} went by. Now booking ${G.promo.show}${multi() ? ' for ' + G.promo.name : ''}.`); },
+  spSet(v) { setSpOnly(v === '1'); save(); render(); toast(spOnly() ? `${G.promo.name} now runs specials only. ${G.promo.show} is next.` : `${G.promo.name} is back to weekly TV.`); },
   goNextUp() { const u = nextUp(); if (!u) return; goUnit(u); UI.modal = null; UI.tab = 'book'; save(); render(); pageTop(); toast(`Now booking ${G.promo.show}${multi() ? ' for ' + G.promo.name : ''}.`); },
   goUnit(key) { const [co, sid] = String(key || '').split('|'); const u = weekUnits().find(x => (x.co || '') === co && (x.sid || '') === sid); if (!u || u.on) return; goUnit(u); UI.modal = null; UI.tab = 'book'; save(); render(); },
   goShow(id) { if (!setShow(id)) return; UI.modal = null; UI.tab = 'book'; UI.selWeek = G.week; UI.calMonth = UI.calWkv = null; save(); render(); pageTop(); toast(`Now booking ${G.promo.show}.`); },
@@ -15530,6 +15574,7 @@ function coAsRival(g) {
   const r = { id: uid(), name: g.promo.name, short: abbr(g.promo.name), color: g.promo.color, prestige: clamp(+g.promo.prestige || 40, 1, 100), fans: +g.fans || 20000, show: shs[0].name || g.promo.show, day: clamp(+shs[0].day || 0, 0, 6), roster: [], champId: null, last: 0, hist: [], custom: true, born: 1, money: MON() ? +g.money || 0 : (+g.fans || 20000) * 5, ppvs: (g.bigEvents || []).slice(0, 12) };
   if (r.ppvs.length) r.bigOne = g === G ? bigOne() : r.ppvs.includes(g.bigOne) ? g.bigOne : r.ppvs[r.ppvs.length - 1];
   if (monthMode(g.bigMonths, g.settings || G.settings)) r.months = cleanMonths(g.bigMonths);
+  if (g.spOnly) r.sp = 1; // specials only (no weekly TV)
   r.wkShows = shs.slice(1, MAX_SHOWS).map(x => ({ name: x.name || 'Weekly Show', day: clamp(+x.day || 0, 0, 6), ...(g.split ? {} : exKeep(x)), ...(safeColor(x.col) ? { col: x.col } : {}) })); r.split = !!g.split;
   if (safeColor(shs[0].col)) r.scol = shs[0].col; // brand colours come along with the brands
   if (g.house?.n || (g.house?.crew && g.house.crew !== 'dev')) r.house = { n: g.house.n || 0, crew: g.house.crew || 'dev' }; // its house show plan
@@ -16107,6 +16152,7 @@ function wizTake(z, take) {
   z.name = take.name; z.show = take.show; z.color = safeColor(take.color) || z.color;
   if (take.day != null) z.day = clamp(+take.day || 0, 0, 6);
   const mo = !!take.months?.some(Boolean);
+  z.sp = take.sp ? '1' : '';
   z.mode = mo ? 'month' : 'weeks'; z.months = mo ? cleanMonths(take.months) : Array(12).fill(''); z.ppv = mo ? '' : (take.ppvs || []).join('\n');
   z.extra = (take.wkShows || []).slice(0, MAX_SHOWS - 1).map(x => ({ name: x.name, day: clamp(+x.day || 0, 0, 6), ...exKeep(x), ...(safeColor(x.col) ? { col: x.col } : {}) })); z.split = !!take.split && z.extra.length > 0; z.showCol = safeColor(take.scol);
   z.sig = Object.fromEntries((take.sigs || []).map(x => [x.name, x.mt ? 'mt:' + x.mt : 'gm:' + x.gm]));
@@ -20495,9 +20541,11 @@ function wizFinish() {
   if (z.world) applyWorld(z);
   if (z.world && z.suMode) storyBegin(z.suMode);
   if (tr) takeRivalInto(tr, host);
-  news(tr ? `🔁 You took over ${G.promo.name}. ${G.promo.show} airs ${DAYS[G.promo.day]}s.` : `🎉 ${G.promo.name} is open for business. ${G.promo.show} airs ${DAYS[G.promo.day]}s.`, 'office');
+  if (z.sp) setSpOnly(true);
+  const airs = spOnly() ? `It runs specials only, starting with ${bigName(nextBig())}.` : `${G.promo.show} airs ${DAYS[G.promo.day]}s.`;
+  news(tr ? `🔁 You took over ${G.promo.name}. ${airs}` : `🎉 ${G.promo.name} is open for business. ${airs}`, 'office');
   G.todos = [
-    { t: `Book and run your first ${G.promo.show}. Tap + Match, or Auto-fill and tweak it`, done: false, auto: 'firstShow' },
+    { t: `Book and run your first ${spOnly() ? 'special' : G.promo.show}. Tap + Match, or Auto-fill and tweak it`, done: false, auto: 'firstShow' },
     { t: `Build heat for your storylines, then pay them off at ${bigName(nextBig())} (week ${nextBig()})`, done: false, auto: 'bigEvent' },
     { t: 'Check the Briefing each week', done: false, auto: 'brief' }
   ];
@@ -20659,12 +20707,13 @@ function viewWizard() {
       ${!z.add && !z.rtake && !z.world ? `<div class="f"><span>How many companies will you run?</span><div class="row" style="gap:10px;align-items:center" role="group" aria-label="Number of companies"><button class="btn" data-act="wzSet" data-f="count" data-id="${Math.max(1, (z.count || 1) - 1)}" aria-label="One fewer company" ${(z.count || 1) <= 1 ? 'disabled' : ''}>−</button><b style="min-width:2.2em;text-align:center;font-size:20px" aria-live="polite">${z.count || 1}</b><button class="btn" data-act="wzSet" data-f="count" data-id="${Math.min(MAX_COS, (z.count || 1) + 1)}" aria-label="One more company" ${(z.count || 1) >= MAX_COS ? 'disabled' : ''}>+</button><span class="tiny muted sp">Up to ${MAX_COS}</span></div>
         <div class="tiny muted" style="margin-top:4px">${(z.count || 1) > 1 ? `They share one world and take turns on the calendar. You set them up one after another.${(z.count || 1) > 4 ? ' That\'s a lot of shows each week: set some to Auto-book so the week doesn\'t drag.' : ''}` : 'You can start more companies in the same world later, from Office → Setup.'}</div></div>` : ''}
       <div class="wz-k">Step 1 · ${z.rtake ? 'Its shows' : 'Your company'}</div><h2 class="wz-h">${z.rtake ? `Taking over ${esc(z.name)}` : 'Name your promotion'}</h2>
-      <div class="wz-preview">${logo}<div><b>${esc(z.name || 'My Promotion')}</b><div class="small muted">${esc(z.show || 'Weekly show')} · ${DAYS[z.day]} nights</div></div></div>
+      <div class="wz-preview">${logo}<div><b>${esc(z.name || 'My Promotion')}</b><div class="small muted">${z.sp ? 'Specials only' : `${esc(z.show || 'Weekly show')} · ${DAYS[z.day]} nights`}</div></div></div>
       ${z.rtake ? `<p class="small muted" style="margin-top:0">It keeps its name, its show and its big events. As an AI company it ran one weekly show, so add more shows and a brand split here if you want them. Change anything later in Office → Setup.</p>` : `<label class="f"><span>Promotion name</span><input type="text" data-wz="name" value="${esc(z.name)}" maxlength="40" placeholder="e.g. Thunder Valley Wrestling"></label>
       <div class="chips" style="margin:-4px 0 12px">${['Thunder Valley Wrestling', 'Rustbelt Pro', 'Pacific Rumble', 'Midnight Mat Club'].map(n => `<button class="chip" data-act="wzSet" data-f="name" data-id="${esc(n)}">${esc(n)}</button>`).join('')}</div>`}
+      <label class="f"><span>How it runs</span><div class="seg-ctl">${[['', 'Weekly TV'], ['1', 'Specials only']].map(([v, l]) => `<button class="${!!z.sp === !!v ? 'on' : ''}" data-act="wzSet" data-f="sp" data-id="${v}" aria-pressed="${!!z.sp === !!v}">${l}</button>`).join('')}</div></label>
+      ${z.sp ? `<div class="tiny muted" style="margin:-4px 0 12px">${SP_HELP}</div>` : `
       <label class="f"><span>Weekly TV show</span><input type="text" data-wz="show" value="${esc(z.show)}" maxlength="40" placeholder="e.g. Monday Mayhem"></label>
       <label class="f"><span>Show night</span><div class="seg-ctl">${DAYS.map((d, i) => `<button class="${z.day === i ? 'on' : ''}" data-act="wzSet" data-f="day" data-id="${i}">${d.slice(0, 3)}</button>`).join('')}</div></label>
-      ${z.add || z.world ? '' : `<label class="f"><span>Starting year <span class="muted">(optional)</span></span><input type="number" data-wz="yr0" value="${esc(z.yr0 || '')}" min="1900" max="2200" step="1" inputmode="numeric" placeholder="Empty: Year 1, Year 2..."></label><div class="tiny muted" style="margin:-4px 0 12px">For a world set in the past, like 2001. Leave it empty to count Year 1, Year 2. Change it later in Office → Setup.</div>`}
       ${(z.extra || []).length ? `<label class="f"><span>Show color</span>${wzColRow(z, -1)}</label>` : ''}
       ${(z.extra || []).map((x, i) => `<div class="card" style="margin:0 0 10px;padding:10px 12px"><div class="row" style="margin-bottom:6px"><b class="sp small">Weekly show ${i + 2}</b><button class="btn sm" data-act="wzDelShow" data-id="${i}" aria-label="Remove this show">✕</button></div>
         <input type="text" data-wz="xName" data-i="${i}" value="${esc(x.name)}" maxlength="40" aria-label="Show name" placeholder="e.g. Friday Fallout" style="margin-bottom:8px">
@@ -20672,8 +20721,10 @@ function viewWizard() {
         <div class="tiny muted" style="margin:8px 0 4px">Show color</div>${wzColRow(z, i)}</div>`).join('')}
       ${(z.extra || []).length < MAX_SHOWS - 1 ? `<button class="btn block" style="margin:-2px 0 12px" data-act="wzAddShow">＋ Add another weekly show</button>` : ''}
       ${(z.extra || []).length ? `<label class="todo" style="margin-bottom:4px"><input type="checkbox" data-wz="xSplit" ${z.split ? 'checked' : ''}><span>Brand split: each show has its own roster</span></label><div class="tiny muted" style="margin-bottom:12px">${z.split ? 'Your roster is drafted between the shows, best first. Big events still use everyone.' : 'Off: everyone can work every show.'} ${z.split ? 'Every brand gets a full A show: its own crowd, TV deal and costs.' : 'Extra shows are B shows: smaller crowds, half a TV deal and their own costs.'}${z.rtake ? '' : ' Each one adds 8 picks to your roster.'}</div>` : ''}
+      `}
+      ${z.add || z.world ? '' : `<label class="f"><span>Starting year <span class="muted">(optional)</span></span><input type="number" data-wz="yr0" value="${esc(z.yr0 || '')}" min="1900" max="2200" step="1" inputmode="numeric" placeholder="Empty: Year 1, Year 2..."></label><div class="tiny muted" style="margin:-4px 0 12px">For a world set in the past, like 2001. Leave it empty to count Year 1, Year 2. Change it later in Office → Setup.</div>`}
       <label class="f"><span>Company color</span><div class="swatches">${BRAND.map(c => `<button class="sw ${z.color === c ? 'on' : ''}" style="background:${c}" data-act="wzSet" data-f="color" data-id="${c}" aria-label="Color ${c}"></button>`).join('')}</div></label>
-      <div class="sec">Big events</div>
+      <div class="sec">${z.sp ? 'Your specials' : 'Big events'}</div>
       ${z.add ? `<p class="small muted" style="margin-top:0">${z.mode === 'month' ? 'This world runs its big events by month.' : `This world has a big event every ${G.settings.bigEvery} weeks.`}</p>` : `<label class="f"><span>Schedule</span><div class="seg-ctl"><button class="${z.mode === 'month' ? 'on' : ''}" data-act="wzSet" data-f="mode" data-id="month">By month</button><button class="${z.mode !== 'month' ? 'on' : ''}" data-act="wzSet" data-f="mode" data-id="weeks">Every few weeks</button></div></label>
       ${z.mode === 'month' ? '' : `<label class="f"><span>A big event every</span><div class="seg-ctl">${[3, 4, 5, 6, 8].map(n => `<button class="${+z.every === n ? 'on' : ''}" data-act="wzSet" data-f="every" data-id="${n}">${n} wk</button>`).join('')}</div></label>`}`}
       ${z.mode === 'month' ? `<label class="f"><span>Name a big event for each month</span></label>${monthRows(z.months || [], 'data-wz="month"', bigDay(), 2027, wzMoSig(z))}
@@ -21508,7 +21559,7 @@ const MUSIC = (() => {
 document.addEventListener('visibilitychange', () => MUSIC.sync());
 
 // ---------- crash safety ----------
-const VERSION = '1.9.145';
+const VERSION = '1.9.146';
 const SUBREDDIT = 'https://www.reddit.com/r/BookItSim/'; // the player community on Reddit
 const subBtn = (cls = 'btn block') => `<a class="${cls}" href="${SUBREDDIT}" target="_blank" rel="noopener noreferrer" data-act="subreddit">${ic('message')} Join r/BookItSim on Reddit</a>`;
 const WHATS_NEW = [
