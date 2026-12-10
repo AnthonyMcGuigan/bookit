@@ -14989,16 +14989,18 @@ const sbOn = () => { try { return !!SUPABASE_KEY && new URL(SUPABASE_URL).protoc
 const SB_STORE = 'bookit.sb';
 let sbSess = null, sbRefreshing = null;
 const sbLoad = () => { try { const x = JSON.parse(localStorage.getItem(SB_STORE) || 'null'); return x && typeof x.access_token === 'string' && typeof x.refresh_token === 'string' ? x : null; } catch (e) { return null; } };
-function sbStore(x) {
+function sbStore(x) { // expiry is timed by this device's own clock (expires_in), so a clock that runs slow can't keep using an expired sign-in
   if (x && (typeof x.access_token !== 'string' || typeof x.refresh_token !== 'string')) return;
-  sbSess = x ? { access_token: x.access_token, refresh_token: x.refresh_token, expires_at: +x.expires_at || Math.floor(Date.now() / 1000) + (+x.expires_in || 3600), user: x.user ? { id: String(x.user.id || ''), email: typeof x.user.email === 'string' ? x.user.email.slice(0, 120) : '' } : sbSess?.user || null } : null;
+  sbSess = x ? { access_token: x.access_token, refresh_token: x.refresh_token, expires_at: +x.expires_in > 0 ? Math.floor(Date.now() / 1000) + +x.expires_in : +x.expires_at || Math.floor(Date.now() / 1000) + 3600, user: x.user ? { id: String(x.user.id || ''), email: typeof x.user.email === 'string' ? x.user.email.slice(0, 120) : '' } : sbSess?.user || null } : null;
   try { sbSess ? localStorage.setItem(SB_STORE, JSON.stringify(sbSess)) : localStorage.removeItem(SB_STORE); } catch (e) {}
 }
-async function sbFetch(path, opt = {}, auth = true) {
+async function sbFetch(path, opt = {}, auth = true, retry = true) {
   const h = { apikey: SUPABASE_KEY, 'Content-Type': 'application/json', ...(opt.headers || {}) };
   if (auth) { const t = await sbToken(); if (t) h.Authorization = 'Bearer ' + t; } // with no session, the public key alone is enough
   const r = await fetch(SUPABASE_URL.replace(/\/+$/, '') + path, { ...opt, headers: h });
   const txt = await r.text(); let j = null; try { j = txt ? JSON.parse(txt) : null; } catch (e) {}
+  // the server says the sign-in has run out (PGRST303 and friends): renew it once and try again, instead of showing "permission denied"
+  if (r.status === 401 && auth && retry && h.Authorization && sbSess) { sbSess.expires_at = 0; return sbFetch(path, opt, auth, false); }
   // 'full': the database is near the free plan's space limit, so new uploads wait (see supabase/setup.sql). 'big': one row is over its size cap.
   if (!r.ok) throw { code: j?.message === 'bookit_full' ? 'full' : j?.code === '23514' ? 'big' : r.status === 401 || r.status === 403 ? 'permission-denied' : r.status === 429 ? 'rate_limited' : r.status === 402 ? 'full' : 'unavailable', status: r.status, err: String(j?.error_code || j?.code || '') };
   return j;
@@ -21508,7 +21510,7 @@ const MUSIC = (() => {
 document.addEventListener('visibilitychange', () => MUSIC.sync());
 
 // ---------- crash safety ----------
-const VERSION = '1.9.145';
+const VERSION = '1.9.146';
 const SUBREDDIT = 'https://www.reddit.com/r/BookItSim/'; // the player community on Reddit
 const subBtn = (cls = 'btn block') => `<a class="${cls}" href="${SUBREDDIT}" target="_blank" rel="noopener noreferrer" data-act="subreddit">${ic('message')} Join r/BookItSim on Reddit</a>`;
 const WHATS_NEW = [
