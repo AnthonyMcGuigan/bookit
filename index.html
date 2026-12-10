@@ -2369,6 +2369,7 @@ let MV_LOCK = false; // set while games from the old address are being written i
 let saveFailed = false, saveStale = false, lastRaw = null; // lastRaw: the slot text this window last wrote or loaded
 function save() {
   if (!G || MV_LOCK) return true;
+  try { indieBook(); } catch (e) { /* never block a save */ }
   if (saveStale) { saveBar(); return false; }
   G.savedAt = Date.now();
   let raw = ''; try { raw = packJSON(G); } catch (e) {}
@@ -3789,7 +3790,7 @@ const bVar = id => `--bc:${brandCol(id)};--bci:${inkOn(brandCol(id))}`;
 const showRanNow = () => (curShow()?.ran || 0) >= G.week;
 // with the brand split on, a weekly show books its own brand; a big event can use anyone
 const onBrand = (w, wk = UI.selWeek ?? G.week) => !rostersOn() || isBig(wk) || inBrand(w, G.showId);
-const bookable = wk => signed().filter(w => !w.away && !offTV(w) && onBrand(w, wk) && !datesOut(w, wk ?? UI.selWeek ?? G.week));
+const bookable = wk => [...signed().filter(w => !w.away && !offTV(w) && onBrand(w, wk) && !datesOut(w, wk ?? UI.selWeek ?? G.week)), ...(indieCo() ? indiePool(wk ?? UI.selWeek ?? G.week) : [])];
 const titleOn = (t, wk = UI.selWeek ?? G.week) => { if (!rostersOn() || isBig(wk)) return true; if (splitOn()) return !showById(t.brand) || t.brand === G.showId;
   // exclusive rosters: an exclusive show defends its own belts; the other shows defend the rest, and its belts too unless it is locked
   const tb = exShow(showById(t.brand)) ? t.brand : null; return exShow(showById(G.showId)) ? tb === G.showId : !tb || !showById(tb).lock; };
@@ -3828,9 +3829,31 @@ function ensureOrd() {
 // A company can skip weekly TV and run only its big events as specials. Between specials the weeks pass quietly:
 // nothing airs, and the game skips ahead to the next special. Wrestlers are paid per show: SP_PAY weeks of salary for each special they work.
 const SP_PAY = 2;
-const SP_HELP = `An indie with no weekly TV: you only run your big events, as specials. The weeks in between go by on their own. Wrestlers are paid per show, ${SP_PAY} weeks of their salary for each special they work, and you run a merch table at every show.`;
+const SP_HELP = `An indie with no weekly TV: you only run your big events, as specials. The weeks in between go by on their own. You sign nobody: you book indie stars per appearance from whoever is free that night, and pay their fee only for the shows they work. You run a merch table at every show.`;
 const spOnly = (c = G) => !!c?.spOnly;
 const spPay = w => Math.round((w.contract?.salary || 0) * SP_PAY);
+// ---------- indie booking (Anthony, 2026-12-10) ----------
+// A specials-only company is an indie: it signs nobody. It books Indie Stars show by show, from whoever is available that night,
+// and pays each one's per-appearance fee (paFee, non-exclusive) only for the shows they're on. Booking someone makes a
+// one-night deal in G.guests (night: 1) for the latest week they're booked; it drops once they're off every card.
+// About one in five indie stars is booked somewhere else on any given night. An indie's champions stay loyal to the belt.
+const INDIE_BUSY = 0.2;
+const indieCo = (c = G) => spOnly(c) && (c === G ? CON() : c.settings?.contracts !== false);
+const hashN = s => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return (h >>> 0) / 4294967296; };
+const indieBusy = (w, wk) => !guestDeal(w.id, wk) && hashN(w.id + ':' + wk) < INDIE_BUSY;
+const indieFee = w => guestDeal(w.id, UI.selWeek ?? G.week)?.fee || paFee(w, false);
+const indieAll = () => freeAgents().filter(w => inRing(w) && !w.away && !exclElsewhere(w.id));
+const indiePool = wk => indieAll().filter(w => !indieBusy(w, wk) && !datesOut(w, wk));
+// an indie's champion: other companies leave them alone while they hold the belt
+const indieChamp = id => [G, ...(G?.cos || [])].some(c => spOnly(c) && (c.titles || []).some(t => t.holder.includes(id)));
+function indieBook() {
+  if (!G || !indieCo()) return;
+  G.guests = Array.isArray(G.guests) ? G.guests : [];
+  const last = new Map();
+  for (const [wk, card] of [[G.week, G.card], ...Object.entries(G.future || {}).map(([k, c]) => [+k, c])]) for (const id of (card || []).flatMap(segPeople)) { const w = W(id); if (w && !w.contract && !w.retired) last.set(id, Math.max(last.get(id) || 0, wk)); }
+  G.guests = G.guests.filter(d => !d.night || last.has(d.id) || d.until >= G.week && d.apps > 0);
+  for (const [id, wk] of last) { const d = G.guests.find(x => x.id === id); if (d) { if (d.until < wk) d.until = wk; continue; } const w = W(id); G.guests.push({ id, gname: w.name, fee: paFee(w, false), excl: false, until: wk, apps: 0, night: 1 }); }
+}
 function weekUnits() {
   ensureOrd(); SHOWS();
   const out = [];
@@ -5496,6 +5519,7 @@ function runShow(opts = {}) {
   try { nxOwnClash(); } catch (e) { }
   const card = G.card.filter(s => segPeople(s).length);
   if (!card.length) { toast('Add at least one segment first.'); return; }
+  indieBook();
   UNDO = { created: G.created, wk: G.week, bid: G.showId, co: G.coId, json: JSON.stringify(G), car: JSON.stringify(CAR()) };
   // the company's week ends with its last show; the world's week ends with the last show anywhere
   const coLast = coDoneBut();
@@ -5535,12 +5559,12 @@ function runShow(opts = {}) {
   const tvd = !big && tvOn() ? tvOf(curShow()) : null; // this show's network deal: its fee, plus a bonus for hitting the target
   let MS = null;
   // specials only: an indie special pays the people on the card (per show), runs a merch table and costs less to put on than a TV company's big event
-  const sp = big && spOnly(), spCrew = sp ? [...new Set(card.flatMap(segPeople))].map(W).filter(w => w && w.contract && !guestDeal(w.id)) : [];
+  const sp = big && spOnly(), spAll = sp ? [...new Set(card.flatMap(segPeople))].map(W).filter(Boolean) : [], spCrew = spAll.filter(w => w.contract && !guestDeal(w.id));
   const fin = {
-    gate: attendance * (big ? 35 : 20) * tixF() /* ticket prices: tuned so money stays tight on Normal (it piled up to millions by week 20) */, tv: big ? 0 : Math.round((tvd ? tvd.fee : G.tv * (bShow ? 0.5 : 1)) * (special ? 2 : 1)), ...(tvd && overall >= tvd.tgt && tvd.bon ? { tvBon: tvd.bon } : {}), ppv: big ? Math.round((perk('ppv') ? 1.1 : 1) * G.fans * 0.05 * hype * 12 * (1 + avg(card.filter(x => x.kind === 'match').map(x => x.hype || 0)) / 150) * (sg ? sgOn ? 1.1 : 0.92 : 1)) : 0,
+    gate: attendance * (sp && indieCo() ? 24 : big ? 35 : 20) * tixF() /* an indie charges indie prices */ /* ticket prices: tuned so money stays tight on Normal (it piled up to millions by week 20) */, tv: big ? 0 : Math.round((tvd ? tvd.fee : G.tv * (bShow ? 0.5 : 1)) * (special ? 2 : 1)), ...(tvd && overall >= tvd.tgt && tvd.bon ? { tvBon: tvd.bon } : {}), ppv: big ? Math.round((sp && indieCo() ? 0.5 : 1) /* an indie streams its specials to a smaller audience */ * (perk('ppv') ? 1.1 : 1) * G.fans * 0.05 * hype * 12 * (1 + avg(card.filter(x => x.kind === 'match').map(x => x.hype || 0)) / 150) * (sg ? sgOn ? 1.1 : 0.92 : 1)) : 0,
     // a big event is an extra night: pay, merch and TV money come in with the weekly shows
     // each wrestler's products sell at the merch table (see merchRun); their contract cut comes off after
-    merch: sp ? Math.round((MS = merchRun(spCrew, () => 1, 1)).gross) : big ? 0 : Math.round((MS = merchRun(crew, wsh, share)).gross),
+    merch: sp ? Math.round((MS = merchRun(spAll, w => w.contract ? 1 : 0.5, 1)).gross) /* indie talent sells their own gear: the company's table gets half */ : big ? 0 : Math.round((MS = merchRun(crew, wsh, share)).gross),
     payroll: sp ? (CON() ? -sum(spCrew.map(spPay)) : 0) : CON() && !big ? -Math.round(sum(crew.map(w => w.contract.salary * wsh(w))) * share) : 0, production: -Math.round((sp ? 18000 : big ? 75000 : bShow ? 25000 : 14000) + prodFans() * (sp ? 0.9 : big ? 1.8 : bShow ? 0.4 : 0.6) /* bigger crowds cost more to serve, so the gate can't outrun costs as fans grow */),
     staff: MON() && sp ? -Math.round(staffCost() * SP_PAY) : MON() && !big ? -Math.round(staffCost() / nS) : 0,
     guests: -guestFees(card)
@@ -6159,7 +6183,7 @@ function wantR(r, w, needs = rivalNeeds(r)) { return worth(r, w) + (needs.some(n
 function canSignR(r, w) {
   const sal = rSalFor(r, w), T = TIERS[tierIx(r)];
   if (w.cutBy === r.id && G.week - (w.cutWk || 0) < 30) return false;
-  if (exclAny(w.id) || isNW(w)) return false;
+  if (exclAny(w.id) || isNW(w) || indieChamp(w.id)) return false;
   return (payrollR(r) + sal < incomeR(r) * 0.9 || r.money > sal * 60 || (r.roster.length < T[2] - 2 && r.money > sal * 30)) && w.pop <= r.prestige + 32 && r.roster.length < Math.min(34, T[2] + 5);
 }
 // a rival promotion that would come calling for one of your wrestlers
@@ -8768,7 +8792,7 @@ function autoFillOnce(wk, card, big, target, H, notes) {
     if (fa.length) { fillRest(); const n = fa.filter(w => used.has(w.id)).length; if (n) toastLater = `Short on wrestlers: ${n} Indie Star${n > 1 ? 's' : ''} brought in for one night.`; note(`We're short on wrestlers, so I brought in ${n} Indie Star${n > 1 ? 's' : ''} for one night. Sign some for good in Office → Indie Stars.`); }
   }
   // main event = the segment with the most star power, last
-  const power = x => avg(segPeople(x).map(id => W(id).pop)) + (x.kind === 'match' ? 0 : -15) + (x.title ? 8 : 0);
+  const power = x => avg(segPeople(x).map(id => W(id)?.pop || 0)) + (x.kind === 'match' ? 0 : -15) + (x.title ? 8 : 0);
   if (!card.length && H.s) card.push(...BR.order(segs, wk));
   else { segs.sort((x, y) => power(x) - power(y)); card.push(...segs); }
   if (keepMain) { card.splice(card.indexOf(keepMain), 1); card.push(keepMain); }
@@ -10105,14 +10129,15 @@ function faView(all) {
   const tm = w => (G.teams || []).find(t => t.members.includes(w.id) && t.members.some(id => id !== w.id && freeAgents().some(x => x.id === id)));
   const extra = w => { const t = tm(w); return (CON() ? `asks <b>${money(askFor(w, prefLen(w)))}</b>/wk · ${lenLabel(prefLen(w))}` : 'tap to sign instantly') + ` · Age ${w.age}${skillsShown() && w.pot ? ` · Pot ${Math.round(w.pot)}` : ''}${t ? ` · 👥 ${esc(t.name)}` : ''}`; };
   const gl = CON() ? guestList() : [];
-  return `<div class="small muted" style="margin-bottom:8px">Unsigned talent. Rivals sign them over time.${CON() ? ' Tag teams sign together. Anyone can also work per appearance: you pay only for the shows they\'re on.' : ''}</div>
-  ${gl.length ? `<div class="sec">💰 Your per-appearance talent (${gl.length})</div><div class="list" style="margin-bottom:12px">${gl.map(({ w, d }) => wItem(w, 'guestDeal', `${d.excl ? 'exclusive' : 'non-exclusive'} · until week ${d.until} · ${d.apps} appearance${d.apps === 1 ? '' : 's'}${w.retired ? ' · legend' : ''}`)).join('')}</div>` : ''}
-  ${nxList()}
+  const ind = indieCo(), ix = w => `<b>${money(paFee(w, false))}</b>/show${hashN(w.id + ':' + nextBig()) < INDIE_BUSY ? ' · booked elsewhere for ' + esc(bigName(nextBig())) : ''} · Age ${w.age}`;
+  return `${ind ? `<div class="alert" style="margin-bottom:10px"><span class="ic">${ic('calendar')}</span><div class="sp small"><b>${esc(G.promo.name)} is an indie.</b> You don't sign anyone. When you book a match or segment, the picker lists every indie star free that night with their fee per show. You pay it only for the shows they work.</div></div>` : `<div class="small muted" style="margin-bottom:8px">Unsigned talent. Rivals sign them over time.${CON() ? ' Tag teams sign together. Anyone can also work per appearance: you pay only for the shows they\'re on.' : ''}</div>`}
+  ${ind ? '' : gl.length ? `<div class="sec">💰 Your per-appearance talent (${gl.length})</div><div class="list" style="margin-bottom:12px">${gl.map(({ w, d }) => wItem(w, 'guestDeal', `${d.excl ? 'exclusive' : 'non-exclusive'} · until week ${d.until} · ${d.apps} appearance${d.apps === 1 ? '' : 's'}${w.retired ? ' · legend' : ''}`)).join('')}</div>` : ''}
+  ${ind ? "" : nxList()}
   ${all.length ? `<div class="row" style="margin-bottom:10px"><input type="search" placeholder="Search indie stars" aria-label="Search indie stars" value="${esc(UI.faQ || '')}" data-in="faQ" style="flex:1">
     <select data-in="faSort" style="width:auto;max-width:45%" aria-label="Sort indie stars by">${FA_SORTS().map(([k, l]) => `<option value="${k}" ${s === k ? 'selected' : ''}>${l}</option>`).join('')}</select>${revBtn('fa', 'indie star')}</div>
   ${divs.length > 1 ? `<div class="filters">${[['all', 'All'], ...divs.map(d => [d, d])].map(([k, l]) => `<button class="${dv === k ? 'on' : ''}" data-act="faDiv" data-id="${esc(k)}">${l}</button>`).join('')}</div>` : ''}
   <div class="small muted" style="margin-bottom:8px">${list.length} of ${all.length} indie stars</div>` : ''}
-  <div class="list">${list.map(w => wItem(w, 'negotiate', extra(w))).join('') || `<div class="empty">${all.length ? 'Nobody matches.' : 'No indie stars right now.'}</div>`}</div><button class="btn block" style="margin-top:12px" data-act="createW">+ Create a wrestler</button>`;
+  <div class="list">${list.map(w => ind ? wItem(w, 'openW', ix(w)) : wItem(w, 'negotiate', extra(w))).join('') || `<div class="empty">${all.length ? 'Nobody matches.' : 'No indie stars right now.'}</div>`}</div><button class="btn block" style="margin-top:12px" data-act="createW">+ Create a wrestler</button>`;
 }
 // personnel: what matters is the mic, charisma and who they look after
 function nwLine(w) {
@@ -11356,7 +11381,7 @@ function setupView() {
     <button class="btn block" style="margin-bottom:10px" data-act="cos">🏟️ ${multi() ? `Your companies (${G.cos.length + 1})` : 'Run another company in this world'}</button>
     <div class="sec">Shows</div>
     <label class="f"><span>How it runs</span><div class="seg-ctl">${[['', 'Weekly TV'], ['1', 'Specials only']].map(([v, l]) => `<button class="${spOnly() === !!v ? 'on' : ''}" data-act="spSet" data-id="${v}" aria-pressed="${spOnly() === !!v}">${l}</button>`).join('')}</div></label>
-    ${spOnly() ? `<div class="tiny muted" style="margin:-4px 0 12px">${SP_HELP} Your specials are your big events below.</div>` : ''}
+    ${spOnly() ? `<div class="tiny muted" style="margin:-4px 0 12px">${SP_HELP} Your specials are your big events below.${signed().length ? ' Anyone already under contract stays until the deal ends, paid for each special they work.' : ''}</div>` : ''}
     ${spOnly() ? '' : `<label class="f"><span>${manyShows() ? 'Name of the show you are booking' : 'Weekly show name'}</span><input type="text" data-in="showName" value="${esc(G.promo.show)}" maxlength="40"></label>`}
     <div class="sec">Calendar</div>
     <label class="f"><span>Starting year <span class="muted">(optional)</span></span><input type="number" data-in="yr0" value="${yr0() || ''}" min="1900" max="2200" step="1" inputmode="numeric" placeholder="Empty: Year 1, Year 2..."></label>
@@ -12287,7 +12312,10 @@ function renderPicker() {
   if (brandF && !p.allB) list = list.filter(w => onBrand(w));
   if (p.free) list = G.wrestlers.filter(w => !w.away);
   // per-appearance talent has its own tab in the match and segment picker
-  const gTab = UI.modal?.type === 'seg' && CON() && !p.free, gOn = gTab && p.tab === 'guests', nG = gTab ? guestList(UI.selWeek).length : 0;
+  // an indie books from whoever is free that night: its own signed roster (if any is left) plus the available indie stars
+  const ind = UI.modal?.type === 'seg' && indieCo() && !p.free, nBusy = ind ? indieAll().filter(w => indieBusy(w, UI.selWeek)).length : 0;
+  if (ind) list = [...list, ...indiePool(UI.selWeek).filter(w => !list.includes(w))];
+  const gTab = UI.modal?.type === 'seg' && CON() && !p.free && !ind, gOn = gTab && p.tab === 'guests', nG = gTab ? guestList(UI.selWeek).length : 0;
   if (gOn) list = guestList(UI.selWeek).map(x => x.w).filter(w => !w.away);
   if (p.ring) list = list.filter(inRing);
   else if (UI.modal?.type !== 'community') list = list.filter(w => !offTV(w));
@@ -12316,9 +12344,9 @@ function renderPicker() {
    ${gTab ? `<div class="seg-ctl" style="margin-bottom:10px"><button class="${gOn ? '' : 'on'}" data-act="pickTab" data-id="roster" aria-pressed="${!gOn}">🤼 Roster (${signed().length})</button><button class="${gOn ? 'on' : ''}" data-act="pickTab" data-id="guests" aria-pressed="${gOn}">💰 Per appearance (${nG})</button></div>` : ''}
    ${ctlChips}
    ${UI.modal?.type === 'seg' && p.max >= 2 && p.f !== 'ents' && !q ? (() => { const ts = (G.teams || []).filter(t => liveMembers(t).length >= 2 && (!isTrios(t) || p.max >= 3)), fs = (G.factions || []).filter(f => liveMembers(f).length >= 2); return ts.length || fs.length ? `<div class="tiny muted" style="margin-bottom:4px">Teams and factions</div><div class="filters">${ts.map(t => `<button data-act="pickTeam" data-id="${t.id}">👥 ${esc(t.name)}${isTrios(t) ? ' (trios)' : ''}</button>`).join('')}${fs.map(f => `<button data-act="pickFaction" data-id="${f.id}">👑 ${esc(f.name)}</button>`).join('')}</div>` : ''; })() : ''}
-   <div class="tiny muted" style="margin-bottom:4px">Pick up to ${p.max}. ${p.sel.length} selected.${pickNF(p) ? ` Showing ${list.length} of ${total}. <button class="link" data-act="pickClear">Clear filters</button>` : ''}${gOn ? ' Paid per show, not weekly. You pay their fee only when they appear. Promos and angles cost a tenth, and a remote promo is free once they like you.' : ''}</div>
+   <div class="tiny muted" style="margin-bottom:4px">Pick up to ${p.max}. ${p.sel.length} selected.${pickNF(p) ? ` Showing ${list.length} of ${total}. <button class="link" data-act="pickClear">Clear filters</button>` : ''}${gOn ? ' Paid per show, not weekly. You pay their fee only when they appear. Promos and angles cost a tenth, and a remote promo is free once they like you.' : ''}${ind ? ` Indie stars free that night, paid per appearance: the fee for a match, a tenth for a promo or angle.${nBusy ? ` ${nBusy} more ${nBusy === 1 ? 'is' : 'are'} booked somewhere else.` : ''}` : ''}</div>
    ${mates.size ? `<div class="tiny muted pick-mates" style="margin:2px 0 2px">${ic('users')} ${esc(andList(p.sel.map(shortOf)))}'s partners are up top. ${p.max - p.sel.length} more to pick for this side.</div>` : ''}
-   ${list.map(w => { const g = gOn && guestDeal(w.id, UI.selWeek), sel = p.sel.includes(w.id), other = inDraft.has(w.id), dTag = UI.modal?.type === 'seg' ? datesTag(w) : '', dOut = !!dTag && !sel && !onCard.has(w.id) && datesOut(w); const flags = [w.injury > 0 ? '🩹 injured' : '', dTag, w.fatigue >= 60 ? '😮‍💨 tired' : '', onCard.has(w.id) ? '📋 already on card' : '', brandF && !onBrand(w) ? brandName(brandOf(w)) : '', other ? 'in this segment' : '', titlesOf(w.id).length ? '🏆' : '', storiesOf(w.id).length ? '🔥 ' + storiesOf(w.id).map(s => s.title).join(', ') : ''].filter(Boolean).join(' · ');
+   ${list.map(w => { const g = gOn && guestDeal(w.id, UI.selWeek), sel = p.sel.includes(w.id), other = inDraft.has(w.id), dTag = UI.modal?.type === 'seg' ? datesTag(w) : '', dOut = !!dTag && !sel && !onCard.has(w.id) && datesOut(w); const flags = [ind && !w.contract ? `${money(indieFee(w))}/show` : '', w.injury > 0 ? '🩹 injured' : '', dTag, w.fatigue >= 60 ? '😮‍💨 tired' : '', onCard.has(w.id) ? '📋 already on card' : '', brandF && !onBrand(w) ? brandName(brandOf(w)) : '', other ? 'in this segment' : '', titlesOf(w.id).length ? '🏆' : '', storiesOf(w.id).length ? '🔥 ' + storiesOf(w.id).map(s => s.title).join(', ') : ''].filter(Boolean).join(' · ');
      const tmLock = !sel && UI.modal?.type === 'editTeam' && otherTeamOf(w.id, UI.modal.draft.id, UI.modal.draft.kind);
      return `<button class="pick ${sel ? 'sel' : ''} ${w.injury > 0 || other || tmLock || dOut ? 'dis' : ''}" data-act="pickTog" data-id="${w.id}"><span class="ck">${sel ? '✓' : ''}</span>${av(w, 32)}<div class="main" style="flex:1;min-width:0"><div class="t" style="font-weight:650">${nm(w.id)} <span class="tiny muted">${esc(w.style)}</span></div><div class="tiny muted">${tmLock ? `<span style="color:var(--warn)">👥 In ${esc(tmLock.name)}</span> · ` : ''}${mates.has(w.id) ? `<span class="sugg">${ic('users')} ${esc(mates.get(w.id).label)}</span> · ` : ''}${rival.has(w.id) ? '<span class="sugg">⭐ Story rival</span> ' : ''}${isNW(w) ? `<b>${ROLES[roleOf(w)].ic} ${ROLES[roleOf(w)].n}</b> · ` : ''}OVR <b>${overall(w)}</b>${pickStat(srt, w)} · <b>${recStr(w)}</b>${w.streak >= 3 ? ' 🔥W' + w.streak : w.streak <= -3 ? ' 🥶L' + -w.streak : ''} · Pop ${Math.round(w.pop)} · Ring ${w.ring} · Mic ${w.mic}${srt !== 'fresh' && w.fatigue >= 30 && w.fatigue < 60 ? ' · Fatigue ' + Math.round(w.fatigue) : ''}${flags ? ' · ' + esc(flags) : ''}${g ? ` · <span class="tag ${g.excl ? 'gold' : ''} pa-t">${g.excl ? 'Exclusive' : 'Non-exclusive'}</span> · ${w.retired ? 'Legend · ' : ''}until wk ${g.until}` : ''}</div></div>${g ? `<span class="pa-fee">${money(g.fee)}<small>/show</small></span>` : ''}</button>`; }).join('') || `<div class="empty">${gOn && !q && !total ? 'No one on a per-appearance deal yet. Sign one from Office → Indie Stars.' : `Nobody matches.${pickNF(p) ? ' <button class="link" data-act="pickClear">Clear filters</button>' : ''}`}</div>`}
    ${gOn ? `<button class="btn block" style="margin-top:10px" data-act="localTalent">+ Book local enhancement talent (${money(100)}–${money(250)})</button><div class="tiny muted" style="margin-top:6px">A local wrestler for one month, non-exclusive. Good for squash matches that make your stars look strong.</div>` : ''}`;
@@ -14041,6 +14069,7 @@ const A = {
   turn(id) { const w = W(id); w.align = w.align === 'face' ? 'heel' : 'face'; news(`🔄 ${w.name} is now a ${w.align}.`, 'story'); commit(`${w.name} is now a ${w.align}.`); },
   negotiate(id) {
     const w = W(id); if (!w) return;
+    if (indieCo() && !w.contract) return toast(`${G.promo.name} is an indie: no contracts. Book ${w.name} per appearance from the match picker.`);
     if (!w.contract && CON()) { const ex = exclElsewhere(id); if (ex) return toast(`${w.name} is on an exclusive deal with ${ex}.`); }
     if (CON()) { const ps = partnersFor(w), wk = prefLen(w), team = ps.length > 0, ws = [w, ...ps], nx = nxOffer() && nxOn(w); return openModal({ type: 'negotiate', id, salary: Math.ceil((team ? Math.max(...ws.map(x => teamAsk(x, ws, wk))) : askFor(w, wk)) * (nx ? NX_PAY : 1) / 100) * 100, weeks: wk, team, nx }); }
     if (!CON()) {
@@ -20681,6 +20710,8 @@ function wizFinish() {
   if (manyShows()) { G.split = !!z.split; if (!worldBrands() && G.split) brandDraft(); news(`📺 ${G.promo.name} runs ${SHOWS().length} weekly shows: ${SHOWS().map(x => x.name).join(', ')}.`, 'office'); }
   worldBrands();
   if (host) joinWorld(host, tr);
+  // an indie signs nobody: everyone it started with joins the indie scene (after joining a world, so they land in its shared pool)
+  if (z.sp && CON()) for (const w of signed()) { w.contract = null; w.joined = G.week; }
   // joining partway through a week: any night that has already gone by starts next week
   const held = host ? holdBehind() : [];
   if (held.length) news(`📅 ${held.map(u => u.name).join(' and ')} start${held.length > 1 ? '' : 's'} next week. ${held.length > 1 ? 'Those nights have' : 'That night has'} already gone by this week.`, 'office');
@@ -20890,6 +20921,7 @@ function viewWizard() {
   if (z.step === 'roster') {
     return `<div class="app wz">${wizSteps('roster')}
       <div class="wz-k">Step 3 · Your roster</div><h2 class="wz-h">Where does your talent come from?</h2>
+      ${z.sp && z.contracts !== false ? '<p class="small muted" style="margin-top:0">An indie signs nobody. Whoever you draft, import or start with joins the indie scene, and you book them per appearance. Other companies can sign them too, apart from your champions.</p>' : ''}
       <div class="list">${[['draft', '🎯 Hold a roster draft', `Draft ${draftRounds()} wrestlers from a talent pool, taking turns with two of your rival companies. Recommended.`], ['import', '📦 Build or import my own', `Start empty. Build, import or grab a roster from Community${lib().length ? `, or add the ${lib().length} wrestler${lib().length > 1 ? 's' : ''} in your library` : ''}.`], ['starter', '⚡ Use the starter roster', 'Skip the draft. 24 wrestlers, champions and stories ready.']].map(([k, l, d]) => `<button class="pick wz-opt ${z.source === k ? 'sel' : ''}" data-act="wzSet" data-f="source" data-id="${k}"><span class="ck">${z.source === k ? '✓' : ''}</span><div><b>${l}</b><div class="small muted">${d}</div></div></button>`).join('')}</div>
       <div class="wz-nav"><button class="btn" data-act="wzGo" data-id="budget">Back</button>${z.source === 'draft' ? '<button class="btn pri" data-act="wzDraft">Go to the draft</button>' : '<button class="btn pri" data-act="wzGo" data-id="titles">Next</button>'}</div></div>`;
   }
@@ -21676,7 +21708,7 @@ const MUSIC = (() => {
 document.addEventListener('visibilitychange', () => MUSIC.sync());
 
 // ---------- crash safety ----------
-const VERSION = '1.9.150';
+const VERSION = '1.9.151';
 const SUBREDDIT = 'https://www.reddit.com/r/BookItSim/'; // the player community on Reddit
 const subBtn = (cls = 'btn block') => `<a class="${cls}" href="${SUBREDDIT}" target="_blank" rel="noopener noreferrer" data-act="subreddit">${ic('message')} Join r/BookItSim on Reddit</a>`;
 const WHATS_NEW = [
