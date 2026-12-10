@@ -3473,7 +3473,7 @@ const shotOk = s => { const t = shotTitle(s); return !!t && !!s.ids?.length && s
 const shotsFor = t => SHOTS().filter(s => s.titleId === t.id && shotOk(s));
 const shotsOf = id => SHOTS().filter(s => s.ids.includes(id) && shotOk(s));
 const cashFor = t => shotsFor(t).find(s => s.use === 'any');
-const wkDay = wk => { const d = dateOf(wk), y = d.getUTCFullYear() - dateOf(G.week).getUTCFullYear(); return MONTHS[d.getUTCMonth()].slice(0, 3) + ' ' + d.getUTCDate() + (y ? `, ${d.getUTCFullYear() - dateOf(1).getUTCFullYear() + 1 > 0 ? 'year ' + (d.getUTCFullYear() - dateOf(1).getUTCFullYear() + 1) : ''}` : ''); };
+const wkDay = wk => { const d = dateOf(wk), y = d.getUTCFullYear() - dateOf(G.week).getUTCFullYear(); return MONTHS[d.getUTCMonth()].slice(0, 3) + ' ' + d.getUTCDate() + (y ? `, ${yrIdx(wk) > 0 ? yrName(yrIdx(wk)) : ''}` : ''); };
 // the next big events after a week, for an event contract
 function bigsAfter(wk, n = 6) { const out = []; for (let w = wk + 1; w < wk + 120 && out.length < n; w++) if (bigWk(w)) out.push(w); return out; }
 const shotWhen = s => s.use === 'any' ? `cash in any time before ${wkDay(s.exp)}` : `at ${bigName(s.wk)} (${wkDay(s.wk)})`;
@@ -3898,7 +3898,7 @@ function catchUpCo() {
   G.curWk = G.week; guestTick();
   G.card = (G.future[G.week] || []).filter(s => { removeGone(s); return segPeople(s).length; });
   for (const k of Object.keys(G.future)) if (+k <= G.week) delete G.future[k];
-  careerWeek(); griefWeek(); rollEvent(); ensureGoals();
+  careerWeek(); griefWeek(); rookieDebuts(); rollEvent(); ensureGoals();
 }
 // a company that can't put a card together still loses its week
 function skipShow() {
@@ -4368,7 +4368,7 @@ function yearEnd(world = true) {
     for (const a of list) if (a.wid) { const w = W(a.wid); if (w) { addPop(w, 2); w.morale = clamp(w.morale + 8, 0, 100); } }
     prizeAwards(list);
     G.awards.push({ yr, wk: G.week, list });
-    news(`🏅 Year ${yr} awards: ${list.slice(0, 3).map(a => `${a.lbl}, ${a.nm}`).join('. ')}.`, 'office');
+    news(`🏅 ${yrName(yr)} awards: ${list.slice(0, 3).map(a => `${a.lbl}, ${a.nm}`).join('. ')}.`, 'office');
   }
   if (G.settings.aging !== false) {
     ensureRivals();
@@ -4550,7 +4550,7 @@ function hofInduct(ids, by, special) {
   if (!added.length) return [];
   const nms = added.map(id => hofList().find(e => e.id === id)?.nm || nameOf(id)), cw = farewellWk(1);
   G.hofCer = { wk: cw, ids: [...(G.hofCer?.ids || []), ...added], nms: [...(G.hofCer?.nms || []), ...nms] };
-  news(`👑 ${special ? 'A special Hall of Fame induction' : `The Year ${yr} Hall of Fame class`}: ${nms.join(', ')}. The ceremony is at ${bigWk(cw) ? bigName(cw) : 'the show'} in week ${cw}.`, 'office');
+  news(`👑 ${special ? 'A special Hall of Fame induction' : `The ${yrName(yr)} Hall of Fame class`}: ${nms.join(', ')}. The ceremony is at ${bigWk(cw) ? bigName(cw) : 'the show'} in week ${cw}.`, 'office');
   return added;
 }
 // ----- In Memoriam: honouring a wrestler who has passed away -----
@@ -5415,7 +5415,11 @@ const BASE = Date.UTC(2027, 0, 4);
 const showDay = wk => onEv() ? bigDay() : (G?.promo?.day || 0);
 const dateOf = wk => new Date(BASE + ((wk - 1) * 7 + showDay(wk)) * 864e5);
 const monthKey = wk => { const d = dateOf(wk); return d.getUTCFullYear() * 12 + d.getUTCMonth(); };
-const monthLabel = k => `${MONTHS[k % 12]} · Year ${Math.floor(k / 12) - 2026}`;
+// a starting year (G.settings.yr0, e.g. 2001) only changes the labels: Year 1 reads 2001, Year 2 reads 2002
+const yr0 = () => { const y = Math.round(+(G?.settings?.yr0) || 0); return y >= 1900 && y <= 2200 ? y : 0; };
+const yrName = n => yr0() ? String(yr0() + (+n || 1) - 1) : `Year ${n}`;
+const yrIdx = wk => dateOf(wk).getUTCFullYear() - 2026; // the calendar year a week falls in, 1 = the first year
+const monthLabel = k => `${MONTHS[k % 12]} · ${yrName(Math.floor(k / 12) - 2026)}`;
 const dayLabel = wk => { const d = dateOf(wk); return `${MONTHS[d.getUTCMonth()].slice(0, 3)} ${d.getUTCDate()}`; };
 // the date of the last show in each month of a year, for the by-month big event rows
 function monthEnds(day, yr) { const out = []; for (let w = 1; w < 60 * (yr - 2026) + 60; w++) { const d = new Date(BASE + ((w - 1) * 7 + (day || 0)) * 864e5); if (d.getUTCFullYear() === yr) out[d.getUTCMonth()] = d; else if (d.getUTCFullYear() > yr) break; } return out; }
@@ -7540,7 +7544,7 @@ Object.assign(EVENTS, {
   hofClass: {
     when: () => null,
     title: '👑 The Hall of Fame class',
-    text: d => { const n = (G.hofNom?.ids || []).map(id => hofNomW(id)?.name).filter(Boolean); return `The nominees for the Year ${d.yr} Hall of Fame are in: ${n.slice(0, 4).join(', ')}${n.length > 4 ? ' and more' : ''}. Who goes in?`; },
+    text: d => { const n = (G.hofNom?.ids || []).map(id => hofNomW(id)?.name).filter(Boolean); return `The nominees for the ${yrName(d.yr)} Hall of Fame are in: ${n.slice(0, 4).join(', ')}${n.length > 4 ? ' and more' : ''}. Who goes in?`; },
     choices: () => [['Pick the class myself', `Choose up to ${HOF_MAX} in Record book → Hall of Fame`], ['Let the committee pick', 'The biggest names go in']],
     pick(i) { if (!G.hofNom || G.hofNom.done) return 'The class is already picked.';
       if (i === 1) { const ids = hofInduct(hofAuto(), 'committee'); return ids.length ? `The committee picked ${ids.map(id => hofList().find(e => e.id === id)?.nm).join(' and ')}.` : 'Nobody went in this year.'; }
@@ -7747,7 +7751,7 @@ function liveScreen(m) {
     ${p.lvUp ? `<div class="lv-rank">⭐ LEVEL ${p.lvUp}!<span>${rk ? `Rank up: you're now a ${rk[1]}` : 'Your booker career moves up'}</span></div>` : rk ? `<div class="lv-rank">${rk[2]} RANK UP!<span>You're now a ${rk[1]}</span></div>` : ''}
     ${p.trophies.length || p.miles?.length ? `<div class="lv-tro">${p.trophies.map(x => `<div>${x[1]} <b>${esc(x[2])}</b> <span class="muted small">${esc(x[3])}${x[4] ? ` · +${xpScaled(x[4])} XP` : ''}</span></div>`).join('')}${(p.miles || []).map(m => `<div>${m.ic} <b>${m.tier}: ${esc(m.name)}</b> <span class="muted small">${m.n.toLocaleString()} · +${m.xp} XP</span></div>`).join('')}</div>` : ''}
     ${G.event && G.event.wk === G.week ? `<div class="lv-tease">📱 Your assistant texted you: something is happening backstage</div>` : ''}
-    ${G.awards?.length && G.awards[G.awards.length - 1].wk === h.wk ? `<button class="btn block pri lv-aw" data-act="yir" data-id="${G.awards[G.awards.length - 1].yr}">${ic('medal')} Your Year ${G.awards[G.awards.length - 1].yr} in review</button>` : ''}
+    ${G.awards?.length && G.awards[G.awards.length - 1].wk === h.wk ? `<button class="btn block pri lv-aw" data-act="yir" data-id="${G.awards[G.awards.length - 1].yr}">${ic('medal')} Your ${yrName(G.awards[G.awards.length - 1].yr)} in review</button>` : ''}
     ${tutWin(h)}
     ${shareWorthy(h) ? `<button class="btn block lv-aw" data-act="shareShow" data-id="${h.wk}">${ic('upload')} Share this show</button>` : ''}
     <div class="grid2" style="margin-top:14px"><button class="btn" data-act="liveRecap">Full results</button><button class="btn pri" data-act="afterShow">${esc(nextLabel(h))}</button></div>
@@ -11202,6 +11206,9 @@ function setupView() {
     <button class="btn block" style="margin-bottom:10px" data-act="cos">🏟️ ${multi() ? `Your companies (${G.cos.length + 1})` : 'Run another company in this world'}</button>
     <div class="sec">Shows</div>
     <label class="f"><span>${manyShows() ? 'Name of the show you are booking' : 'Weekly show name'}</span><input type="text" data-in="showName" value="${esc(G.promo.show)}" maxlength="40"></label>
+    <div class="sec">Calendar</div>
+    <label class="f"><span>Starting year <span class="muted">(optional)</span></span><input type="number" data-in="yr0" value="${yr0() || ''}" min="1900" max="2200" step="1" inputmode="numeric" placeholder="Empty: Year 1, Year 2..."></label>
+    <div class="tiny muted" style="margin:-4px 0 12px">For a world set in the past, like 2001. The first year of this world reads as that year, and debut dates use it.${multi() ? ' Every company in this world shares it.' : ''}</div>
     <button class="btn block" style="margin-bottom:10px" data-act="shows">📺 ${manyShows() ? `Weekly shows and brands (${SHOWS().length})` : 'Add another weekly show or brand'}</button>
     <div class="sec">Big events</div>
     <label class="f"><span>Schedule</span><select data-in="bigEvery"><option value="month" ${G.settings.bigMode === 'month' ? 'selected' : ''}>By month</option>${[3, 4, 5, 6, 8].map(n => `<option value="${n}" ${G.settings.bigMode !== 'month' && G.settings.bigEvery === n ? 'selected' : ''}>Every ${n} weeks</option>`).join('')}</select></label>
@@ -11299,6 +11306,7 @@ function renderModal() {
     case 'tgoal': return modalGoal(m);
     case 'trainee': return modalTrainee(m);
     case 'mentor': return modalMentor(m);
+    case 'schCoach': return modalSchCoach(m);
     case 'about': return modal('About', `<div class="help" style="text-align:center">${beltSVG('belt-art', verLabel())}
       <p><b>BookIt: Wrestling Booking Sim</b> · version ${VERSION}${BETA ? ' <span class="tag gold">Beta</span>' : ''}</p>
       <p class="small muted">A free, fan-made wrestling booking game. Everything built in is fictional.</p>
@@ -12222,7 +12230,7 @@ function modalWrestler(m) {
    ${recent.length ? `<div class="sec">Recent appearances</div><div class="card" style="padding:4px 14px">${recent.map(x => `<div class="news"><span class="wk">WK ${x.wk}</span><span class="sp">${esc(x.r.text)}</span><span class="stars tiny">${starStr(x.r.rating)}</span></div>`).join('')}</div>` : ''}
    <div class="sec">Your notes on ${esc(lastName(w))}</div>
    <textarea data-in="wNotes" data-id="${w.id}" placeholder="Plans, gimmick ideas, who ${pn(w).they} should feud with next...">${esc(w.notes)}</textarea>
-   ${w.rip ? ripBlock(w) : w.retired ? `<div class="alert" style="margin-top:12px"><span class="ic">🎤</span><div class="sp small"><b>Retired</b> in week ${w.retired} at ${w.age}.${w.hof ? ` <b>Hall of Fame</b>${w.hof >= 1 ? `, class of Year ${w.hof}` : ''}.` : ''}${w.cmLost ? ' Lost a Career Match.' : ''} Legends can always come back.</div><button class="btn sm" data-act="unretireW" data-id="${w.id}">Bring back</button></div>
+   ${w.rip ? ripBlock(w) : w.retired ? `<div class="alert" style="margin-top:12px"><span class="ic">🎤</span><div class="sp small"><b>Retired</b> in week ${w.retired} at ${w.age}.${w.hof ? ` <b>Hall of Fame</b>${w.hof >= 1 ? `, class of ${yrName(w.hof)}` : ''}.` : ''}${w.cmLost ? ' Lost a Career Match.' : ''} Legends can always come back.</div><button class="btn sm" data-act="unretireW" data-id="${w.id}">Bring back</button></div>
    ${!w.hof && !isNW(w) && G.hofSp !== hofYr() && hofScore(w) >= HOF_BAR ? `<button class="btn block" style="margin-top:8px" data-act="hofSpecial" data-id="${w.id}">${ic('crown')} Induct into the Hall of Fame</button>` : ''}
    <div class="grid2" style="margin-top:10px"><button class="btn" data-act="editW" data-id="${w.id}">✏️ Edit</button>${CON() ? `<button class="btn" data-act="guestDeal" data-id="${w.id}">💰 ${guestDeal(w.id) ? 'Appearance deal' : 'Book appearances'}</button>` : ''}</div>
    <div class="tiny muted" style="margin-top:8px"><button class="link" data-act="ripMark" data-id="${w.id}">${ic('candle')} Mark ${esc(lastName(w))} In Memoriam</button></div>` : `<div class="grid2" style="margin-top:12px">
@@ -12241,7 +12249,7 @@ function ripBlock(w) {
   const can = r.how !== 'sudden' || SANDBOX();
   return `<div class="rip-card"><div class="rip-k">${ic('candle')} In Memoriam</div><b>${esc(w.name)}</b>
     <span class="small">${r.how === 'sudden' ? 'Passed away suddenly' : 'Passed away'}${r.age ? ` at ${r.age}` : ''} · week ${r.wk}</span>
-    <span class="tiny muted">${esc(recStr(w))}${n ? ` · ${n} title reign${n > 1 ? 's' : ''}` : ''}${w.hof ? ` · Hall of Fame${w.hof >= 1 ? `, Year ${w.hof}` : ''}` : ''}</span></div>
+    <span class="tiny muted">${esc(recStr(w))}${n ? ` · ${n} title reign${n > 1 ? 's' : ''}` : ''}${w.hof ? ` · Hall of Fame${w.hof >= 1 ? `, ${yrName(w.hof)}` : ''}` : ''}</span></div>
     <div class="card" style="margin-top:10px">${mw ? `<div class="row small"><span class="sp">${ic('calendar')} <b>Memorial show:</b> ${esc(showName(mw))}, ${dayLabel(mw)} (week ${mw})</span></div>`
       : r.held ? `<div class="small">${ic('calendar')} Last memorial show: week ${r.held}</div>` : `<div class="small">${ic('calendar')} No memorial show yet.</div>`}
       <div class="tiny muted" style="margin-top:4px">${griev ? 'The locker room is still grieving. Their mood slips a little every week until a memorial show brings everyone together.' : 'A memorial show opens with a ten-bell salute and lifts the whole locker room.'} ${esc(lastName(w))} costs nothing and can't be booked.</div>
@@ -12509,7 +12517,7 @@ function hofPage(m) {
   const n = G.hofNom && !G.hofNom.done ? G.hofNom : null, sel = m.hsel || [];
   let h = '';
   if (n) {
-    h += `<div class="card"><div class="review-h">${ic('crown')} Class of Year ${n.yr}: pick up to ${HOF_MAX}</div><div class="list">${n.ids.map(id => { const w = hofNomW(id); if (!w) return ''; const on = sel.includes(id);
+    h += `<div class="card"><div class="review-h">${ic('crown')} Class of ${yrName(n.yr)}: pick up to ${HOF_MAX}</div><div class="list">${n.ids.map(id => { const w = hofNomW(id); if (!w) return ''; const on = sel.includes(id);
       return `<button class="pick ${on ? 'sel' : ''}" data-act="hofTog" data-id="${id}" aria-pressed="${on}"><span class="ck">${on ? '✓' : ''}</span>${w.snap ? '' : av(w, 32)}<div class="main" style="flex:1;min-width:0"><div class="t">${esc(w.name)}</div><div class="d tiny muted">${w.snap ? `${esc(w.co || 'Another company')} · Pop ${Math.round(w.pop)}` : `Retired week ${w.retired} · ${recStr(w)} · ${reignsOfW(w.id).length} title reign${reignsOfW(w.id).length === 1 ? '' : 's'}`}</div></div><b class="tiny">${Math.round(hofScore(w))}</b></button>`; }).join('')}</div>
       <div class="tiny muted" style="margin:6px 0 8px">The number is the committee's career score: fame, title reigns, awards and great matches.</div>
       <div class="grid2"><button class="btn" data-act="hofCommittee">Let the committee pick</button><button class="btn pri" data-act="hofGo">Induct ${sel.length || ''}</button></div></div>`;
@@ -12517,7 +12525,7 @@ function hofPage(m) {
   if (G.hofCer) h += `<div class="alert"><span class="ic">${ic('calendar')}</span><div class="sp small"><b>Ceremony at ${esc(bigWk(G.hofCer.wk) ? bigName(G.hofCer.wk) : 'the show')} (week ${G.hofCer.wk})</b><br>${esc((G.hofCer.nms || []).join(', '))} will be honoured at the end of the show.</div></div>`;
   const l = hofList().slice().sort((a, b) => b.yr - a.yr || b.wk - a.wk);
   if (l.length) h += `<div class="sec">${ic('crown')} The Hall (${l.length})</div><div class="list">${l.map(e => { const w = W(e.id);
-    return `<${w ? `button class="item" data-act="openW" data-id="${w.id}"` : 'div class="item"'}>${w ? av(w) : `<span class="ic">${ic('crown')}</span>`}<div class="main"><div class="t">${esc(e.nm)}</div><div class="d">${e.yr ? `Class of Year ${e.yr}` : 'Before your time'}${e.co ? ` · ${esc(e.co)}` : ''}${e.rec ? ` · ${esc(e.rec)}` : ''}${e.by === 'committee' ? ' · committee pick' : ''}</div></div></${w ? 'button' : 'div'}>`; }).join('')}</div>`;
+    return `<${w ? `button class="item" data-act="openW" data-id="${w.id}"` : 'div class="item"'}>${w ? av(w) : `<span class="ic">${ic('crown')}</span>`}<div class="main"><div class="t">${esc(e.nm)}</div><div class="d">${e.yr ? `Class of ${yrName(e.yr)}` : 'Before your time'}${e.co ? ` · ${esc(e.co)}` : ''}${e.rec ? ` · ${esc(e.rec)}` : ''}${e.by === 'committee' ? ' · committee pick' : ''}</div></div></${w ? 'button' : 'div'}>`; }).join('')}</div>`;
   else if (!n) h += `<div class="empty">The Hall of Fame is empty. At the end of every year (week 52) the committee names nominees from the legends who have retired. You pick who goes in, and they're inducted at the next big event. ${52 - (G.week - 1) % 52} weeks to go.</div>`;
   return h;
 }
@@ -12604,11 +12612,11 @@ const RB_CH = [
   ['awards', 'medal', 'Year-end awards', () => (G.awards || []).length ? `${G.awards.length} year${G.awards.length === 1 ? '' : 's'} of awards` : `First awards in ${52 - (G.week - 1) % 52} weeks`],
   ['legends', 'users', 'Legends', () => { const n = legendsList().length; return n ? `${n} retired` : 'Nobody has retired yet'; }],
   ['rip', 'candle', 'In Memoriam', () => { const n = ripList().length; return n ? `${n} remembered` : 'Nobody yet'; }],
-  ['hof', 'crown', 'Hall of Fame', () => G.hofNom && !G.hofNom.done ? `Pick the Year ${G.hofNom.yr} class` : hofList().length ? `${hofList().length} inducted${G.hofCer ? ` · ceremony week ${G.hofCer.wk}` : ''}` : `First class in ${52 - (G.week - 1) % 52} weeks`]
+  ['hof', 'crown', 'Hall of Fame', () => G.hofNom && !G.hofNom.done ? `Pick the ${yrName(G.hofNom.yr)} class` : hofList().length ? `${hofList().length} inducted${G.hofCer ? ` · ceremony week ${G.hofCer.wk}` : ''}` : `First class in ${52 - (G.week - 1) % 52} weeks`]
 ];
 function rbYears(list, cur) {
   const ys = [...new Set(list)].sort((a, b) => b - a); if (ys.length < 2) return '';
-  return `<div class="filters" role="group" aria-label="Pick a year"><button class="${cur ? '' : 'on'}" aria-pressed="${!cur}" data-act="rbYear" data-id="0">All time</button>${ys.map(y => `<button class="${cur === y ? 'on' : ''}" aria-pressed="${cur === y}" data-act="rbYear" data-id="${y}">Year ${y}</button>`).join('')}</div>`;
+  return `<div class="filters" role="group" aria-label="Pick a year"><button class="${cur ? '' : 'on'}" aria-pressed="${!cur}" data-act="rbYear" data-id="0">All time</button>${ys.map(y => `<button class="${cur === y ? 'on' : ''}" aria-pressed="${cur === y}" data-act="rbYear" data-id="${y}">${yrName(y)}</button>`).join('')}</div>`;
 }
 function rbTitles() {
   return G.titles.map(t => `<div class="rec-t">${titleArt(t, 'belt-sm')}<b>${esc(t.name)}</b></div>${lineage(t).replace(/^<div class="sec">[^<]*<\/div>/, '')}`).join('') || '<div class="empty">No titles yet.</div>';
@@ -12640,13 +12648,13 @@ function rbShowsView(m) {
   const yr = m.yr && ys.includes(m.yr) ? m.yr : 0;
   const nm = x => x[3] || brandName(x[4]) || G.promo.show, row = x => { const h = G.history.find(h => h.wk === x[0] && (h.bid || '') === x[4] && ownRec(h)); return `<${h ? `button class="news rb-sh" data-act="recap" data-id="${x[0]}"` : 'div class="news"'}><span class="wk">WK ${x[0]}</span><span class="sp">${x[2] ? ic('ticket') + ' <b>' + esc(nm(x)) + '</b>' : esc(nm(x))}</span><span class="stars tiny">${starStr(x[1])} <b>${x[1]}</b></span></${h ? 'button' : 'div'}>`; };
   let body = rbYears(all.map(x => rbYear(x[0])), yr);
-  if (!yr) body += `<div class="sec">Year by year</div><div class="list">${ys.map(y => { const s = all.filter(x => rbYear(x[0]) === y), best = s.reduce((a, x) => x[1] > a[1] ? x : a, s[0]); return `<button class="item" data-act="rbYear" data-id="${y}"><div class="main"><div class="t">Year ${y}</div><div class="d">${s.length} shows · ${Math.round(avg(s.map(x => x[1])))} average · best ${esc(nm(best))} (${best[1]})</div></div>${ic('calendar')}</button>`; }).join('')}</div>`
+  if (!yr) body += `<div class="sec">Year by year</div><div class="list">${ys.map(y => { const s = all.filter(x => rbYear(x[0]) === y), best = s.reduce((a, x) => x[1] > a[1] ? x : a, s[0]); return `<button class="item" data-act="rbYear" data-id="${y}"><div class="main"><div class="t">${yrName(y)}</div><div class="d">${s.length} shows · ${Math.round(avg(s.map(x => x[1])))} average · best ${esc(nm(best))} (${best[1]})</div></div>${ic('calendar')}</button>`; }).join('')}</div>`
     + `<div class="sec">Best shows ever</div><div class="card" style="padding:4px 12px">${all.slice().sort((a, b) => b[1] - a[1]).slice(0, 10).map(row).join('')}</div>`;
   else { const s = all.filter(x => rbYear(x[0]) === yr); body += `<div class="small muted" style="margin:6px 0">${s.length} shows · ${Math.round(avg(s.map(x => x[1])))} average · ${s.filter(x => x[2]).length} big events</div><div class="card" style="padding:4px 12px">${s.slice().reverse().map(row).join('')}</div>`; }
   return body + '<div class="tiny muted" style="margin-top:6px">Tap a recent show to see its full results.</div>';
 }
 function rbAwardsView() {
-  return (G.awards || []).slice().reverse().map(a => `<div class="card aw"><div class="review-h">Year ${a.yr} awards · week ${a.wk}</div>${a.list.map(x => `<div class="aw-r"><span class="tiny muted">${esc(x.lbl)}</span><b>${esc(x.nm)}</b><span class="tiny muted">${esc(x.det || '')}</span></div>`).join('') || '<div class="tiny muted">No shows that year.</div>'}</div>`).join('') || `<div class="empty">Awards are handed out at the end of every year (week 52). ${52 - (G.week - 1) % 52} weeks to go.</div>`;
+  return (G.awards || []).slice().reverse().map(a => `<div class="card aw"><div class="review-h">${yrName(a.yr)} awards · week ${a.wk}</div>${a.list.map(x => `<div class="aw-r"><span class="tiny muted">${esc(x.lbl)}</span><b>${esc(x.nm)}</b><span class="tiny muted">${esc(x.det || '')}</span></div>`).join('') || '<div class="tiny muted">No shows that year.</div>'}</div>`).join('') || `<div class="empty">Awards are handed out at the end of every year (week 52). ${52 - (G.week - 1) % 52} weeks to go.</div>`;
 }
 function rbLegendsView() {
   const legends = legendsList();
@@ -14361,6 +14369,7 @@ function cleanW(o) {
   if (typeof o.gimK === 'string' && o.gimK && Object.hasOwn(RPK_CHARS, o.gimK)) w.gimK = o.gimK;
   { const gs = gimsClean(o.gims); if (gs.length) w.gims = gs; }
   { const mz = merchClean(o.merch); if (mz.length) w.merch = mz.map(x => ({ ...x, wk: G?.week || 1, sold: 0, earned: 0, lw: 0 })); }
+  { const db = str(o.debut, 24); if (db) w.debut = db; } // a debut date: future ones wait on the rookie roster
   if (o.mem === 1 || o.mem === true || /^(in memoriam|deceased|passed away|rip)$/i.test(String(o.status || '').trim())) w.mem = 1; // In Memoriam
   return w;
 }
@@ -14428,7 +14437,7 @@ function packTeams(pack) {
 // ---- reading whatever the player pastes: a share code, a JSON file, or a plain list ----
 const COLS = { name: /^(name|wrestler|ring ?name)$/, role: /^(role|job|position|type|roster ?type)$/, nick: /^(nick|nickname|alias)$/, short: /^(short|short ?name|shorthand)$/, psych: /^(psych|psychology)$/, sell: /^(sell|selling)$/, cons: /^(cons|consistency)$/, safety: /^(safe|safety)$/, tech: /^(tech|technical)$/, brawl: /^(brawl|brawling|hardcore)$/, air: /^(air|aerial|flying)$/, pot: /^(pot|potential)$/, align: /^(align|alignment|role|face\/heel|type)$/, style: /^(style|class)$/, division: /^(division|gender|brand)$/, pro: /^(pronouns?|pro)$/,
   pop: /^(pop|popularity|over|overness)$/, ring: /^(ring|in-ring|inring|workrate|wrestling|skill)$/, mic: /^(mic|promo|mic skills)$/, cha: /^(cha|charisma|star power)$/, stam: /^(stam|stamina)$/, age: /^age$/,
-  hometown: /^(hometown|from)$/, height: /^height$/, weight: /^weight$/, finisher: /^(finisher|finishing move)$/, theme: /^(theme|entrance|music)$/ };
+  hometown: /^(hometown|from)$/, height: /^height$/, weight: /^weight$/, finisher: /^(finisher|finishing move)$/, theme: /^(theme|entrance|music)$/, debut: /^(debut|debut date|debuts|debut year)$/ };
 function parseList(text) {
   const lines = text.split(/\r?\n/).map(l => l.trim()).filter(l => l && !/^#/.test(l));
   if (!lines.length) return [];
@@ -14489,7 +14498,7 @@ function fromPack(pw, signIt) {
   return w;
 }
 function importPack(pack, mode) {
-  let added = 0, updated = 0;
+  let added = 0, updated = 0, rookies = 0, noYr = 0, noSchool = 0, noRoom = 0;
   const skipped = importClash(pack, mode), skip = new Set(skipped.map(x => nameKey(x.name)));
   if (mode === 'replace') {
     G.wrestlers = multi() ? G.wrestlers.filter(w => !w.contract) : []; // in a shared world the indie stars belong to everyone G.stories = []; G.card = []; G.future = {}; G.teams = []; G.factions = [];
@@ -14497,6 +14506,15 @@ function importPack(pack, mode) {
   }
   for (const pw of pack.wrestlers) {
     if (skip.has(nameKey(pw.name))) continue; // already works for another company in this world
+    // a debut date still to come: they train on the rookie roster until then (your roster only)
+    const dw = mode !== 'free' && pw.debut ? debutWk(pw.debut) : 0; if (dw < 0) noYr++;
+    if (dw > G.week && !schoolOpen()) noSchool++;
+    else if (dw > G.week && !schoolRoom() && !trainees().some(x => nameKey(x.name) === nameKey(pw.name))) noRoom++;
+    else if (dw > G.week && !trainees().some(x => nameKey(x.name) === nameKey(pw.name))) {
+      const ex = G.wrestlers.find(w => nameKey(w.name) === nameKey(pw.name) && !w.contract && !w.retired); if (ex) G.wrestlers = G.wrestlers.filter(x => x !== ex);
+      const nw = fromPack({ ...pw, debut: undefined }, false); delete nw.debut; G.wrestlers.push(nw); toRookies(nw, dw); rookies++; continue;
+    }
+    delete pw.debut;
     const ex = G.wrestlers.find(w => nameKey(w.name) === nameKey(pw.name));
     if (ex && (mode !== 'replace' || multi())) { if (pw.photo) { delete ex.photoGen; delete ex.photoLocal; } Object.assign(ex, pw); updated++; if (ex.mem) { delete ex.mem; ripSet(ex, 'quiet'); continue; } if (mode !== 'free' && !ex.contract) { ex.contract = { salary: asking(ex), weeks: rint(52, 130) }; ex.joined = G.week; } continue; }
     G.wrestlers.push(fromPack(pw, mode !== 'free')); added++;
@@ -14512,8 +14530,12 @@ function importPack(pack, mode) {
   if (mode === 'replace') news(`📦 New roster loaded: "${pack.title}" (${added} wrestlers). Set your champions in Office → Titles.`, 'office');
   else news(`📦 Imported "${pack.title}": ${added} new${updated ? ', ' + updated + ' updated' : ''}${mode === 'free' ? ' (as indie stars)' : ''}.`, 'contract');
   if (teams) news(`👥 ${teams} team${teams > 1 ? 's and factions' : ' or faction'} came with "${pack.title}". See Office → Teams.`, 'story');
+  if (rookies) news(`🎓 ${rookies} from "${pack.title}" ${rookies > 1 ? 'have' : 'has'} a debut date still to come and wait${rookies > 1 ? '' : 's'} on the rookie roster (Office → Training).`, 'office');
+  if (noSchool) news(`${ic('alert')} ${noSchool} from "${pack.title}" ${noSchool > 1 ? 'have debut dates' : 'has a debut date'} still to come, but ${G.promo.name} has no training school to hold rookies, so ${noSchool > 1 ? 'they' : 'that one'} joined straight away. Open a school in Office → Training for a rookie roster.`, 'office');
+  if (noRoom) news(`${ic('alert')} The school ran out of spots, so ${noRoom} from "${pack.title}" with a debut date still to come joined straight away. Expand the school in Office → Training for more room.`, 'office');
+  if (noYr) news(`${ic('alert')} ${noYr} debut date${noYr > 1 ? 's' : ''} in "${pack.title}" ${noYr > 1 ? 'use' : 'uses'} a real year, but this world has no starting year, so ${noYr > 1 ? 'they' : 'that one'} joined straight away. Set a starting year in Office → Setup, then send them to the rookie roster from their profiles.`, 'office');
   if (skipped.length) news(`${ic('alert')} ${skipped.length} from "${pack.title}" ${skipped.length > 1 ? 'were' : 'was'} left out because they already work for another company in this world: ${clashTxt(skipped, 30)}.`, 'contract');
-  return { added, updated, teams, skipped };
+  return { added, updated, teams, skipped, rookies };
 }
 
 // ---- photo: shrink to a small square so saves stay light ----
@@ -15538,7 +15560,7 @@ function makeWorld(withMine) {
   // the world's history comes along: the biggest retired legends (still retired) and the Hall of Fame by name
   const leg = G.wrestlers.filter(w => w.retired && !isNW(w) && (Math.max(w.pop, +w.rpop || 0) >= 50 || w.hof || w.rip)).sort((a, b) => !!b.hof - !!a.hof || b.pop - a.pop).slice(0, 20).map(worldW);
   const hof = hofList().slice(-60).map(e => ({ id: e.id, nm: e.nm, co: e.co || G.promo.name, rec: e.rec || '' }));
-  return { wv: WORLD_V, cos, fa, every: st.bigEvery, mode: st.bigMode, cal: { day: bigDayOf(st), wkd: bigWkdOf(st), home: goHomeOn(st) }, ...(leg.length ? { leg } : {}), ...(hof.length ? { hof } : {}) };
+  return { wv: WORLD_V, cos, fa, every: st.bigEvery, mode: st.bigMode, cal: { day: bigDayOf(st), wkd: bigWkdOf(st), home: goHomeOn(st) }, ...(yr0() ? { yr0: yr0() } : {}), ...(leg.length ? { leg } : {}), ...(hof.length ? { hof } : {}) };
 }
 function worldSummary(wd) {
   return { cos: wd.cos.slice(0, 10).map(c => [String(c.name).slice(0, 40), tierOf(c), c.roster.length, String(c.roster.find(w => w.id === c.titles?.find(t => !t.mid && !t.div)?.holder[0])?.name || '').slice(0, 40)]), fa: wd.fa.length, n: sum(wd.cos.map(c => c.roster.length)) + wd.fa.length };
@@ -15593,7 +15615,7 @@ function cleanWorld(raw) {
   if (!cos.length) throw 0;
   const cal = raw.cal && typeof raw.cal === 'object' ? { day: bigDayOf({ bigDay: raw.cal.day }), wkd: bigWkdOf({ bigWkd: raw.cal.wkd }), home: raw.cal.home !== false } : null;
   const leg = legs.slice(0, 20).map(fixW); leg.forEach(w => { for (const k of ['rival', 'rWeeks', 'rSal', 'rIndie', 'rDates', 'bi', 'both']) delete w[k]; if (w.hof != null) w.hof = 0; });
-  return { cos, fa: free.slice(0, 80).map(fixW), every: [3, 4, 5, 6, 8].includes(+raw.every) ? +raw.every : 4, ...(cal ? { cal } : {}), ...(leg.length ? { leg } : {}), ...(hofW.length ? { hof: hofW } : {}) };
+  return { cos, fa: free.slice(0, 80).map(fixW), every: [3, 4, 5, 6, 8].includes(+raw.every) ? +raw.every : 4, ...(cal ? { cal } : {}), ...(+raw.yr0 >= 1900 && +raw.yr0 <= 2200 ? { yr0: Math.round(+raw.yr0) } : {}), ...(leg.length ? { leg } : {}), ...(hofW.length ? { hof: hofW } : {}) };
 }
 // ---------- Story Mode: the BookIt Universe ----------
 // Six companies in one hand-made world. Every wrestler, belt and past champion is original.
@@ -16134,6 +16156,7 @@ function applyWorld(z) {
   for (const c of cos) { const pay = payrollR(c), inc = incomeR(c) * .85; if (pay > inc && pay > 0) for (const w of c.roster) w.rSal = Math.max(100, Math.round((w.rSal || 0) * inc / pay / 100) * 100); }
   G.rivalPromos = cos.map(c => { liven(c); setRivalChamp(c); return c; });
   G.settings.bigEvery = wd.every || G.settings.bigEvery; if (wd.mode) G.settings.bigMode = wd.mode === 'month' ? 'month' : 'weeks';
+  if (wd.yr0) G.settings.yr0 = wd.yr0; // the world's starting year
   if (wd.cal) { G.settings.bigDay = wd.cal.day; G.settings.bigWkd = wd.cal.wkd; G.settings.goHome = wd.cal.home; } // the world's big event night and weekend
   syncRivals();
   startBeforeBigOne();
@@ -16926,7 +16949,7 @@ const CREATOR_ACTIONS = {
       const o = MON() && CON() && m.mode !== 'free' ? weekOutlook() : null, over = o && o.net < 0 && r.added >= 5;
       if (over) { news(`${ic('alert')} Payroll is now ${money(o.payroll)} a week, more than a normal week brings in. Fit it to your budget in Office → Money.`, 'office');
         try { asstText('Payroll is over budget', `Boss, that import puts payroll at ${money(o.payroll)} a week, and a normal week brings in ${money(o.income)}. A month in the red and an investor takes over the books. Fit payroll in Office → Money${G.fans < BUDGETS.major.fans ? ', or start this roster as a Major promotion (New company → budget step), which is made for big rosters' : ''}.`); } catch (e) { } }
-      commit(`${r.added} added${r.updated ? ', ' + r.updated + ' updated' : ''}${r.teams ? ', ' + r.teams + ' team' + (r.teams > 1 ? 's' : '') : ''}${r.skipped.length ? `, ${r.skipped.length} left out (already at another company)` : ''}.${over ? ' Payroll is over budget: see Office → Money.' : ''}`); };
+      commit(`${r.added} added${r.updated ? ', ' + r.updated + ' updated' : ''}${r.teams ? ', ' + r.teams + ' team' + (r.teams > 1 ? 's' : '') : ''}${r.rookies ? `, ${r.rookies} on the rookie roster until their debut` : ''}${r.skipped.length ? `, ${r.skipped.length} left out (already at another company)` : ''}.${over ? ' Payroll is over budget: see Office → Money.' : ''}`); };
     if (m.mode === 'replace' && G.wrestlers.length) confirmBox('Replace your whole roster?', 'Everyone is removed and stories and cards are cleared. Titles go vacant unless the import has champions.', 'Replace roster', go, true);
     else go();
   },
@@ -19204,7 +19227,8 @@ const menteesOf = id => [...G.wrestlers.filter(x => x.contract && x.mentor === i
 // how fast someone grows this week, 0 to about 2
 function growRate(w, school) {
   const t = staffQ('trainer'), m = mentorOf(w);
-  let r = ageGrow(+w.age || 27) * (0.55 + t * 0.17) * (school ? 1.35 : 1);
+  let r = ageGrow(+w.age || 27) * (0.55 + t * 0.17) * (school ? 1.25 + schoolLv() * 0.1 : 1);
+  if (school) { const cs = schoolCoaches(); if (cs.length) r *= 1 + Math.min(0.35, cs.reduce((n, c) => n + (Math.max(+c.psych || 0, +c.ring || 0) / 100) * 0.15, 0)); }
   if (m) r *= (1.25 + Math.max(0, (m.psych - (w.psych || 0))) / 100) * (hasBadge(m, 'psych') ? 1.3 : 1);
   r *= tbMult(w);
   if ((w.morale ?? 60) < 35) r *= 0.6;
@@ -19521,10 +19545,23 @@ function staffPool() {
 
 // ---------- the training school ----------
 const SCHOOL_OPEN = 2, SCHOOL_COST = 20000, SCHOOL_WEEKLY = 1200, TRAINEE_WEEKLY = 250, TRYOUT_EVERY = 8;
-const schoolCap = () => 4 + (coLvl() >= 12 ? 2 : 0);
 const schoolOpen = () => !!(G && G.school && G.school.open);
-const trainees = () => schoolOpen() ? G.school.trainees : [];
-const schoolCost = () => schoolOpen() && MON() ? SCHOOL_WEEKLY + trainees().length * TRAINEE_WEEKLY : 0;
+// the school grows: each level adds 2 spots (rookies and tryout kids share them), a coach's place and faster training.
+// [company level needed, cost to build]. Schools from before levels start at 1, or 2 if the company had the old level-12 bonus.
+const SCHOOL_LVS = [null, [2, 0], [4, 40000], [8, 80000], [12, 150000], [16, 250000]];
+const schoolLv = () => { if (!schoolOpen()) return 0; G.school.lv ||= coLvl() >= 12 ? 2 : 1; return clamp(G.school.lv, 1, 5); };
+const schoolCap = () => 2 + 2 * Math.max(1, schoolLv());
+const coachCap = () => 1 + Math.floor(schoolLv() / 2);
+// signed wrestlers sent to help out at the school (they still work shows)
+const schoolCoaches = () => schoolOpen() ? (G.school.coaches ||= []).map(W).filter(w => w && w.contract && !w.retired) : [];
+// the rookie roster lives in G.school.trainees: tryout kids from your school, plus real rookies with a debut date
+// (sent from the roster or imported). Only a company with an open school has one: small companies sign people as they come.
+const trainees = () => schoolOpen() && Array.isArray(G.school.trainees) ? G.school.trainees : [];
+const schoolCost = () => MON() ? (schoolOpen() ? Math.round(SCHOOL_WEEKLY * (1 + (schoolLv() - 1) * 0.5)) : 0) + trainees().length * TRAINEE_WEEKLY : 0;
+const ensureSchool = () => { G.school ||= { open: false, wk: G.week, trainees: [], tryouts: [], next: 0 }; G.school.trainees ||= []; G.school.tryouts ||= []; return G.school; };
+// everyone at the school takes a spot: tryout kids and rookies with a debut date alike
+const schoolKids = () => trainees().length;
+const schoolRoom = () => schoolKids() < schoolCap();
 function makeTrainee() {
   const sc = staffQ('scout');
   const w = makeWrestler(randomName(), '', null, null, rnd(0, 0.12));
@@ -19539,14 +19576,88 @@ function makeTrainee() {
 function schoolTryouts() { const n = 3 + (staffQ('scout') >= 3 ? 1 : 0) + (staffQ('scout') >= 5 ? 1 : 0); G.school.tryouts = Array.from({ length: n }, makeTrainee); G.school.next = G.week + TRYOUT_EVERY; }
 // ready to debut: decent in the ring, or long enough at the school
 const traineeReady = w => w.ring >= 52 || (w.trainee || 0) >= 30;
-function graduate(w) {
+function graduate(w, onDate) {
   G.school.trainees = G.school.trainees.filter(x => x !== w);
-  delete w.trainee;
+  delete w.trainee; delete w.deb; delete w.rk;
   w.joined = G.week; w.lastBooked = G.week; w.morale = clamp(w.morale + 10, 0, 100); w.division ||= 'Open';
   w.contract = { salary: CON() ? Math.max(500, Math.round(asking(w) * 0.6 / 100) * 100) : 0, weeks: 104 };
   signTo(w);
   G.wrestlers.push(w);
-  news(`🎓 ${w.name} graduated from the ${G.promo.name} school and signed a 2-year rookie deal.`, 'contract');
+  // the people who coached them at the school: an early friendship
+  if (w.ties && typeof w.ties === 'object') { try { ensureBonds(); for (const [id, v] of Object.entries(w.ties)) { const c = W(id); if (c && +v > 0) bondAdd(w, c, Math.min(40, +v), 'Coached at the school'); } } catch (e) { } }
+  delete w.ties; delete w.stand;
+  if (onDate) { news(`🎓 ${w.name} debuts this week! ${pn(w).They} signed a 2-year rookie deal with ${G.promo.name}.`, 'contract'); G.todos.unshift({ t: `${w.name} debuts: book a Debut / Return angle`, done: false }); }
+  else news(`🎓 ${w.name} graduated from the ${G.promo.name} school and signed a 2-year rookie deal.`, 'contract');
+}
+
+// ---------- debut dates ----------
+// w.deb is the week a rookie debuts. Everyone on the rookie roster has one, and joins the roster that week.
+// Dates are picked as a month and a year; with a starting year (Office → Setup) that reads "March 2002".
+const ROOKIE_WKS = 30;
+const wkOfMonth = (idx, mo) => Math.max(1, Math.ceil((Date.UTC(2026 + idx, mo, 1) - BASE) / 6048e5) + 1);
+const debName = wk => { const d = dateOf(wk), y = yrIdx(wk); return `${MONTHS[d.getUTCMonth()]}${yr0() ? ' ' : ', '}${yrName(y)}`; };
+// a sensible first date: soon for someone already good enough, otherwise after a full stint of training
+const debDefault = w => G.week + (traineeReady(w) ? 4 : Math.max(8, ROOKIE_WKS - (w.trainee || 0)));
+// "2002", "Mar 2002", "March 2002", "2002-03", "3/2002", "3/18/2002", "Year 2", "June Year 2", "Week 40" -> a week.
+// 0 = nothing set or not a date, -1 = a real year but this save has no starting year to place it
+function debutWk(v) {
+  const t = String(v ?? '').trim().toLowerCase().replace(/\s+/g, ' '); if (!t) return 0;
+  let m = t.match(/^(?:week|wk) ?(\d{1,4})$/); if (m) return Math.max(1, +m[1]);
+  const moOf = x => MONTHS.findIndex(n => n.toLowerCase().startsWith(x.slice(0, 3)));
+  let mo = 0, yr = '';
+  if ((m = t.match(/^(\d{4})(?:[-/.](\d{1,2}))?(?:[-/.]\d{1,2})?$/))) { yr = m[1]; mo = m[2] ? +m[2] - 1 : 0; }
+  else if ((m = t.match(/^(\d{1,2})[-/.](?:\d{1,2}[-/.])?(\d{4})$/))) { mo = +m[1] - 1; yr = m[2]; }
+  else if ((m = t.match(/^([a-z]{3,9})\.?,? ?(\d{4}|year ?\d{1,3})$/)) && moOf(m[1]) >= 0) { mo = moOf(m[1]); yr = m[2]; }
+  else if ((m = t.match(/^year ?\d{1,3}$/))) yr = t;
+  else return 0;
+  if (mo < 0 || mo > 11) return 0;
+  let idx;
+  if (/^year/.test(yr)) idx = +yr.replace(/\D/g, '');
+  else { if (!yr0()) return -1; idx = +yr - yr0() + 1; }
+  return idx < 1 ? 1 : wkOfMonth(idx, mo);
+}
+// a signed wrestler (or an imported one) goes to the rookie roster to debut on week `wk`
+function toRookies(w, wk) {
+  const S = ensureSchool(); if (!S.open || (!S.trainees.includes(w) && !schoolRoom())) return null;
+  w.contract = null; w.trainee = w.trainee || 0; w.rk = 1; w.deb = Math.max(G.week + 1, Math.round(+wk) || debDefault(w)); delete w.debut;
+  G.wrestlers = G.wrestlers.filter(x => x !== w);
+  if (!S.trainees.includes(w)) S.trainees.push(w);
+  return w;
+}
+// ---------- wrestlers coaching at the school ----------
+// Each week a coach works with the rookies: they grow faster (growRate), get to know their coach (w.ties, a
+// friendship once they debut), and the coach stays content even when they're off TV. Now and then a coach
+// texts you about a rookie who could be a standout (w.stand).
+const COACH_NOTE = 0.1;
+function coachWeek() {
+  if (!schoolOpen()) return;
+  const S = G.school, cs = schoolCoaches(), kids = trainees();
+  S.coaches = cs.map(c => c.id);
+  for (const c of cs) {
+    // helping the next generation keeps someone who isn't being used happy
+    const idle = (c.lastBooked || 0) < G.week;
+    c.morale = clamp((c.morale ?? 60) + (idle ? 0.9 : 0.25), 0, 100);
+    if (Math.random() < 0.1) c.psych = clamp(Math.round((+c.psych || 50) + 1), 1, 99); // teaching sharpens their own psychology
+    c.cwk = (c.cwk || 0) + 1;
+    for (const k of shuffle(kids).slice(0, 3)) { k.ties ||= {}; k.ties[c.id] = Math.round(((+k.ties[c.id] || 0) + rnd(1.5, 4) + bondSeed(k, c) / 12) * 10) / 10; }
+    // a note about someone who could be a standout
+    if (kids.length && Math.random() < COACH_NOTE + ((+c.psych || 50) - 50) / 500) {
+      const eye = kids.filter(k => !k.stand).map(k => [k, (+k.pot || 60) + rnd(-8, 8) * (1 - (+c.psych || 50) / 150)]).sort((a, b) => b[1] - a[1])[0];
+      if (eye && eye[1] >= 74) {
+        const k = eye[0]; k.stand = G.week; k.morale = clamp((k.morale ?? 70) + 5, 0, 100);
+        asstText(`Notes from the school`, pick([
+          `${c.name} has been helping out at the school and says to keep an eye on ${k.name}: "${pn(k).They} pick${pn(k).s} things up after one rep. Could be a standout."`,
+          `${c.name} came back from the school with notes. One name keeps coming up: ${k.name}. "${pn(k).Re} the real deal, boss. Don't let anyone else get ${pn(k).them}."`,
+          `${c.name} rang from the school: "${k.name} stayed late every night this week. That one could carry a company someday."`]));
+      }
+    }
+  }
+}
+// end of week (ahead = 1, so they're ready for next week's show) or when you come back to a company
+function rookieDebuts(ahead = 0) {
+  if (!G || !G.school) return 0; let n = 0;
+  for (const w of trainees().slice()) { if (!w.deb) w.deb = debDefault(w); if (G.week + ahead >= w.deb) { graduate(w, true); n++; } }
+  return n;
 }
 
 // ---------- the week ----------
@@ -19564,10 +19675,12 @@ function trainWeek() {
   // a doctor gets people back sooner
   const dq = staffQ('doctor'); if (dq) for (const w of signed()) if (w.injury > 1 && Math.random() < dq * 0.07) w.injury--;
   // the school: train, pay, and hold tryouts
-  if (schoolOpen()) {
+  if (G.school) {
     const S = G.school;
-    for (const w of S.trainees) { w.trainee = (w.trainee || 0) + 1; const before = traineeReady(w); trainOne(w, true); if (!before && traineeReady(w)) news(`🎓 ${w.name} is ready to debut. Sign ${pn(w).them} from Office → Training.`, 'office'); if (w.mentor && !mentorOf(w)) delete w.mentor; }
-    if (G.week >= (S.next || 0)) { schoolTryouts(); news(`🎓 Tryouts at the school: ${S.tryouts.length} hopefuls want a spot.`, 'office'); }
+    for (const w of trainees()) { w.trainee = (w.trainee || 0) + 1; const before = traineeReady(w); trainOne(w, schoolOpen()); if (!before && traineeReady(w) && w.deb > G.week + 6) news(`🎓 ${w.name} is ready. ${pn(w).Their} debut is set for ${debName(w.deb)}: move it up in Office → Training if you want ${pn(w).them} sooner.`, 'office'); if (w.mentor && !mentorOf(w)) delete w.mentor; }
+    coachWeek();
+    rookieDebuts(1);
+    if (schoolOpen() && G.week >= (S.next || 0)) { schoolTryouts(); news(`🎓 Tryouts at the school: ${S.tryouts.length} hopefuls want a spot.`, 'office'); }
   }
   // a nice jump gets a news line, so growth is visible without opening every profile
   for (const [w, got] of ups) {
@@ -19962,15 +20075,26 @@ function hbNotesCard(wk, card) {
 // Office → Training: goals and trainer calls, the school, and who is training what
 function trainingView() {
   const S = G.school, cap = schoolCap(), tr = staffOf('trainer');
-  const school = coLvl() < SCHOOL_OPEN && !schoolOpen() ? `<div class="card small">🔒 The training school opens at company level ${SCHOOL_OPEN}. Run a show or two.</div>`
-    : !schoolOpen() ? `<div class="card"><div class="small">Train your own rookies. Tryouts every ${TRYOUT_EVERY} weeks, room for ${cap}, and they debut on cheap 2-year deals.${MON() ? ` Opening costs <b>${money(SCHOOL_COST)}</b>, then about <b>${money(SCHOOL_WEEKLY)}</b>/wk plus ${money(TRAINEE_WEEKLY)} per trainee.` : ''}</div><button class="btn pri block" style="margin-top:10px" data-act="schoolOpen">🎓 Open the school</button></div>`
-    : `<div class="small muted" style="margin-bottom:8px">${S.trainees.length}/${cap} trainees · next tryouts week ${S.next}${MON() ? ` · ${money(schoolCost())}/wk` : ''}</div>
-      <div class="list">${S.trainees.map(w => tItem(w, 'trainee')).join('') || '<div class="empty">No trainees yet. Pick from the tryouts.</div>'}</div>
-      ${(S.tryouts || []).length ? `<div class="sec">Tryouts</div><div class="list">${S.tryouts.map(w => tItem(w, 'tryout')).join('')}</div>` : ''}`;
+  const lv = schoolLv(), nx = SCHOOL_LVS[lv + 1], cs = schoolCoaches();
+  const upBtn = !schoolOpen() ? '' : !nx ? `<div class="tiny muted" style="margin-top:8px">The school is as big as it gets.</div>`
+    : coLvl() < nx[0] ? `<div class="tiny muted" style="margin-top:8px">🔒 Expand to level ${lv + 1} (${2 + 2 * (lv + 1)} spots) at company level ${nx[0]}.</div>`
+    : `<button class="btn block" style="margin-top:8px" data-act="schoolUp">🏢 Expand to level ${lv + 1}: ${2 + 2 * (lv + 1)} spots${lv + 1 === 2 || lv + 1 === 4 ? ', one more coach' : ''}, faster training${MON() ? ` · ${money(nx[1])}` : ''}</button>`;
+  const coachBox = !schoolOpen() ? '' : `<div class="sec">🧑‍🏫 Coaches from your roster</div>
+    <div class="small muted" style="margin-bottom:8px">Send wrestlers to help at the school (they still work your shows). Rookies grow faster and make friends with their coaches before they debut, coaches off TV stay happy and sharpen their own psychology, and now and then one sends you notes on a rookie who could be a standout.</div>
+    <div class="list">${cs.map(c => wItem(c, 'schCoachOpen', `Coaching ${c.cwk || 0} wk${skillsShown() ? ` · Psychology ${Math.round(c.psych)}` : ''} · morale ${Math.round(c.morale)}`)).join('')}</div>
+    ${cs.length < coachCap() ? `<button class="btn block" style="margin-top:6px" data-act="coachPick">＋ Send a wrestler to coach (${cs.length}/${coachCap()})</button>` : `<div class="tiny muted" style="margin-top:6px">${cs.length}/${coachCap()} coaches. A bigger school has room for more.</div>`}`;
+  const school = coLvl() < SCHOOL_OPEN && !schoolOpen() ? `<div class="card small">🔒 The training school opens at company level ${SCHOOL_OPEN}. Run a show or two. With a school you also get a rookie roster: hold people back until their debut date.</div>`
+    : !schoolOpen() ? `<div class="card"><div class="small">Train your own rookies, and keep a rookie roster: anyone you send there waits for their debut date. Tryouts every ${TRYOUT_EVERY} weeks, room for ${cap} (expand it as you grow), and they debut on cheap 2-year deals.${MON() ? ` Opening costs <b>${money(SCHOOL_COST)}</b>, then about <b>${money(SCHOOL_WEEKLY)}</b>/wk plus ${money(TRAINEE_WEEKLY)} per trainee.` : ''}</div><button class="btn pri block" style="margin-top:10px" data-act="schoolOpen">🎓 Open the school</button></div>`
+    : `<div class="small muted" style="margin-bottom:8px">Level ${lv} school · ${schoolKids()}/${cap} spots · next tryouts week ${S.next}${MON() ? ` · ${money(schoolCost())}/wk` : ''}</div>
+      <div class="list">${S.trainees.slice().sort((a, b) => (a.deb || 0) - (b.deb || 0)).map(w => tItem(w, 'trainee')).join('') || '<div class="empty">No trainees yet. Pick from the tryouts.</div>'}</div>
+      ${upBtn}
+      ${(S.tryouts || []).length ? `<div class="sec">Tryouts</div><div class="list">${S.tryouts.map(w => tItem(w, 'tryout')).join('')}</div>` : ''}
+      ${coachBox}`;
   const kids = ringers().filter(w => w.age <= 26 || w.train || w.mentor).sort((a, b) => a.age - b.age).slice(0, 12);
   return `<button class="item" data-act="${roleOpen('trainer') ? 'staffRole' : 'staffLocked'}" data-id="trainer" style="margin-bottom:8px"><span class="mile-i">🎓</span><div class="main"><div class="t">Head Trainer${tr ? ` <span class="tiny">${starRow(tr.q)}</span>` : ''}</div><div class="d">${tr ? `<b>${esc(tr.n)}</b> · everyone grows faster${jobOn('focus') ? ' · sets focus for you' : ''}` : 'Nobody hired · tap to hire. Everyone grows faster with one.'}</div></div></button>
     ${goalsSection()}
-    <div class="sec">🎓 Training school</div>${school}
+    <div class="sec">🎓 Training school and rookies</div>${school}
+    ${schoolOpen() ? `<div class="tiny muted" style="margin:6px 0 4px">Every rookie has a debut date and joins the roster that week. To hold back a star until their real debut (say, 2002 in a world that starts in 2001), open their profile and tap <b>Send to the rookie roster</b>, or add a Debut column to an import. ${yr0() ? '' : 'Set a starting year in Office → Setup to see real years.'}</div>` : ''}
     <div class="sec">📈 Training</div>
     <div class="small muted" style="margin-bottom:8px">Everyone trains every week. Young wrestlers grow fastest, up to their potential. Pick a focus or a mentor from their profile.</div>
     <div class="list">${kids.map(w => wItem(w, 'openW', `Age ${w.age} · ${esc(FOCUS[w.train || ''][0])}${mentorOf(w) ? ' · mentor ' + esc(mentorOf(w).name) : ''}${potShown(w) ? ' · ' + starRow(potStars(w)) : ''}`)).join('') || '<div class="empty">Nobody young on the roster.</div>'}</div>`;
@@ -19997,8 +20121,8 @@ function staffJobsView() {
   return `<div class="sec">🧠 Jobs your staff handle</div><div class="card">${rows}</div>${rep}`;
 }
 function tItem(w, kind) {
-  return `<button class="item" data-act="${kind === 'tryout' ? 'tryoutOpen' : 'traineeOpen'}" data-id="${w.id}">${av(w)}<div class="main"><div class="t">${esc(w.name)} <span class="muted small">${esc(w.style)} · ${w.age}</span>${kind === 'trainee' && traineeReady(w) ? ' <span class="tag good">Ready</span>' : ''}</div>
-    <div class="d">Ring ${Math.round(w.ring)} · Mic ${Math.round(w.mic)} · Cha ${Math.round(w.cha)}${potShown(w) ? ` · Potential ${starRow(potStars(w))}` : ''}${kind === 'trainee' ? ` · ${w.trainee || 0} wk` : ''}</div></div></button>`;
+  return `<button class="item" data-act="${kind === 'tryout' ? 'tryoutOpen' : 'traineeOpen'}" data-id="${w.id}">${av(w)}<div class="main"><div class="t">${esc(w.name)} <span class="muted small">${esc(w.style)} · ${w.age}</span>${w.stand ? ` <span class="tag gold">Standout</span>` : kind === 'trainee' && traineeReady(w) ? ` <span class="tag good">${w.deb > G.week + 1 ? 'Ring-ready' : 'Ready'}</span>` : ''}</div>
+    <div class="d">Ring ${Math.round(w.ring)} · Mic ${Math.round(w.mic)} · Cha ${Math.round(w.cha)}${potShown(w) ? ` · Potential ${starRow(potStars(w))}` : ''}${kind === 'trainee' ? ` · ${w.deb ? `Debuts ${esc(debName(w.deb))}` : `${w.trainee || 0} wk`}` : ''}</div></div></button>`;
 }
 // skills card on a wrestler's profile
 function skillsBlock(w) {
@@ -20013,7 +20137,8 @@ function skillsBlock(w) {
     ${trainGoalCard(w)}
     <div class="row small" style="margin-top:6px"><span class="muted sp">Mentor</span><button class="link" data-act="mentorPick" data-id="${w.id}">${m ? esc(m.name) : 'Choose a veteran'}</button></div>
     ${badgeRow(w) ? `<div class="chips" style="margin-top:8px">${badgeRow(w)}</div>` : ''}
-    ${mine.length ? `<div class="row small"><span class="muted sp">Mentoring</span><b class="clip">${mine.map(x => esc(x.name)).join(', ')}</b></div>` : ''}</div>`;
+    ${mine.length ? `<div class="row small"><span class="muted sp">Mentoring</span><b class="clip">${mine.map(x => esc(x.name)).join(', ')}</b></div>` : ''}
+    ${schoolOpen() && !w.retired && !w.loan ? `<button class="link tiny" style="margin-top:8px" data-act="toRookie" data-id="${w.id}">Send to the rookie roster</button>` : ''}</div>`;
 }
 const focusOpts = (w, rest) => Object.entries(FOCUS).filter(([k]) => (rest || k !== 'rest') && (skillsShown() || !DEEP_FOCUS.includes(k) || w.train === k)).map(([k, f]) => `<option value="${k}" ${(w.train || '') === k ? 'selected' : ''}>${esc(f[0])}</option>`).join('');
 const growWord = w => { const r = growRate(w, false); return r >= 0.9 ? 'fast' : r >= 0.5 ? 'steadily' : r >= 0.25 ? 'slowly' : 'very slowly'; };
@@ -20032,16 +20157,31 @@ function modalTrainee(m) {
   const S = G.school, list = m.kind === 'tryout' ? S.tryouts || [] : S.trainees, w = list.find(x => x.id === m.id); if (!w) return '';
   ensureSkills(w);
   const shown = skillsShown() ? SK_KEYS : [];
-  const room = S.trainees.length < schoolCap();
+  const room = schoolKids() < schoolCap();
+  if (m.kind === 'trainee' && !w.deb) w.deb = debDefault(w);
+  const dy = yrIdx(G.week), dm = dateOf(w.deb || G.week).getUTCMonth(), di = Math.max(dy, yrIdx(w.deb || G.week)), left = (w.deb || G.week) - G.week;
+  const debRow = m.kind === 'trainee' ? `<div class="row small" style="margin-top:6px;gap:6px"><span class="muted sp">Debut</span>
+      <select data-in="debMo" data-id="${w.id}" aria-label="Debut month" style="width:auto;padding:4px 8px">${MONTHS.map((n, i) => `<option value="${i}" ${i === dm ? 'selected' : ''}>${n}</option>`).join('')}</select>
+      <select data-in="debYr" data-id="${w.id}" aria-label="Debut year" style="width:auto;padding:4px 8px">${Array.from({ length: Math.max(6, di - dy + 2) }, (_, k) => dy + k).map(y => `<option value="${y}" ${y === di ? 'selected' : ''}>${esc(yrName(y))}</option>`).join('')}</select></div>
+      <div class="tiny muted" style="margin-top:4px">${left > 0 ? `Debuts in week ${w.deb}, ${left} week${left === 1 ? '' : 's'} from now.` : 'Debuts this week.'} ${traineeReady(w) ? 'Ready for it.' : `Still green: ${pn(w).they} debut${pn(w).s} on the date either way, and ${pn(w).re} ring-ready at in-ring 52.`}</div>` : '';
   const body = `<div class="row" style="margin-bottom:10px">${av(w, 48)}<div class="sp"><b>${esc(w.name)}</b><div class="small muted">${esc(w.style)} · ${w.align} · age ${w.age}${m.kind === 'trainee' ? ` · ${w.trainee || 0} weeks in` : ''}</div></div></div>
     <div class="card">${statLine('In-ring', w.ring)}${statLine('Mic', w.mic)}${statLine('Charisma', w.cha)}${statLine('Stamina', w.stam)}${shown.map(k => statLine(SKILLS[k][0], w[k])).join('')}
       <div class="row small" style="margin-top:6px"><span class="muted sp">Potential</span>${potShown(w) ? starRow(potStars(w)) : '<span class="muted">Turn on Deep sim to see it</span>'}</div></div>
     ${m.kind === 'trainee' ? `<div class="card" style="margin-top:8px"><div class="row small"><span class="muted sp">Training focus</span><select data-in="trainFocus" data-id="${w.id}" style="width:auto;padding:4px 8px">${focusOpts(w, false)}</select></div>
       <div class="row small" style="margin-top:6px"><span class="muted sp">Mentor</span><button class="link" data-act="mentorPick" data-id="${w.id}">${mentorOf(w) ? esc(mentorOf(w).name) : 'Choose a veteran'}</button></div>
-      <div class="tiny muted" style="margin-top:6px">${traineeReady(w) ? 'Ready to debut.' : 'Ready when their in-ring hits 52, or after 30 weeks.'}</div></div>` : ''}`;
+      ${debRow}</div>` : ''}
+    ${w.stand ? `<div class="alert" style="margin-top:8px"><span class="ic">⭐</span><div class="sp small"><b>Standout.</b> A coach flagged ${pn(w).them} in week ${w.stand}.</div></div>` : ''}
+    ${m.kind === 'trainee' && w.ties && Object.keys(w.ties).some(id => W(id)) ? `<div class="tiny muted" style="margin-top:8px">Getting close to ${Object.entries(w.ties).filter(([id]) => W(id)).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([id]) => esc(W(id).name)).join(' and ')}, who coach${Object.keys(w.ties).filter(id => W(id)).length > 1 ? '' : 'es'} at the school.</div>` : ''}`;
   const foot = m.kind === 'tryout' ? `<button class="btn" data-act="tryoutNo" data-id="${w.id}">Pass</button><button class="btn pri" data-act="tryoutYes" data-id="${w.id}" ${room ? '' : 'disabled'}>${room ? `Take ${pn(w).them} on` : 'School is full'}</button>`
-    : `<button class="btn bad" data-act="traineeCut" data-id="${w.id}">Let go</button><button class="btn pri" data-act="traineeSign" data-id="${w.id}">${traineeReady(w) ? 'Sign to the roster' : 'Sign them early'}</button>`;
-  return modal(m.kind === 'tryout' ? 'Tryout' : 'Trainee', body, foot);
+    : `<button class="btn bad" data-act="traineeCut" data-id="${w.id}">Let go</button><button class="btn pri" data-act="traineeSign" data-id="${w.id}">Debut ${pn(w).them} now</button>`;
+  return modal(m.kind === 'tryout' ? 'Tryout' : w.rk ? 'Rookie' : 'Trainee', body, foot);
+}
+// pick a wrestler to coach at the school: the least-used veterans first
+function modalSchCoach() {
+  const on = new Set(schoolCoaches().map(c => c.id));
+  const list = ringers().filter(v => !on.has(v.id) && !v.retired && !v.loan).sort((a, b) => ((b.psych + b.ring) / 2 + (G.week - (b.lastBooked || 0)) * 2 + (isVet(b) ? 10 : 0)) - ((a.psych + a.ring) / 2 + (G.week - (a.lastBooked || 0)) * 2 + (isVet(a) ? 10 : 0))).slice(0, 30);
+  return modal('Send a wrestler to coach', `<div class="small muted" style="margin-bottom:8px">Veterans with good psychology teach the most. Someone you haven't been using stays happier helping out.</div>
+    <div class="list">${list.map(v => { const off = G.week - (v.lastBooked || 0); return `<button class="item" data-act="coachSet" data-id="${v.id}">${av(v)}<div class="main"><div class="t">${esc(v.name)}${isVet(v) ? ' <span class="tag">Veteran</span>' : ''}</div><div class="d">Age ${v.age} · Ring ${Math.round(v.ring)}${skillsShown() ? ` · Psychology ${Math.round(v.psych)}` : ''}${off >= 2 ? ` · off TV ${off} wk` : ''} · morale ${Math.round(v.morale)}</div></div></button>`; }).join('') || '<div class="empty">Nobody free to send.</div>'}</div>`);
 }
 function modalMentor(m) {
   const w = W(m.id) || trainees().find(x => x.id === m.id); if (!w) return '';
@@ -20088,16 +20228,44 @@ Object.assign(A, {
     if (schoolOpen() || coLvl() < SCHOOL_OPEN) return;
     if (MON() && G.money < SCHOOL_COST) return toast(`You need ${money(SCHOOL_COST)} to open the school.`);
     if (MON()) G.money -= SCHOOL_COST;
-    G.school = { open: true, wk: G.week, trainees: [], tryouts: [], next: 0 }; schoolTryouts();
+    G.school = { open: true, wk: G.week, trainees: trainees().slice(), tryouts: [], next: 0 }; schoolTryouts();
     news(`🎓 ${G.promo.name} opened a training school.`, 'office');
     commit('School open. Pick your first trainees from the tryouts.');
   },
   tryoutOpen(id) { openModal({ type: 'trainee', kind: 'tryout', id }); },
   traineeOpen(id) { openModal({ type: 'trainee', kind: 'trainee', id }); },
-  tryoutYes(id) { const S = G.school, w = (S.tryouts || []).find(x => x.id === id); if (!w || S.trainees.length >= schoolCap()) return; S.tryouts = S.tryouts.filter(x => x !== w); w.trainee = 0; S.trainees.push(w); UI.modal = null; commit(`${w.name} joined the school.`); },
+  tryoutYes(id) { const S = G.school, w = (S.tryouts || []).find(x => x.id === id); if (!w || schoolKids() >= schoolCap()) return; S.tryouts = S.tryouts.filter(x => x !== w); w.trainee = 0; w.deb = debDefault(w); S.trainees.push(w); UI.modal = null; commit(`${w.name} joined the school. Debut set for ${debName(w.deb)}.`); },
   tryoutNo(id) { const S = G.school; S.tryouts = (S.tryouts || []).filter(x => x.id !== id); UI.modal = null; commit(); },
   traineeCut(id) { const S = G.school, w = S.trainees.find(x => x.id === id); if (!w) return; S.trainees = S.trainees.filter(x => x !== w); UI.modal = null; commit(`${w.name} left the school.`); },
   traineeSign(id) { const w = G.school.trainees.find(x => x.id === id); if (!w) return; graduate(w); UI.modal = { type: 'wrestler', id: w.id }; commit(`${w.name} is on the roster. Give ${pn(w).them} a debut!`); },
+  schoolUp() {
+    const lv = schoolLv(), nx = SCHOOL_LVS[lv + 1]; if (!nx || coLvl() < nx[0]) return;
+    if (MON() && G.money < nx[1]) return toast(`You need ${money(nx[1])} to expand the school.`);
+    if (MON()) G.money -= nx[1];
+    G.school.lv = lv + 1; news(`🏢 The ${G.promo.name} school grew to level ${lv + 1}: room for ${schoolCap()} rookies.`, 'office');
+    commit(`School level ${lv + 1}: ${schoolCap()} spots.`);
+  },
+  coachPick() { if (schoolOpen()) openModal({ type: 'schCoach' }); },
+  coachSet(id) {
+    const w = W(id), S = G.school; if (!w || !w.contract || !schoolOpen()) return;
+    S.coaches = schoolCoaches().map(c => c.id);
+    if (S.coaches.includes(id)) { S.coaches = S.coaches.filter(x => x !== id); UI.modal = null; return commit(`${w.name} is done coaching at the school.`); }
+    if (S.coaches.length >= coachCap()) return toast('No room for another coach. A bigger school has room for more.');
+    S.coaches.push(id); w.cwk = 0; UI.modal = null; commit(`${w.name} is helping out at the school.`);
+  },
+  schCoachOpen(id) { const w = W(id); if (!w) return; confirmBox(`${w.name} at the school`, `${pn(w).They} ${pn(w).have} coached for ${w.cwk || 0} week${w.cwk === 1 ? '' : 's'}. Bring ${pn(w).them} back full time?`, 'Stop coaching', () => A.coachSet(id)); },
+  // a signed wrestler waits on the rookie roster for a debut date
+  toRookie(id) {
+    const w = W(id); if (!w || !w.contract) return;
+    if (!schoolOpen()) return toast('Open a training school in Office → Training to have a rookie roster.');
+    if (!schoolRoom()) return toast(`The school is full (${schoolCap()} spots). Expand it in Office → Training.`);
+    const why = titlesOf(w.id).length ? 'holds a title' : inTeam(w) || factionsOfW(w.id).length ? 'is in a tag team or faction' : storiesOf(w.id).length ? 'is in a storyline' : '';
+    if (why) return toast(`${w.name} ${why}. Sort that out first.`);
+    confirmBox(`Send ${w.name} to the rookie roster?`, `${pn(w).They} come${pn(w).s} off the roster and out of any booked matches, train until ${pn(w).their} debut date, then join on a 2-year rookie deal. Pick the date next.`, 'Send', () => {
+      [G.card, ...Object.values(G.future || {})].forEach(c => c.forEach(seg => removeFromSeg(seg, w.id)));
+      toRookies(w, debDefault(w)); UI.modal = { type: 'trainee', kind: 'trainee', id: w.id }; commit(`${w.name} is on the rookie roster.`);
+    });
+  },
   mentorPick(id) { UI.modal = { type: 'mentor', id, back: UI.modal }; render(); },
   mentorSet(vid) {
     const m = UI.modal, w = W(m.id) || trainees().find(x => x.id === m.id); if (!w) return;
@@ -20292,6 +20460,7 @@ function wizFinish() {
   if (z.rtake && !tr) { UI.wiz = null; render(); return toast('That company is gone.'); }
   if (!host) meta.slot = z.slot;
   newGame({ name: z.name.trim() || 'My Wrestling Promotion', show: z.show.trim() || 'Weekly Warfare', difficulty: z.budget, challenge: z.challenge, roster: z.source === 'starter' ? 'starter' : 'empty', finances: z.money !== false, contracts: z.contracts !== false, shared: z.shared !== false, persona: z.persona !== false, deep: !!z.deep, via: z.rtake ? 'takeover' : z.world ? 'world' : z.quick ? 'quick' : z.source });
+  if (!host && !z.world) { const y = Math.round(+z.yr0 || 0); if (y >= 1900 && y <= 2200) G.settings.yr0 = y; }
   if (host) { G.week = host.week; G.settings = host.settings; G.titles.forEach(t => { t.since = t.lastDefense = host.week; }); G.stories.forEach(s => s.start = host.week); }
   // the championships made in the setup's Titles step
   if (z.titles?.length && !(z.world && z.take) && !tr) {
@@ -20493,6 +20662,7 @@ function viewWizard() {
       <div class="chips" style="margin:-4px 0 12px">${['Thunder Valley Wrestling', 'Rustbelt Pro', 'Pacific Rumble', 'Midnight Mat Club'].map(n => `<button class="chip" data-act="wzSet" data-f="name" data-id="${esc(n)}">${esc(n)}</button>`).join('')}</div>`}
       <label class="f"><span>Weekly TV show</span><input type="text" data-wz="show" value="${esc(z.show)}" maxlength="40" placeholder="e.g. Monday Mayhem"></label>
       <label class="f"><span>Show night</span><div class="seg-ctl">${DAYS.map((d, i) => `<button class="${z.day === i ? 'on' : ''}" data-act="wzSet" data-f="day" data-id="${i}">${d.slice(0, 3)}</button>`).join('')}</div></label>
+      ${z.add || z.world ? '' : `<label class="f"><span>Starting year <span class="muted">(optional)</span></span><input type="number" data-wz="yr0" value="${esc(z.yr0 || '')}" min="1900" max="2200" step="1" inputmode="numeric" placeholder="Empty: Year 1, Year 2..."></label><div class="tiny muted" style="margin:-4px 0 12px">For a world set in the past, like 2001. Leave it empty to count Year 1, Year 2. Change it later in Office → Setup.</div>`}
       ${(z.extra || []).length ? `<label class="f"><span>Show color</span>${wzColRow(z, -1)}</label>` : ''}
       ${(z.extra || []).map((x, i) => `<div class="card" style="margin:0 0 10px;padding:10px 12px"><div class="row" style="margin-bottom:6px"><b class="sp small">Weekly show ${i + 2}</b><button class="btn sm" data-act="wzDelShow" data-id="${i}" aria-label="Remove this show">✕</button></div>
         <input type="text" data-wz="xName" data-i="${i}" value="${esc(x.name)}" maxlength="40" aria-label="Show name" placeholder="e.g. Friday Fallout" style="margin-bottom:8px">
@@ -20680,16 +20850,16 @@ function modalYir(m) {
   const d = yirData(m.yr); if (!d) { UI.modal = null; return ''; }
   const N = 5, i = clamp(+m.i || 0, 0, N - 1), w = d.woy && W(d.woy.wid);
   const slides = [
-    `<div class="yir-k">${esc(G.promo.name)}</div><div class="yir-t">Year ${d.yr}<br>in review</div><p>${d.n} show${d.n === 1 ? '' : 's'}. An average of <b>${d.avg}</b> (${starStr(d.avg)}).</p>`,
+    `<div class="yir-k">${esc(G.promo.name)}</div><div class="yir-t">${yrName(d.yr)}<br>in review</div><p>${d.n} show${d.n === 1 ? '' : 's'}. An average of <b>${d.avg}</b> (${starStr(d.avg)}).</p>`,
     `<div class="yir-k">Show of the year</div><div class="yir-t">${esc(d.best.name)}</div><div class="yir-s">${starStr(d.best.rating)}</div><p>Rated ${d.best.rating} in week ${d.best.wk}.${d.moty ? ` Match of the year: <b>${esc(d.moty.nm)}</b> (${esc(d.moty.det)}).` : ''}</p>`,
     w ? `<div class="yir-k">Wrestler of the year</div>${av(w, 132)}<div class="yir-t">${esc(w.name)}</div><p>${esc(d.woy.det)}.${d.brk ? ` Breakout star: <b>${esc(d.brk.nm)}</b>.` : ''}</p>`
       : `<div class="yir-k">Feud of the year</div><div class="yir-t">${esc(d.feud?.nm || 'Still to come')}</div><p>${esc(d.feud?.det || '')}</p>`,
     `<div class="yir-k">The year in numbers</div><div class="yir-t">${d.fans >= 0 ? '+' : ''}${kfmt(d.fans)} fans</div><p>${MON() ? `${d.net >= 0 ? '+' : ''}${money(d.net)} from shows. ` : ''}${d.feud ? `Feud of the year: <b>${esc(d.feud.nm)}</b>.` : ''}</p>`,
-    `<div class="yir-k">Next up</div><div class="yir-t">Year ${d.yr + 1}</div><p>${(b => b ? `First stop: <b>${esc(bigName(b))}</b>${b > G.week ? ` in ${b - G.week} week${b - G.week === 1 ? '' : 's'}` : ''}.` : 'A new year of shows starts now.')(nextBig())}</p>
+    `<div class="yir-k">Next up</div><div class="yir-t">${yrName(d.yr + 1)}</div><p>${(b => b ? `First stop: <b>${esc(bigName(b))}</b>${b > G.week ? ` in ${b - G.week} week${b - G.week === 1 ? '' : 's'}` : ''}.` : 'A new year of shows starts now.')(nextBig())}</p>
       <div class="grid2" style="width:100%"><button class="btn" data-act="records" data-id="awards">All the awards</button><button class="btn pri" data-act="yirShare" data-id="${d.yr}">${ic('upload')} Share my year</button></div>`,
   ];
   const prog = Array.from({ length: N }, (_, k) => `<i class="${k <= i ? 'on' : ''}"></i>`).join('');
-  return modal(`Year ${d.yr} in review`, `<div class="yir"><div class="yir-p" aria-hidden="true">${prog}</div><div class="yir-c" aria-live="polite">${slides[i]}</div></div>`,
+  return modal(`${yrName(d.yr)} in review`, `<div class="yir"><div class="yir-p" aria-hidden="true">${prog}</div><div class="yir-c" aria-live="polite">${slides[i]}</div></div>`,
     `${i ? `<button class="btn" data-act="yirGo" data-id="${i - 1}">Back</button>` : ''}${i < N - 1 ? `<button class="btn pri" data-act="yirGo" data-id="${i + 1}">Next</button>` : '<button class="btn pri" data-act="closeModal">Done</button>'}`, { cls: 'yir-bg' });
 }
 Object.assign(A, {
@@ -20697,9 +20867,9 @@ Object.assign(A, {
   yirGo(i) { if (UI.modal?.type === 'yir') { UI.modal.i = +i; render(); } },
   async yirShare(yr) {
     const d = yirData(+yr); if (!d) return; toast('Making your poster…');
-    const h = { ...d.best, rating: d.avg, attendance: d.shows.reduce((n, x) => n + (x.attendance || 0), 0), wk: d.a.wk, name: `Year ${d.yr}` };
+    const h = { ...d.best, rating: d.avg, attendance: d.shows.reduce((n, x) => n + (x.attendance || 0), 0), wk: d.a.wk, name: `${yrName(d.yr)}` };
     const b = await posterBlob(h, d.yr).catch(() => null), f = b && new File([b], `${G.promo.name.replace(/[^\w]+/g, '-')}-year-${d.yr}.png`, { type: 'image/png' });
-    const url = NATIVE || mvOld() ? HOME_URL() : location.origin + location.pathname, text = `${G.promo.name}: Year ${d.yr} in review. ${d.n} shows, best ${d.best.rating}. Booked in BookIt.`;
+    const url = NATIVE || mvOld() ? HOME_URL() : location.origin + location.pathname, text = `${G.promo.name}: ${yrName(d.yr)} in review. ${d.n} shows, best ${d.best.rating}. Booked in BookIt.`;
     try { if (f && navigator.canShare?.({ files: [f] })) return await navigator.share({ files: [f], text, url }); if (navigator.share) return await navigator.share({ text, url }); } catch (e) { if (e?.name === 'AbortError') return; }
     if (b) { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = f.name; document.body.appendChild(a); a.click(); a.remove(); toast('Poster saved.'); } else copyText(text + ' ' + url, 'Copied.');
   },
@@ -20717,7 +20887,7 @@ async function posterBlob(h, yr) {
   const fit = (t, font, max, size) => { let z = size; do { x.font = `${z}px ${font}`; z -= 4; } while (x.measureText(t).width > max && z > 20); };
   const line = (t, y, font, size, col, max = W0 - 120) => { fit(t, font, max, size); x.fillStyle = col; x.textAlign = 'center'; x.fillText(t, W0 / 2, y); };
   line(`${G.promo.name} presents`.toUpperCase(), 120, C, 44, '#a69fbd');
-  line(String(yr ? `Year ${yr} in review` : h.name).toUpperCase(), 215, D, 120, '#f6c544');
+  line(String(yr ? `${yrName(yr)} in review` : h.name).toUpperCase(), 215, D, 120, '#f6c544');
   const ms = h.results.filter(r => r.seg.kind === 'match'), me = ms[ms.length - 1] || h.results[h.results.length - 1];
   const sides = (me?.seg.sides || []).map(sd => sd.map(W).filter(Boolean)).filter(sd => sd.length);
   if (sides.length >= 2) {
@@ -21030,6 +21200,7 @@ document.addEventListener('change', e => {
     else if (k === 'xCol') { const c = safeColor(el.value.toLowerCase()), n = +el.dataset.i; if (c) { if (n < 0) z.showCol = c; else if (z.extra?.[n]) z.extra[n].col = c; render(); } }
     else if (k === 'xDay') { const x = z.extra?.[+el.dataset.i]; if (x) x.day = clamp(+el.value || 0, 0, 6); }
     else if (k === 'xSplit') { z.split = el.checked; render(); }
+    else if (k === 'yr0') z.yr0 = String(Math.round(+el.value || 0) || '');
     else if (k === 'ppv') render();
     else if (k === 'month') { const was = el.dataset.was || '', now = ppvList(el.value)[0] || '', ms = cleanMonths(z.months);
       if (was && now && was !== now && !ms.includes(was) && z.sig?.[was] && !z.sig[now]) { z.sig[now] = z.sig[was]; delete z.sig[was]; }
@@ -21106,6 +21277,8 @@ document.addEventListener('change', e => {
     else if (k === 'calBox') A.calSet(el.dataset.id + '|' + el.checked);
     else if (k === 'goHome') { const on = el.checked; calMove(() => { G.settings.goHome = on; }, on ? 'Weekly shows air on big event weeks again.' : 'On big event weeks, the big event is the only show.'); }
     else if (k === 'deep') { G.settings.deep = el.checked; commit(el.checked ? 'Deep sim on. Open any wrestler to see their skills.' : 'Deep sim off: the simple six stats.'); }
+    else if (k === 'yr0') { const y = Math.round(+el.value || 0); if (y >= 1900 && y <= 2200) G.settings.yr0 = y; else delete G.settings.yr0; commit(yr0() ? `This world starts in ${yr0()}. It's ${yrName(yrIdx(G.week))} now.` : 'Years read Year 1, Year 2...'); }
+    else if (k === 'debMo' || k === 'debYr') { const w = trainees().find(x => x.id === el.dataset.id); if (w) { const cur = w.deb || G.week, mo = k === 'debMo' ? +el.value : dateOf(cur).getUTCMonth(), y = k === 'debYr' ? +el.value : Math.max(yrIdx(G.week), yrIdx(cur)); w.deb = Math.max(G.week + 1, wkOfMonth(y, mo)); commit(`${w.name} debuts in ${debName(w.deb)}.`); } }
     else if (k === 'trainFocus') { const w = W(el.dataset.id) || trainees().find(x => x.id === el.dataset.id); if (w && Object.hasOwn(FOCUS, el.value)) { w.train = el.value; delete w.trainBy; delete w.restBy; delete w.restWas; commit(`${w.name}: ${FOCUS[w.train][0].toLowerCase()} training.`); } }
     else if (k === 'prOn' || k === 'sjob') { const j = k === 'prOn' ? 'media' : el.dataset.id; if (Object.hasOwn(STAFF_JOBS, j)) { sjobs()[j] = el.checked; if (!el.checked && j === 'rest') for (const w of signed()) if (w.restBy) { w.train = w.restWas || ''; delete w.restBy; delete w.restWas; } commit(`${STAFF_JOBS[j][2]}: ${el.checked ? 'your staff will handle it' : 'you\'ll do it yourself'}.`); } }
     else if (k === 'persona') { G.settings.persona = el.checked; if (el.checked) ensurePers(); commit(el.checked ? 'Personalities on. Check 📱 for texts from your wrestlers.' : 'Personalities off.'); }
@@ -21333,10 +21506,11 @@ const MUSIC = (() => {
 document.addEventListener('visibilitychange', () => MUSIC.sync());
 
 // ---------- crash safety ----------
-const VERSION = '1.9.143';
+const VERSION = '1.9.144';
 const SUBREDDIT = 'https://www.reddit.com/r/BookItSim/'; // the player community on Reddit
 const subBtn = (cls = 'btn block') => `<a class="${cls}" href="${SUBREDDIT}" target="_blank" rel="noopener noreferrer" data-act="subreddit">${ic('message')} Join r/BookItSim on Reddit</a>`;
 const WHATS_NEW = [
+  ['🎓 Rookie roster and debut dates', 'Companies with a training school now have a rookie roster. Every rookie has a debut date and joins your roster that week, with a reminder to book a Debut / Return angle. Hold back a real star for their real debut: open their profile and tap Send to the rookie roster, or add a Debut column (like Mar 2002) to an import. Rookies take school spots, and expanding the school (up to level 5) adds more. Send wrestlers from your roster to coach: rookies grow faster and make friends with them, idle veterans stay happy, and coaches text you about possible standouts. New: a starting year in Office → Setup, so a world set in 2001 reads 2001, 2002 and so on.'],
   ['🔔 Time limits and no-winner finishes', 'Give any match a time limit (10, 15, 20, 30 or 60 minutes, or fine-tune it a minute at a time). Book a match with No winner and pick how it ends: a time-limit draw, a double count-out, a double DQ or a no contest. Champions keep their belts, and a draw leaves fans wanting a rematch. Leave the winner to the sim and a close match might go the distance.'],
   ['🤝 Friends, heat and reputations', 'Wrestlers now build friendships and grudges with each other over time: from feuds, wins together, great matches, who loses to whom, personality and a little luck. Every wrestler has a locker room reputation too. A bad-attitude star still draws, but nobody likes losing to them. Others put people over and lift the whole room. See it on each profile and in Office → Locker room, where you can clear the air, keep people apart or team up best friends.'],
   ['🏆 No more empty title belts', 'When a champion retires or leaves, Auto-fill books a match for the vacant title on the next show. In quick setup, wrestlers aged 38 and up are marked as close to retirement, so your first World champion sticks around.'],
