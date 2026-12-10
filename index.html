@@ -3838,6 +3838,8 @@ const spPay = w => Math.round((w.contract?.salary || 0) * SP_PAY);
 // one-night deal in G.guests (night: 1) for the latest week they're booked; it drops once they're off every card.
 // About one in five indie stars is booked somewhere else on any given night. An indie's champions stay loyal to the belt.
 const INDIE_BUSY = 0.2;
+const INDIE_GROW = 1.5;
+const indieBuzzCost = () => Math.max(2000, Math.round(G.fans * 0.15 / 500) * 500); // indies grow faster from good shows and buzz: the boosts Anthony asked for (2026-12-10)
 const indieCo = (c = G) => spOnly(c) && (c === G ? CON() : c.settings?.contracts !== false);
 const hashN = s => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return (h >>> 0) / 4294967296; };
 const indieBusy = (w, wk) => !guestDeal(w.id, wk) && hashN(w.id + ':' + wk) < INDIE_BUSY;
@@ -5583,6 +5585,19 @@ function runShow(opts = {}) {
   if (special && !spMiss && fanDelta > 0) fanDelta = Math.round(fanDelta * 1.5);
   if (tvd && fanDelta > 0) fanDelta = Math.round(fanDelta * tvFans(curShow())); // where the show airs: national prime time grows fans faster
   if (perk('fans') && fanDelta > 0) fanDelta = Math.round(fanDelta * 1.1);
+  // an indie grows on buzz: good specials spread by word of mouth, and a great match can go viral right away
+  const indieNews = [];
+  if (sp && indieCo()) {
+    if (fanDelta > 0) fanDelta = Math.round(fanDelta * INDIE_GROW);
+    const iroom = Math.max(0.15, 1 - G.fans / fanCap());
+    if (overall >= 70) { const wom = Math.round(G.fans * 0.01 * iroom * (overall >= 80 ? 2 : 1)); fanDelta += wom; indieNews.push(`📣 Word of mouth: fans who were there are telling everyone. +${kfmt(wom)} fans.`); }
+    const hot = results.filter(r => r.rating >= 78).sort((a, b) => b.rating - a.rating)[0];
+    if (hot && Math.random() < (hot.rating >= 85 ? 0.55 : 0.35)) {
+      const vf = Math.round(G.fans * 0.02 * iroom); fanDelta += vf;
+      const ids = segPeople(hot.seg).filter(id => W(id)); ids.forEach(id => { const w = W(id); addPop(w, 3); w.momentum = clamp((w.momentum || 0) + 8, -50, 50); });
+      indieNews.push(`📱 A clip of ${andList(ids.map(shortOf))} went viral overnight. +${kfmt(vf)} fans.`);
+    }
+  }
   if (room < 0 && overall < 80) fanDelta -= Math.round(G.fans * Math.min(0.01, -room * 0.02));
   G.fans = Math.max(1000, G.fans + fanDelta);
   G.promo.prestige = clamp(G.promo.prestige + (overall - G.promo.prestige) * 0.05 / Math.sqrt(nS), 1, 100);
@@ -5629,6 +5644,7 @@ function runShow(opts = {}) {
   autoTodo('firstShow'); if (big) autoTodo('bigEvent');
   tutShowDone(rec);
   if (h2h.length) rec.headlines = [...h2h, ...(rec.headlines || [])];
+  if (indieNews.length) { indieNews.forEach(t => news(t, 'show')); rec.headlines = [...indieNews, ...(rec.headlines || [])]; }
   rec.prog = scoreShow(rec);
   G.card = []; curShow().ran = G.week; if (coLast) G.ranWk = G.week;
   // a card booked ahead becomes this week's card (once every company has run)
@@ -7258,6 +7274,9 @@ function crowdLine(r) {
 const lastName = w => !w ? '' : (typeof w.short === 'string' && w.short.trim()) || String(w.name || '').split(' ').pop();
 const shortOf = id => W(id) ? lastName(W(id)) : String(nameOf(id) || '').split(' ').pop();
 const healthy = () => ringers().filter(w => !w.injury && !w.away);
+// an indie's last special (within 8 weeks): its record, and who worked it that's still around and healthy
+const indieLast = () => { if (!indieCo()) return null; const h = G.history[G.history.length - 1]; return h && G.week - h.wk <= 8 ? h : null; };
+const indieCrew = () => { const h = indieLast(); return h ? [...new Set(h.results.flatMap(r => segPeople(r.seg)))].map(W).filter(w => w && inRing(w) && !w.injury && !w.away) : []; };
 const EVENTS = {
   // ---- company level unlocks ----
   sponsor: {
@@ -7278,14 +7297,16 @@ const EVENTS = {
   },
   viralSeg: {
     when() {
-      if (coLvl() < 6) return null;
-      const r = G.history.filter(h => h.wk === G.week - 1).flatMap(h => h.results).filter(r => r.rating >= 78).sort((a, b) => b.rating - a.rating)[0];
-      if (!r) return null; const ids = segPeople(r.seg).filter(id => W(id)?.contract).slice(0, 4); return ids.length ? { ids, k: r.seg.kind } : null;
+      // an indie: no level needed, and any good segment from its last special (indie fans clip everything)
+      const ind = indieLast();
+      if (!ind && coLvl() < 6) return null;
+      const r = (ind ? ind.results : G.history.filter(h => h.wk === G.week - 1).flatMap(h => h.results)).filter(r => r.rating >= (ind ? 70 : 78)).sort((a, b) => b.rating - a.rating)[0];
+      if (!r) return null; const ids = segPeople(r.seg).filter(id => ind ? W(id) : W(id)?.contract).slice(0, 4); return ids.length ? { ids, k: r.seg.kind } : null;
     },
     title: '📱 Your show went viral', text: d => vary(d, `Last week's ${d.k === 'match' ? 'match' : 'segment'} with ${d.ids.map(nameOf).join(', ')} is all over social media.`, `Everyone is sharing last week's ${d.k === 'match' ? 'match' : 'segment'} with ${d.ids.map(nameOf).join(', ')}. The clip is still climbing.`, `The clip of ${d.ids.map(nameOf).join(', ')} from last week's ${d.k === 'match' ? 'match' : 'segment'} just passed a million views.`),
     choices: d => [[MON() ? 'Push it everywhere' : 'Push it everywhere', MON() ? `Spend ${money(Math.round(G.fans * 0.4 / 1000) * 1000)} on ads for a big fan boost` : 'Big fan boost, they get more popular'], ['Let it ride', 'A smaller boost for free']],
     pick(i, d) {
-      const room = Math.max(0.15, 1 - G.fans / fanCap()), f = Math.round(G.fans * (i ? 0.008 : 0.025) * room);
+      const room = Math.max(0.15, 1 - G.fans / fanCap()), f = Math.round(G.fans * (i ? 0.008 : 0.025) * room * (indieCo() ? INDIE_GROW : 1));
       if (!i && MON()) G.money -= Math.round(G.fans * 0.4 / 1000) * 1000;
       G.fans += f; d.ids.forEach(id => { const w = W(id); if (w) { addPop(w, i ? 1 : 3); w.momentum = clamp(w.momentum + (i ? 3 : 8), -50, 50); } });
       return `The clip did numbers: +${kfmt(f)} fans.`;
@@ -7323,8 +7344,20 @@ const EVENTS = {
       if (i === 1) { a.morale = clamp(a.morale - 6, 0, 100); b.morale = clamp(b.morale - 6, 0, 100); if (MON()) G.money += 4000; return `Both fined. The locker room got the message.`; }
       a.morale = clamp(a.morale + 3, 0, 100); b.morale = clamp(b.morale + 3, 0, 100); G.promo.prestige = clamp(G.promo.prestige - 1, 1, 100); return `You let it go. They appreciate it, but word got out.`; }
   },
+  // indie only: the scene is talking about your last special
+  indieBuzz: {
+    when() { const h = indieLast(); return h && h.rating >= 62 ? { rt: h.rating, nm: h.name } : null; },
+    title: '📱 The indie scene is talking', text: d => vary(d, `A big wrestling podcast spent half an hour on ${d.nm}. They called it the best indie show they've seen in months.`, `A well-known wrestler posted about ${d.nm}: "Go watch this company." The replies are full of people asking where to buy tickets.`, `Fans are making highlight reels of ${d.nm}. Tickets for your next special are already moving.`),
+    choices: d => [[MON() ? 'Ride the buzz' : 'Ride the buzz', MON() ? `Spend ${money(indieBuzzCost())} on a hype video for a big fan boost` : 'A big fan boost'], ['Thank them and move on', 'A smaller fan boost for free']],
+    pick(i, d) {
+      const room = Math.max(0.15, 1 - G.fans / fanCap()), f = Math.round(G.fans * (i ? 0.012 : 0.035) * room * INDIE_GROW);
+      if (!i && MON()) G.money -= indieBuzzCost();
+      G.fans += f; if (!i) G.promo.prestige = clamp(G.promo.prestige + 1, 1, 100);
+      return i ? `A nice bump: +${kfmt(f)} fans.` : `The hype video did numbers: +${kfmt(f)} fans and a little more respect around the scene.`;
+    }
+  },
   viral: {
-    when() { const w = pick(healthy().filter(w => w.pop >= 25 && w.pop <= 78)); return w && { a: w.id }; },
+    when() { const w = pick((indieCo() ? indieCrew() : healthy()).filter(w => w.pop >= 25 && w.pop <= 78)); return w && { a: w.id }; },
     title: '📱 Gone viral', text: d => vary(d, `A clip of ${nameOf(d.a)} has millions of views.`, `${nameOf(d.a)} is trending. A fan's video from ringside has been shared everywhere.`, `Everyone online is talking about ${nameOf(d.a)} today. One clip, millions of views.`),
     choices: d => [['Strike while it\'s hot', 'Big popularity boost'], [MON() ? 'Rush out a T-shirt' : 'Play it cool', MON() ? 'Cash in on merch' : 'A smaller, steady boost']],
     pick(i, d) { const w = W(d.a);
@@ -7747,6 +7780,8 @@ function rollEvent() {
   G.event = null;
   { const se = storyEvent(); if (se) return setEvent(se[0], se[1]); } // Story Mode's written events come first, when one is due
   { const ce = careerEvent(); if (ce) return setEvent(ce[0], ce[1]); } // then a retirement announcement or the Hall of Fame class
+  // an indie lives on buzz: viral clips and word of mouth come up far more often (on a special's week, when the player is there)
+  if (indieCo() && bigWk(G.week)) for (const k of shuffle(['viralSeg', 'viral', 'indieBuzz'])) if (Math.random() < .5 && !lessSkip('ev', k)) { const d = EVENTS[k].when(); if (d) return setEvent(k, d); }
   if (G.week < 2 || Math.random() > .55) return;
   // business offers from company level unlocks come up more often than a random backstage moment
   for (const k of shuffle(['sponsor', 'special', 'viralSeg'])) if (Math.random() < .3 && !lessSkip('ev', k)) { const d = EVENTS[k].when(); if (d) return setEvent(k, d); }
@@ -21708,7 +21743,7 @@ const MUSIC = (() => {
 document.addEventListener('visibilitychange', () => MUSIC.sync());
 
 // ---------- crash safety ----------
-const VERSION = '1.9.151';
+const VERSION = '1.9.152';
 const SUBREDDIT = 'https://www.reddit.com/r/BookItSim/'; // the player community on Reddit
 const subBtn = (cls = 'btn block') => `<a class="${cls}" href="${SUBREDDIT}" target="_blank" rel="noopener noreferrer" data-act="subreddit">${ic('message')} Join r/BookItSim on Reddit</a>`;
 const WHATS_NEW = [
