@@ -256,6 +256,18 @@ html.scroll-lock, html.scroll-lock body { overflow: hidden; overscroll-behavior:
 .picker-bg { z-index: 30; }
 .pick { display: flex; align-items: center; gap: 10px; padding: 8px 4px; border-bottom: 1px solid var(--line); width: 100%; background: none; border-left: 0; border-right: 0; border-top: 0; text-align: left; }
 .pick.sel { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.bk-head { gap: 6px; margin: -2px 0 8px; position: sticky; top: -12px; z-index: 4; background: var(--bg); padding: 6px 0; }
+.bk-item .bk-ck { width: 26px; height: 26px; border-radius: 7px; border: 2px solid var(--line); display: grid; place-items: center; font-size: 15px; font-weight: 800; flex: none; }
+.item.bk-on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--card)); }
+.item.bk-on .bk-ck { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.bk-pad { height: 130px; }
+.bk-bar { position: fixed; left: 8px; right: 8px; bottom: calc(var(--nav-h, 70px) + 8px); z-index: 7; max-width: 640px; margin: 0 auto; background: var(--bg2); border: 2px solid var(--accent); border-radius: 14px; padding: 10px; box-shadow: 0 8px 30px rgba(0,0,0,.55); }
+.bk-acts { display: grid; gap: 6px; margin-top: 8px; }
+.bk-bar .bk-acts .btn { padding: 8px 2px; font-size: 13px; letter-spacing: 0; white-space: nowrap; display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 0; }
+.bk-bar .bk-acts .btn .i { width: 18px; height: 18px; }
+.bk-bar .bk-acts .btn span { overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.bk-bad { color: var(--bad); }
+html[data-style] .bk-bar .bk-acts .btn { font-size: 14px; padding-left: 2px; padding-right: 2px; }
 .pick .ck { width: 24px; height: 24px; border-radius: 7px; border: 2px solid var(--line); display: grid; place-items: center; font-size: 14px; flex: none; }
 .pick.sel .ck { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 .pick .pa-fee { flex: none; margin-left: 6px; text-align: right; font-weight: 800; font-size: 13px; line-height: 1.15; color: var(--gold, var(--accent)); white-space: nowrap; }
@@ -6772,6 +6784,84 @@ function ctTools(list) {
   <div class="filters">${CT_FILTERS().map(([k, l]) => `<button class="${fl === k ? 'on' : ''}" data-act="ctF" data-id="${esc(k)}" aria-pressed="${fl === k}">${esc(l)}</button>`).join('')}</div>
   <div class="small muted" style="margin-bottom:8px">${n} of ${list.length} wrestlers</div>`;
 }
+// Bulk editing (Roster tab + Office → Contracts, option A): Select turns the rows into tick boxes and a bar pinned above the tabs
+// acts on everyone ticked. UI.bk = { pg: 'roster'|'ct', sel: { id: 1 } }. Each action opens a short sheet (modal type 'bulk').
+const bkOn = pg => UI.bk?.pg === pg;
+const bkWs = () => UI.bk ? signed().filter(w => UI.bk.sel[w.id]) : [];
+const bkSand = () => !!G.settings.sandbox;
+const bkShown = pg => pg === 'ct' ? ctView(signed()) : rosterList();
+function bkHead(pg, list) {
+  if (!bkOn(pg)) return list.length > 1 ? `<div class="row" style="margin:-4px 0 8px;justify-content:flex-end"><button class="btn sm" data-act="bkStart" data-id="${pg}">${ic('checkc')} Select several</button></div>` : '';
+  const all = list.length && list.every(w => UI.bk.sel[w.id]);
+  return `<div class="row bk-head"><button class="btn sm" data-act="bkAll" data-id="${pg}">${all ? 'Unselect shown' : `Select all shown (${list.length})`}</button>${bkWs().length ? '<button class="btn sm" data-act="bkClear">Clear</button>' : ''}<span class="sp"></span><button class="btn sm pri" data-act="bkDone">Done</button></div>`;
+}
+function bkItem(pg, w, act, extra) {
+  if (!bkOn(pg)) return wItem(w, act, extra);
+  const on = !!UI.bk.sel[w.id];
+  return wItem(w, 'bkTog', extra).replace('<button class="item"', `<button class="item bk-item${on ? ' bk-on' : ''}" role="checkbox" aria-checked="${on}"`)
+    .replace(`data-id="${w.id}">`, `data-id="${w.id}"><span class="bk-ck" aria-hidden="true">${on ? '✓' : ''}</span>`);
+}
+function bkBar(pg) {
+  if (!bkOn(pg)) return '';
+  const ws = bkWs(), n = ws.length, b = (k, i, l) => `<button class="btn" data-act="bkAct" data-id="${k}" ${n ? '' : 'disabled aria-disabled="true"'}>${ic(i)}<span>${l}</span></button>`;
+  const acts = pg === 'ct'
+    ? [CON() ? b('resign', 'refresh', 'Renew') : '', b('release', 'door', 'Release'), b('turn', 'swap', 'Turn'), b('div', 'layers', 'Div.'), bkSand() ? b('more', 'menu', 'More') : ''].filter(Boolean)
+    : [b('turn', 'swap', 'Turn'), b('div', 'layers', 'Div.'), splitOn() || exOn() ? b('brand', 'tv', 'Brand') : '', b('deal', 'pen', 'Deal'), bkSand() ? b('more', 'menu', 'More') : ''].filter(Boolean);
+  return `<div class="bk-pad" aria-hidden="true"></div><div class="bk-bar" role="region" aria-label="Bulk actions"><div class="row" style="white-space:nowrap"><b aria-live="polite">${n ? `${n} selected` : 'Tick wrestlers to edit them together'}</b><span class="sp"></span>${n && CON() && MON() ? `<span class="small muted">Pay ${money(sum(ws.map(w => w.contract.salary)))}/wk</span>` : ''}</div>
+    <div class="bk-acts" style="grid-template-columns:repeat(${acts.length},1fr)">${acts.join('')}</div></div>`;
+}
+// what re-signing everyone ticked at their asking price and preferred length would cost
+function bkResignPlan(ws) {
+  return ws.filter(w => w.contract && !w.nxFrom && !w.retiring).map(w => {
+    const wk = prefLen(w), nx = w.contract.nx != null, ask = Math.ceil(askFor(w, wk) * (nx ? NX_PAY : 1) / 100) * 100;
+    return { w, wk, nx, sal: Math.max(ask, w.contract.salary) };
+  });
+}
+function modalBulk(m) {
+  const ws = bkWs(), n = ws.length, ring = ws.filter(inRing), who = k => `${k} wrestler${k === 1 ? '' : 's'}`;
+  const opt = (code, l, d, cls) => `<button class="item" data-act="bkDo" data-id="${esc(code)}"><div class="main"><div class="t ${cls || ''}">${l}</div>${d ? `<div class="d">${d}</div>` : ''}</div></button>`;
+  const sec = t => `<div class="sec" style="margin-top:12px">${t}</div>`;
+  if (m.k === 'res') {
+    const ok = m.ok.map(W).filter(Boolean), no = m.no.map(W).filter(Boolean);
+    return modal(`${ic('refresh')} Re-sign results`, `<div class="small muted" style="margin-top:0">${ok.length} said yes${no.length ? `, ${no.length} want to talk first` : ''}.${no.length ? ' Talk to them one at a time, or try again next week.' : ''}</div>
+      <div class="list" style="margin-top:8px">${ok.map(w => `<div class="item">${av(w)}<div class="main"><div class="t">${esc(w.name)}</div><div class="d" style="color:var(--good)">${ic('checkc')} Signed · ${money(w.contract.salary)}/wk · ${lenLabel(w.contract.weeks)}</div></div></div>`).join('')}
+      ${no.map(w => `<div class="item">${av(w)}<div class="main"><div class="t">${esc(w.name)}</div><div class="d">${ic('message')} ${w.contract.weeks > TALKS_OPEN ? `Not ready to talk yet (${lenLabel(w.contract.weeks)} left)` : 'Wants more than the asking price'}</div></div><button class="btn sm" data-act="negotiate" data-id="${w.id}">Talk</button></div>`).join('')}</div>`,
+      `<button class="btn pri block" data-act="closeModal">Done</button>`);
+  }
+  if (!n) return '';
+  let t = '', body = '';
+  if (m.k === 'turn') { t = `${ic('swap')} Turn ${who(ring.length)}`;
+    body = opt('turn:face', 'Make them all faces', `${ring.filter(w => w.align !== 'face').length} change`) + opt('turn:heel', 'Make them all heels', `${ring.filter(w => w.align !== 'heel').length} change`) + opt('turn:swap', 'Swap everyone', 'Faces turn heel and heels turn face'); }
+  else if (m.k === 'div') { t = `${ic('layers')} Division for ${who(ring.length)}`;
+    body = DIVISIONS.map(d => opt('div:' + d, esc(d), `${ring.filter(w => (w.division || 'Open') !== d).length} change`)).join(''); }
+  else if (m.k === 'brand') { t = `${ic('tv')} Move ${who(ws.length)}`;
+    body = (splitOn() ? SHOWS().map(x => opt('br:' + x.id, esc(brandName(x.id)), `${ws.filter(w => w.both || brandOf(w) !== x.id).length} move`)).join('')
+      : opt('br:' + mainShowId(), 'Main roster', 'Can work every show without its own roster') + exShows().map(x => opt('br:' + x.id, `${esc(brandName(x.id))} only`, `${ws.filter(w => w.both || exOf(w) !== x.id).length} move`)).join(''))
+      + opt('br:*', `Free agent (${splitOn() ? allBrands(0) : 'every show'})`, 'Works any weekly show'); }
+  else if (m.k === 'deal' || m.k === 'resign' || m.k === 'release') { t = `${ic('pen')} Contracts for ${who(n)}`;
+    const plan = bkResignPlan(ws), now = sum(plan.map(p => p.w.contract.salary)), then = sum(plan.map(p => p.sal)), early = plan.filter(p => p.w.contract.weeks > TALKS_OPEN).length;
+    const buy = MON() && CON() ? sum(ws.map(w => Math.round(w.contract.salary * w.contract.weeks * 0.25))) : 0;
+    body = (CON() && m.k !== 'release' && plan.length ? opt('resign', `Re-sign ${who(plan.length)}`, `Each gets their asking price (or keeps their pay if it's higher) and the length they want. ${money(then)}/wk${MON() ? `, now ${money(now)}` : ''}.${early ? ` ${early} still ${early === 1 ? 'has' : 'have'} more than ${TALKS_OPEN} weeks left and may want to wait.` : ''}`) : '')
+      + (m.k !== 'resign' ? opt('rel', `Release ${who(n)}`, `${buy ? `${money(buy)} in buyouts. ` : ''}They become indie stars, and any titles they hold are vacated.`, 'bk-bad') : '');
+    if (bkSand() && CON() && m.k === 'deal') body += sec(`${ic('pen')} Sandbox`) + `<div class="grid2">${[['pay:10', 'Pay +10%'], ['pay:-10', 'Pay −10%']].map(([c, l]) => `<button class="btn" data-act="bkDo" data-id="${c}">${l}</button>`).join('')}</div>
+      <div class="small muted" style="margin:8px 0 4px">Weeks left on every deal</div><div class="grid4">${DEAL_LENS.slice(0, 4).map(([k, l]) => `<button class="btn sm" data-act="bkDo" data-id="len:${k}">${l}</button>`).join('')}</div>`; }
+  else if (m.k === 'more') { t = `${ic('menu')} Sandbox edits for ${who(n)}`;
+    const row = (l, a, b) => `<div class="row" style="margin:6px 0"><span class="sp">${l}</span><button class="btn sm" data-act="bkDo" data-id="${a}">−5</button><button class="btn sm" data-act="bkDo" data-id="${b}">+5</button></div>`;
+    body = `<div class="small muted" style="margin-top:0">Small nudges, applied to everyone ticked.</div>${row('Popularity', 'pop:-5', 'pop:5')}${row('Morale', 'morale:-5', 'morale:5')}${row('In-ring, mic, charisma and stamina', 'stat:-5', 'stat:5')}`; }
+  return modal(t, body);
+}
+function bkResign() {
+  const ok = [], no = [];
+  for (const p of bkResignPlan(bkWs())) {
+    const w = p.w;
+    if (w.refusedWk !== G.week && Math.random() < offerChance(w, p.sal, p.wk, { nx: p.nx, mc: w.contract.mc || 0 })) {
+      w.contract = { ...w.contract, salary: p.sal, weeks: p.wk, ...(p.nx ? { nxWk: G.week } : {}) };
+      w.morale = clamp(w.morale + 8, 0, 100); delete w.courted; delete w.payGap; ok.push(w.id);
+    } else { w.refusedWk = G.week; no.push(w.id); }
+  }
+  if (ok.length) news(`✍️ ${ok.length} re-signed in one go: ${ok.map(id => W(id).name).join(', ')}.`, 'contract');
+  UI.modal = { type: 'bulk', k: 'res', ok, no }; commit();
+}
 // Indie Stars → On non-exclusive deals: everyone on a non-exclusive deal, with company tags, search, sort and a company filter
 const coTag = (name, col, you) => `<span class="tag co-tag" style="${safeColor(col) ? `border-color:${safeColor(col)};` : ''}${you ? 'color:var(--good)' : ''}">${ic('briefcase')} ${esc(name)}</span>`;
 function nxRows() {
@@ -11140,16 +11230,8 @@ function ripRoster() {
   return `<div class="card small rip-intro" style="margin-bottom:10px">${ic('candle')} Remembered here for good. They cost nothing and can't be booked. Open one to schedule a memorial show.</div>
     <div class="list">${l.map(w => `<button class="item" data-act="openW" data-id="${w.id}">${av(w)}<div class="main"><div class="t">${esc(w.name)}</div><div class="d">${w.rip.age ? `Age ${w.rip.age} · ` : ''}week ${w.rip.wk} · ${recStr(w)}${w.rip.mw ? ` · memorial show week ${w.rip.mw}` : ''}</div></div></button>`).join('')}</div>`;
 }
-function viewRoster() {
-  const q = UI.rosterQ.toLowerCase();
-  const nNW = signed().filter(isNW).length, nLg = legendsList().length, nRip = ripList().length;
-  const rt = (UI.rosterTab === 'leg' && nLg) || (UI.rosterTab === 'rip' && nRip) || UI.rosterTab === 'off' ? UI.rosterTab : 'ring', off = rt === 'off';
-  const tb = (k, l) => `<button class="${rt === k ? 'on' : ''}" data-act="rosterTab" data-id="${k}" aria-pressed="${rt === k}">${l}</button>`;
-  const tabs = `<div class="seg-ctl rs-tabs" style="margin-bottom:10px">${tb('ring', `🤼 Wrestlers (${signed().length - nNW})`)}${tb('off', `💼 Personnel (${nNW})`)}${nLg ? tb('leg', `${ic('mic')} Legends (${nLg})`) : ''}${nRip ? tb('rip', `${ic('candle')} In Memoriam (${nRip})`) : ''}</div>`;
-  const tools = `<div class="grid4" style="margin-bottom:12px"><button class="btn sm tool" data-act="createW"><b>＋</b>Build</button><button class="btn sm tool" data-act="rosterTools"><b>⇅</b>Import</button><button class="btn sm tool" data-act="community"><b>🌐</b>Community</button><button class="btn sm tool" data-act="rankings"><b>📈</b>Rankings</button></div>`;
-  if (rt === 'leg' || rt === 'rip') return `${tools}${tabs}${rt === 'leg' ? legendsRoster(q) : ripRoster(q)}`;
-  if (off) return `${tools}${tabs}<div class="row" style="margin-bottom:10px"><input type="search" placeholder="Search personnel" aria-label="Search personnel" value="${esc(UI.rosterQ)}" data-in="rosterQ" style="flex:1"></div>${offRingView(q)}`;
-  const dups = dupsHere(), dupBox = dups.length ? `<div class="alert" style="margin-bottom:10px"><span class="ic">${ic('alert')}</span><div class="small"><b>${dups.length} of your wrestlers also work${dups.length > 1 ? '' : 's'} for another company in this world.</b> One person can only be in one company.<div class="tiny muted" style="margin:4px 0 8px">${esc(clashTxt(dups.map(x => ({ name: x.w.name, at: x.at })), 12))}</div><button class="btn sm" data-act="dupClean">Remove them from this roster</button></div></div>` : '';
+function rosterList(q) {
+  q = q ?? UI.rosterQ.toLowerCase();
   let list = signed().filter(inRing);
   const f = UI.rosterF;
   if (DIVISIONS.includes(f)) list = list.filter(w => (w.division || 'Open') === f);
@@ -11164,6 +11246,21 @@ function viewRoster() {
   if (s === 'contract' && !CON()) s = 'pop';
   const rd = revDir('roster');
   list.sort((a, b) => rd * (s === 'wins' ? b.record.w - a.record.w : s === 'winpct' ? winPct(b) - winPct(a) : s === 'streak' ? (b.streak || 0) - (a.streak || 0) : s === 'name' ? a.name.localeCompare(b.name) : s === 'contract' ? a.contract.weeks - b.contract.weeks : s === 'morale' ? a.morale - b.morale : s === 'fatigue' ? b.fatigue - a.fatigue : b[s] - a[s]));
+  return list;
+}
+function viewRoster() {
+  const q = UI.rosterQ.toLowerCase();
+  const nNW = signed().filter(isNW).length, nLg = legendsList().length, nRip = ripList().length;
+  const rt = (UI.rosterTab === 'leg' && nLg) || (UI.rosterTab === 'rip' && nRip) || UI.rosterTab === 'off' ? UI.rosterTab : 'ring', off = rt === 'off';
+  const tb = (k, l) => `<button class="${rt === k ? 'on' : ''}" data-act="rosterTab" data-id="${k}" aria-pressed="${rt === k}">${l}</button>`;
+  const tabs = `<div class="seg-ctl rs-tabs" style="margin-bottom:10px">${tb('ring', `🤼 Wrestlers (${signed().length - nNW})`)}${tb('off', `💼 Personnel (${nNW})`)}${nLg ? tb('leg', `${ic('mic')} Legends (${nLg})`) : ''}${nRip ? tb('rip', `${ic('candle')} In Memoriam (${nRip})`) : ''}</div>`;
+  const tools = `<div class="grid4" style="margin-bottom:12px"><button class="btn sm tool" data-act="createW"><b>＋</b>Build</button><button class="btn sm tool" data-act="rosterTools"><b>⇅</b>Import</button><button class="btn sm tool" data-act="community"><b>🌐</b>Community</button><button class="btn sm tool" data-act="rankings"><b>📈</b>Rankings</button></div>`;
+  if (rt === 'leg' || rt === 'rip') return `${tools}${tabs}${rt === 'leg' ? legendsRoster(q) : ripRoster(q)}`;
+  if (off) return `${tools}${tabs}<div class="row" style="margin-bottom:10px"><input type="search" placeholder="Search personnel" aria-label="Search personnel" value="${esc(UI.rosterQ)}" data-in="rosterQ" style="flex:1"></div>${offRingView(q)}`;
+  const dups = dupsHere(), dupBox = dups.length ? `<div class="alert" style="margin-bottom:10px"><span class="ic">${ic('alert')}</span><div class="small"><b>${dups.length} of your wrestlers also work${dups.length > 1 ? '' : 's'} for another company in this world.</b> One person can only be in one company.<div class="tiny muted" style="margin:4px 0 8px">${esc(clashTxt(dups.map(x => ({ name: x.w.name, at: x.at })), 12))}</div><button class="btn sm" data-act="dupClean">Remove them from this roster</button></div></div>` : '';
+  const list = rosterList(q), f = UI.rosterF;
+  let s = UI.rosterSort;
+  if (s === 'contract' && !CON()) s = 'pop';
   const divs = DIVISIONS.filter(d => signed().some(w => (w.division || 'Open') === d));
   const filt = `<div class="filters">${[['all', 'All'], ['teams', 'Teams & factions'], ['face', 'Faces'], ['heel', 'Heels'], ['champs', 'Champions'], ['injured', 'Injured'], ['unhappy', 'Unhappy'], ...(splitOn() ? SHOWS().map(x => ['b:' + x.id, bDot(x.id) + esc(brandName(x.id))]) : exOn() ? [['b:+', 'Main roster'], ...exShows().map(x => ['b:' + x.id, bDot(x.id) + esc(brandName(x.id))])] : []), ...(divs.length > 1 ? divs.map(d => [d, d]) : [])].map(([k, l]) => `<button class="${f === k ? 'on' : ''}" data-act="rosterF" data-id="${k}">${l}</button>`).join('')}</div>`;
   return `
@@ -11173,7 +11270,8 @@ function viewRoster() {
   ${filt}
   ${f === 'teams' ? `<button class="item" style="margin-bottom:10px" data-act="goTeams"><div class="av" style="width:36px;height:36px;font-size:15px;background:var(--card2)">👥</div><div class="main"><div class="t">Build and edit teams</div><div class="d">Tag teams and factions now live in Office → Teams</div></div></button>` : ''}
   <div class="small muted" style="margin-bottom:8px">${list.length} of ${signed().length - nNW} wrestlers${CON() && MON() ? ` · payroll ${money(sum(signed().map(w => w.contract.salary)))}/wk` : ''}</div>
-  <div class="list">${list.map(w => wItem(w)).join('') || (signed().length ? '<div class="empty">Nobody matches.</div>' : `<div class="empty">Your roster is empty. Build, import or grab one from Community.${lib().length ? `<br><button class="btn" style="margin-top:8px" data-act="library">📚 Add from my library (${lib().length})</button>` : ''}</div>`)}</div>`;
+  ${bkHead('roster', list)}
+  <div class="list">${list.map(w => bkItem('roster', w)).join('') || (signed().length ? '<div class="empty">Nobody matches.</div>' : `<div class="empty">Your roster is empty. Build, import or grab one from Community.${lib().length ? `<br><button class="btn" style="margin-top:8px" data-act="library">📚 Add from my library (${lib().length})</button>` : ''}</div>`)}</div>${bkBar('roster')}`;
 }
 
 // ---------- stories ----------
@@ -11441,8 +11539,8 @@ function viewOffice() {
   ${t === 'medical' ? medView() : ''}
   ${t === 'locker' ? lockerView() : ''}
   ${t === 'rivals' ? rivalsView() : ''}
-  ${t === 'contracts' && !CON() ? `<div class="small muted" style="margin-bottom:8px">Contracts are off. Tap someone to release them.</div>${ctTools(signed())}<div class="list">${ctView(signed()).map(w => wItem(w, 'negotiate', 'tap to release')).join('') || '<div class="empty">Nobody matches.</div>'}</div>` : ''}
-  ${t === 'contracts' && CON() ? `<div class="small muted" style="margin-bottom:8px">Talks open ${TALKS_OPEN} weeks before a deal ends. Rivals call in the last 8.</div>${ctTools(exp)}<div class="list">${ctView(exp).map(w => wItem(w, 'negotiate', `<b>${money(w.contract.salary)}</b>/wk · ${lenLabel(w.contract.weeks)} left${w.contract.weeks <= TALKS_OPEN ? ' · <b>talks open</b>' : ''}`)).join('') || '<div class="empty">Nobody matches.</div>'}</div>` : ''}
+  ${t === 'contracts' && !CON() ? `<div class="small muted" style="margin-bottom:8px">Contracts are off. Tap someone to release them.</div>${ctTools(signed())}${bkHead('ct', ctView(signed()))}<div class="list">${ctView(signed()).map(w => bkItem('ct', w, 'negotiate', 'tap to release')).join('') || '<div class="empty">Nobody matches.</div>'}</div>${bkBar('ct')}` : ''}
+  ${t === 'contracts' && CON() ? `<div class="small muted" style="margin-bottom:8px">Talks open ${TALKS_OPEN} weeks before a deal ends. Rivals call in the last 8.</div>${ctTools(exp)}${bkHead('ct', ctView(exp))}<div class="list">${ctView(exp).map(w => bkItem('ct', w, 'negotiate', `<b>${money(w.contract.salary)}</b>/wk · ${lenLabel(w.contract.weeks)} left${w.contract.weeks <= TALKS_OPEN ? ' · <b>talks open</b>' : ''}`)).join('') || '<div class="empty">Nobody matches.</div>'}</div>${bkBar('ct')}` : ''}
   ${t === 'fa' ? faView(fa) : ''}
   ${t === 'titles' ? `<div class="seg-ctl" style="margin:0 0 10px" role="group" aria-label="Belts or trophies"><button class="${UI.ttab === 'prizes' ? '' : 'on'}" aria-pressed="${UI.ttab !== 'prizes'}" data-act="tTab" data-id="belts">${ic('crown')} Belts <span class="cnt">${G.titles.length}</span></button><button class="${UI.ttab === 'prizes' ? 'on' : ''}" aria-pressed="${UI.ttab === 'prizes'}" data-act="tTab" data-id="prizes">${ic('trophy')} Awards &amp; Prizes <span class="cnt">${(G.prizes || []).length}</span></button></div>` : ''}
   ${t === 'titles' && UI.ttab === 'prizes' ? prizesView() : ''}
@@ -11551,6 +11649,7 @@ function renderModal() {
     case 'shows': return modalShows();
     case 'bdraft': return modalBDraft(m);
     case 'bothPick': return modalBothPick(m);
+    case 'bulk': return modalBulk(m);
     case 'exPick': return modalExPick(m);
     case 'btrade': return modalBTrade(m.tr);
     case 'bcol': return modalBCol(m.id);
@@ -13504,7 +13603,7 @@ function restoreAsk(g, go) { if (!G) return go(); confirmBox('Replace this game?
 function confirmBox(title, text, yes, fn, danger) { UI.modal = { type: 'confirm', title, text, yes, fn, danger, prev: UI.modal }; render(); }
 
 const A = {
-  tab(id) { UI.tab = id; UI.modal = null; render(); pageTop(); },
+  tab(id) { if (UI.tab !== id) UI.bk = null; UI.tab = id; UI.modal = null; render(); pageTop(); },
   about() { openModal({ type: 'about' }); },
   fontStyle(k) { meta.font = FONT_STYLES.some(f => f[0] === k) ? k : 'pixel'; ls.set(META, JSON.stringify(meta)); applyTheme(); render(); },
   textSize(k) { meta.text = ['s', 'm', 'l', 'xl'].includes(k) ? k : 'm'; ls.set(META, JSON.stringify(meta)); applyTheme(); render(); },
@@ -14259,10 +14358,58 @@ const A = {
       if (G.settings.finances) G.money -= buyout; leaveCompany(w, 'released'); commit(w.name + ' released.');
     }, true);
   },
-  faTab(t) { UI.faTab = t; render(); },
+  faTab(t) { if (UI.faTab !== t) UI.bk = null; UI.faTab = t; render(); },
   nxAll() { UI.nxAll = 1; render(); },
   nxCo(id) { UI.nxCo = id; render(); },
   ctF(id) { UI.ctF = id; render(); },
+  // bulk editing: Select several, tick, then act on everyone ticked
+  bkStart(pg) { UI.bk = { pg, sel: {} }; render(); },
+  bkDone() { UI.bk = null; render(); },
+  bkClear() { if (UI.bk) UI.bk.sel = {}; render(); },
+  // a tap only redraws the row, the header and the bar, so it stays quick on a 186-wrestler roster
+  bkTog(id, el) { if (!UI.bk) return; const on = !UI.bk.sel[id]; if (on) UI.bk.sel[id] = 1; else delete UI.bk.sel[id];
+    const ck = el?.isConnected && el.querySelector('.bk-ck'), bar = root.querySelector('.bk-bar'), hd = root.querySelector('.bk-head');
+    if (!ck || !bar || !hd) return render();
+    el.classList.toggle('bk-on', on); el.setAttribute('aria-checked', on); ck.textContent = on ? '✓' : '';
+    const t = document.createElement('div'); t.innerHTML = bkBar(UI.bk.pg) + bkHead(UI.bk.pg, bkShown(UI.bk.pg));
+    bar.replaceWith(t.querySelector('.bk-bar')); hd.replaceWith(t.querySelector('.bk-head')); },
+  bkAll(pg) { if (!bkOn(pg)) return; const l = bkShown(pg), all = l.length && l.every(w => UI.bk.sel[w.id]); for (const w of l) if (all) delete UI.bk.sel[w.id]; else UI.bk.sel[w.id] = 1; render(); },
+  bkAct(k) { if (!bkWs().length) return toast('Tick some wrestlers first.'); openModal({ type: 'bulk', k }); },
+  bkDo(code) {
+    const ws = bkWs(), ring = ws.filter(inRing), i = String(code).indexOf(':'), k = i < 0 ? code : code.slice(0, i), v = i < 0 ? '' : code.slice(i + 1);
+    if (!ws.length) { UI.modal = null; return render(); }
+    const done = msg => { UI.modal = null; commit(msg); };
+    if (k === 'turn') {
+      const ch = ring.filter(w => v === 'swap' || w.align !== v);
+      for (const w of ch) w.align = v === 'swap' ? (w.align === 'face' ? 'heel' : 'face') : v;
+      if (ch.length) news(`🔄 ${ch.length === 1 ? `${ch[0].name} turned` : `${ch.length} wrestlers turned`}: ${ch.map(w => `${w.name} (${w.align})`).join(', ')}.`, 'story');
+      return done(ch.length ? `${ch.length} turned.` : 'Nobody needed to change.');
+    }
+    if (k === 'div') { if (!DIVISIONS.includes(v)) return; const ch = ring.filter(w => (w.division || 'Open') !== v); for (const w of ch) w.division = v; return done(`${ch.length} moved to ${v}.`); }
+    if (k === 'br') {
+      if (v === '*') { for (const w of ws) w.both = true; return done(`${ws.length} now work ${splitOn() ? allBrands(0) : 'every show'}.`); }
+      if (!showById(v)) return;
+      for (const w of ws) { delete w.both; w.brand = v; if (splitOn()) for (const t of titlesOf(w.id)) if (showById(t.brand) && t.brand !== v && t.holder.length === 1) t.brand = v; }
+      return done(`${ws.length} now work ${exOn() && !exShow(showById(v)) ? 'the main roster' : brandName(v)}.`);
+    }
+    if (k === 'resign') { if (CON()) bkResign(); return; }
+    if (k === 'rel') {
+      const buy = MON() && CON() ? sum(ws.map(w => Math.round(w.contract.salary * w.contract.weeks * 0.25))) : 0;
+      return confirmBox(`Release ${ws.length} wrestler${ws.length === 1 ? '' : 's'}?`, `${buy ? `Pay ${money(buy)} in buyouts. ` : ''}${ws.map(w => w.name).join(', ')} become indie stars.`, 'Release', () => {
+        if (G.settings.finances) G.money -= buy;
+        for (const w of ws) leaveCompany(w, 'released');
+        news(`👋 Released ${ws.length}: ${ws.map(w => w.name).join(', ')}.`, 'contract');
+        UI.modal = null; commit(`${ws.length} released.`);
+      }, true);
+    }
+    if (!bkSand()) return;
+    const n = +v || 0;
+    if (k === 'pay') { for (const w of ws) w.contract.salary = Math.max(100, Math.round(w.contract.salary * (1 + n / 100) / 100) * 100); return done(`Pay ${n > 0 ? 'up' : 'down'} ${Math.abs(n)}% for ${ws.length}.`); }
+    if (k === 'len' && n > 0) { for (const w of ws) w.contract.weeks = n; return done(`${ws.length} deals now run ${lenLabel(n)}.`); }
+    if (k === 'pop') { for (const w of ws) w.pop = clamp(w.pop + n, 1, 100); return done(`Popularity ${n > 0 ? '+' : ''}${n} for ${ws.length}.`); }
+    if (k === 'morale') { for (const w of ws) w.morale = clamp(w.morale + n, 0, 100); return done(`Morale ${n > 0 ? '+' : ''}${n} for ${ws.length}.`); }
+    if (k === 'stat') { for (const w of ring) for (const s of ['ring', 'mic', 'cha', 'stam']) w[s] = clamp((+w[s] || 50) + n, 1, 99); return done(`Stats ${n > 0 ? '+' : ''}${n} for ${ring.length}.`); }
+  },
   nxOwnSign(id) { const o = nxOwnAt(id); if (!o || !nxOwnCan(o.w)) return toast('They can\'t sign with this company right now.'); const wk = prefLen(o.w); openModal({ type: 'negotiate', id, salary: Math.ceil(askFor(o.w, wk) * NX_PAY / 100) * 100, weeks: wk, team: false, nx: true }); },
   nxSign(id) { const w = nxRW(id), r = w && RV(w.rival); if (!w || !CON()) return; if (!sharedOn()) return toast('Your company doesn\'t share talent. Turn it on in Menu → Settings.'); if (!nxCan(r)) return toast(`${w.name}'s deal with ${r.name} only lets ${pn(w).them} sign with ${nxDownTxt(tierIx(r))} companies.`);
     const wk = prefLen(w); openModal({ type: 'negotiate', id, salary: Math.ceil(askFor(w, wk) * NX_PAY / 100) * 100, weeks: wk, team: false, nx: true }); },
@@ -21815,7 +21962,7 @@ const MUSIC = (() => {
 document.addEventListener('visibilitychange', () => MUSIC.sync());
 
 // ---------- crash safety ----------
-const VERSION = '1.9.154';
+const VERSION = '1.9.155';
 const SUBREDDIT = 'https://www.reddit.com/r/BookItSim/'; // the player community on Reddit
 const subBtn = (cls = 'btn block') => `<a class="${cls}" href="${SUBREDDIT}" target="_blank" rel="noopener noreferrer" data-act="subreddit">${ic('message')} Join r/BookItSim on Reddit</a>`;
 const WHATS_NEW = [
