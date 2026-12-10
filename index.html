@@ -3944,10 +3944,11 @@ function goUnit(u) {
 }
 // after a show: run any shows set to auto-book, then go to the next show in line
 function goNext() {
-  let n = 0, q = 0, guard = 0;
+  let n = 0, q = 0, held = 0, guard = 0;
   for (let u = nextUp(); u && (u.auto || u.quiet) && guard++ < MAX_UNITS() + 520; u = nextUp()) {
     // a specials-only company's quiet week: nothing airs, the week just goes by
-    if (u.quiet) { if (!goUnit(u)) break; quietWeek(); q++; continue; }
+    // ...unless a text needs an answer this week: stop here so it isn't missed (Anthony, 2026-12-10)
+    if (u.quiet) { if (!goUnit(u)) break; if (phoneWaits()) { held = phoneWaits(); break; } quietWeek(); q++; continue; }
     if (weekUnits().every(x => x.auto || x.quiet)) break;
     goUnit(u);
     if (!G.card.some(s => segPeople(s).length)) { G.card = []; autoFill(true); }
@@ -3959,7 +3960,7 @@ function goNext() {
   // Calendar setting: on a big event week, open the big event first (the go-home shows still air first)
   if (CAL().auto && G.showId !== EV && bigWk(G.week) && !weekUnits().some(x => x.c === G && x.ran)) { setShow(EV); UI.selWeek = G.week; UI.calMonth = UI.calWkv = null; }
   UNDO = n || q || moved ? null : UNDO;
-  return { n, q, u: moved ? u : null };
+  return { n, q, held, u: moved ? u : null };
 }
 function nextLabel(h) {
   const u = nextUp(), wk = h && h.wk < G.week ? 'On to week ' + G.week : '';
@@ -4000,13 +4001,16 @@ function quietWeek() {
   if (coLast) { G.ranWk = G.week; endOfWeek(G.history.filter(h => h.wk === G.week).flatMap(h => h.results.map(r => r.seg)), world); }
   if (world) advanceWeek();
 }
+// new texts that still need an answer: quiet weeks don't skip past them
+const phoneWaits = () => (G.phone || []).filter(m => !m.read && msgOpen(m)).length + (G.event && G.event.wk === G.week && !(G.phone || []).some(m => m.ev === G.event.id) ? 1 : 0);
+const heldMsg = n => `Stopped at week ${G.week}: ${n === 1 ? 'a text needs' : n + ' texts need'} your answer.`;
 // a specials-only company waiting on a quiet week: let the weeks go by until the next special (or another company's show)
 function spCatchUp() { const u = nextUp(); if (u?.quiet && u.c === G) return goNext(); return null; }
 // on the Shows tab: a quiet week, with the way to skip to the special
 function spQuietBar() {
   const u = nextUp(); if (!u?.quiet || u.c !== G) return '';
-  const nb = nextBig(), n = nb - G.week;
-  return `<div class="alert sp-quiet" style="margin-bottom:12px;flex-wrap:wrap"><span class="ic">${ic('calendar')}</span><div class="sp small" style="flex:1 1 0;min-width:0"><b>No show this week.</b> ${esc(G.promo.name)} runs specials only. Next up: <b>${esc(bigName(nb))}</b>, ${n === 1 ? 'next week' : `in ${n} weeks`}. Book its card now, sign talent in the Office, then skip ahead.</div><button class="btn pri block" style="margin-top:4px" data-act="spSkip">Skip to ${esc(bigName(nb))}</button></div>`;
+  const nb = nextBig(), n = nb - G.week, w = phoneWaits();
+  return `<div class="alert sp-quiet" style="margin-bottom:12px;flex-wrap:wrap"><span class="ic">${ic('calendar')}</span><div class="sp small" style="flex:1 1 0;min-width:0"><b>No show this week.</b> ${esc(G.promo.name)} runs specials only. Next up: <b>${esc(bigName(nb))}</b>, ${n === 1 ? 'next week' : `in ${n} weeks`}. Book its card now, sign talent in the Office, then skip ahead.${w ? ` <b>${w === 1 ? 'A text needs' : w + ' texts need'} your answer first.</b>` : ''}</div>${w ? `<button class="btn pri block" style="margin-top:4px" data-act="phone">${ic('phone')} Read your texts</button>` : `<button class="btn pri block" style="margin-top:4px" data-act="spSkip">Skip to ${esc(bigName(nb))}</button>`}</div>`;
 }
 // switch a company to specials only (or back to weekly TV)
 function setSpOnly(on) {
@@ -4019,14 +4023,14 @@ function autoBookRest() {
   const wk = G.week; let n = 0, guard = 0;
   for (let u = nextUp(); u && G.week === wk && guard++ < MAX_UNITS(); u = nextUp()) {
     if (!goUnit(u)) break;
-    if (u.quiet) { quietWeek(); continue; }
+    if (u.quiet) { if (phoneWaits()) break; quietWeek(); continue; }
     if (!G.card.some(s => segPeople(s).length)) { G.card = []; autoFill(true); }
     if (G.card.some(s => segPeople(s).length)) runShow({ quiet: true }); else skipShow();
     n++;
   }
   const r = goNext();
   UNDO = null; UI.modal = null; UI.tab = 'book'; UI.selWeek = G.week; UI.calMonth = UI.calWkv = null;
-  save(); render(); toast(`Ran ${n + r.n} show${n + r.n === 1 ? '' : 's'}. Up next: ${G.promo.show}, week ${G.week}.`);
+  save(); render(); toast(`Ran ${n + r.n} show${n + r.n === 1 ? '' : 's'}. ${phoneWaits() ? heldMsg(phoneWaits()) : `Up next: ${G.promo.show}, week ${G.week}.`}`);
 }
 // lure a wrestler away from another of your companies
 function moveFromCo(c, w) {
@@ -5541,6 +5545,37 @@ function weeksInMonth(k) { const out = []; let w = 1; while (monthKey(w) < k) w+
 function BK() { const wk = UI.selWeek; if (wk === G.week) return G.card; return (G.future[wk] ||= []); }
 function setBK(arr) { if (UI.selWeek === G.week) G.card = arr; else G.future[UI.selWeek] = arr; }
 
+const FIN_LBL = { gate: 'Ticket sales', tv: 'TV deal', tvBon: 'Network bonus', ppv: 'Pay-per-view', merch: 'Merchandise', mcut: 'Wrestlers\' merch cut', payroll: 'Payroll', production: 'Production', staff: 'Staff and school', guests: 'Per-appearance fees' };
+// a show's money: tickets, TV, PPV and merch in; pay, per-appearance fees, production and staff out.
+// runShow uses it with live: true (a real crowd, a real merch table). The booking card uses it without, for the estimate.
+function showFin(card, wk = G.week, o = {}) {
+  const live = !!o.live, overall = o.overall ?? 0, big = isBig(wk);
+  const nS = SHOWS().length || 1, crew = rostersOn() ? signed().filter(w => inBrand(w, G.showId)) : signed(), share = rostersOn() ? 1 : 1 / nS, wsh = w => splitOn() ? (w.both ? 1 / nS : 1) : exOn() ? 1 / showsFor(w) : 1;
+  const topHeat = G.stories.filter(s => s.status === 'active').map(s => s.heat).sort((a, b) => b - a).slice(0, 3);
+  const hype = 1 + avg(topHeat.length ? topHeat : [0]) / 250 + (G.promo.prestige - 50) / 250;
+  const bShow = !onMain() && !splitOn();
+  const special = isSpecial(wk) && !big;
+  const sg = big && sigOf(wk), sgOn = sg && sigBooked(card, sg);
+  const merchFn = live ? merchRun : merchEst;
+  const attendance = Math.round(Math.min((big ? 22000 : bShow ? 4000 : 9000) * (special ? 1.5 : 1) * sizeF(), G.fans * (big ? 0.16 : bShow ? 0.035 : 0.07) * hype * (special ? 1.4 : 1) * (perk('crowd') ? 1.1 : 1)) * (live ? rnd(.93, 1.07) : 1) * (G.buzzShow?.wk === wk ? G.buzzShow.x : 1));
+  const tvd = !big && tvOn() ? tvOf(curShow()) : null; // this show's network deal: its fee, plus a bonus for hitting the target
+  let MS = null;
+  // specials only: an indie special pays the people on the card (per show), runs a merch table and costs less to put on than a TV company's big event
+  const sp = big && spOnly(), spAll = sp ? [...new Set(card.flatMap(segPeople))].map(W).filter(Boolean) : [], spCrew = spAll.filter(w => w.contract && !guestDeal(w.id));
+  const fin = {
+    gate: attendance * (sp && indieCo() ? 24 : big ? 35 : 20) * tixF() /* an indie charges indie prices */ /* ticket prices: tuned so money stays tight on Normal (it piled up to millions by week 20) */, tv: big ? 0 : Math.round((tvd ? tvd.fee : G.tv * (bShow ? 0.5 : 1)) * (special ? 2 : 1)), ...(tvd && overall >= tvd.tgt && tvd.bon ? { tvBon: tvd.bon } : {}), ppv: big ? Math.round((sp && indieCo() ? 0.5 : 1) /* an indie streams its specials to a smaller audience */ * (perk('ppv') ? 1.1 : 1) * G.fans * 0.05 * hype * 12 * (1 + avg(card.filter(x => x.kind === 'match').map(x => x.hype || 0)) / 150) * (sg ? sgOn ? 1.1 : 0.92 : 1)) : 0,
+    // a big event is an extra night: pay, merch and TV money come in with the weekly shows
+    // each wrestler's products sell at the merch table (see merchRun); their contract cut comes off after
+    merch: sp ? Math.round((MS = merchFn(spAll, w => w.contract ? 1 : 0.5, 1)).gross) /* indie talent sells their own gear: the company's table gets half */ : big ? 0 : Math.round((MS = merchFn(crew, wsh, share)).gross),
+    payroll: sp ? (CON() ? -sum(spCrew.map(spPay)) : 0) : CON() && !big ? -Math.round(sum(crew.map(w => w.contract.salary * wsh(w))) * share) : 0, production: -Math.round((sp ? 18000 : big ? 75000 : bShow ? 25000 : 14000) + prodFans() * (sp ? 0.9 : big ? 1.8 : bShow ? 0.4 : 0.6) /* bigger crowds cost more to serve, so the gate can't outrun costs as fans grow */),
+    staff: MON() && sp ? -Math.round(staffCost() * SP_PAY) : MON() && !big ? -Math.round(staffCost() / nS) : 0,
+    guests: -guestFees(card)
+  };
+  if (!fin.guests) delete fin.guests;
+  for (const k of ['gate', 'tv', 'tvBon', 'ppv', 'merch']) if (k in fin) fin[k] = Math.round(fin[k] * DF().income);
+  if (MS && MS.cut >= 1) fin.mcut = -Math.round(MS.cut * DF().income);
+  return { fin, net: sum(Object.values(fin)), attendance, tvd, sp, MS };
+}
 function runShow(opts = {}) {
   if (showRanNow() || doneThisWeek()) { toast(`${G.promo.show} already ran this week.`); return; }
   momSettle();
@@ -5584,24 +5619,9 @@ function runShow(opts = {}) {
   // with the brand split on, every brand's show is an A show; B shows are the extra nights on a shared roster
   const bShow = !onMain() && !splitOn();
   const special = isSpecial(G.week) && !big; // a bonus TV special: bigger building, bigger TV money, more new fans
-  const attendance = Math.round(Math.min((big ? 22000 : bShow ? 4000 : 9000) * (special ? 1.5 : 1) * sizeF(), G.fans * (big ? 0.16 : bShow ? 0.035 : 0.07) * hype * (special ? 1.4 : 1) * (perk('crowd') ? 1.1 : 1)) * rnd(.93, 1.07) * (G.buzzShow?.wk === G.week ? G.buzzShow.x : 1));
-  const tvd = !big && tvOn() ? tvOf(curShow()) : null; // this show's network deal: its fee, plus a bonus for hitting the target
-  let MS = null;
-  // specials only: an indie special pays the people on the card (per show), runs a merch table and costs less to put on than a TV company's big event
-  const sp = big && spOnly(), spAll = sp ? [...new Set(card.flatMap(segPeople))].map(W).filter(Boolean) : [], spCrew = spAll.filter(w => w.contract && !guestDeal(w.id));
-  const fin = {
-    gate: attendance * (sp && indieCo() ? 24 : big ? 35 : 20) * tixF() /* an indie charges indie prices */ /* ticket prices: tuned so money stays tight on Normal (it piled up to millions by week 20) */, tv: big ? 0 : Math.round((tvd ? tvd.fee : G.tv * (bShow ? 0.5 : 1)) * (special ? 2 : 1)), ...(tvd && overall >= tvd.tgt && tvd.bon ? { tvBon: tvd.bon } : {}), ppv: big ? Math.round((sp && indieCo() ? 0.5 : 1) /* an indie streams its specials to a smaller audience */ * (perk('ppv') ? 1.1 : 1) * G.fans * 0.05 * hype * 12 * (1 + avg(card.filter(x => x.kind === 'match').map(x => x.hype || 0)) / 150) * (sg ? sgOn ? 1.1 : 0.92 : 1)) : 0,
-    // a big event is an extra night: pay, merch and TV money come in with the weekly shows
-    // each wrestler's products sell at the merch table (see merchRun); their contract cut comes off after
-    merch: sp ? Math.round((MS = merchRun(spAll, w => w.contract ? 1 : 0.5, 1)).gross) /* indie talent sells their own gear: the company's table gets half */ : big ? 0 : Math.round((MS = merchRun(crew, wsh, share)).gross),
-    payroll: sp ? (CON() ? -sum(spCrew.map(spPay)) : 0) : CON() && !big ? -Math.round(sum(crew.map(w => w.contract.salary * wsh(w))) * share) : 0, production: -Math.round((sp ? 18000 : big ? 75000 : bShow ? 25000 : 14000) + prodFans() * (sp ? 0.9 : big ? 1.8 : bShow ? 0.4 : 0.6) /* bigger crowds cost more to serve, so the gate can't outrun costs as fans grow */),
-    staff: MON() && sp ? -Math.round(staffCost() * SP_PAY) : MON() && !big ? -Math.round(staffCost() / nS) : 0,
-    guests: -guestFees(card)
-  };
-  if (!fin.guests) delete fin.guests;
+  const SM = showFin(card, G.week, { overall, live: true });
+  const { attendance, tvd, fin, sp } = SM;
   for (const id of new Set(card.flatMap(segPeople))) { const d = guestDeal(id); if (d) { d.apps = (d.apps || 0) + 1; W(id).lastBooked = G.week; } }
-  for (const k of ['gate', 'tv', 'tvBon', 'ppv', 'merch']) if (k in fin) fin[k] = Math.round(fin[k] * DF().income);
-  if (MS && MS.cut >= 1) fin.mcut = -Math.round(MS.cut * DF().income);
   const net = sum(Object.values(fin));
   if (G.settings.finances) G.money += net;
   // growth slows toward the cap for your prestige; past it, fans drift back unless the shows are great
@@ -11193,12 +11213,34 @@ function viewBookCard() {
   ${card.length
     ? `<div class="tools"><button class="link" data-act="autoFill">✨ Auto-fill</button><button class="link" data-act="dupLast" ${last ? '' : 'disabled'}>⧉ Copy last</button><button class="link" data-act="copyCard">Copy as text</button><button class="link" data-act="clearCard">Clear</button></div>`
     : `<button class="btn pri block" style="margin-top:10px" data-act="autoFill">✨ Auto-fill</button>${last ? '<button class="link center" data-act="dupLast">⧉ Copy last week\'s card</button>' : ''}${!staffOf('booker') ? '<div class="tiny muted center" style="margin-top:6px">Auto-fill books a basic show. <button class="link" data-act="goStaff">Hire a Head Booker</button> for smarter cards.</div>' : ''}`}
-  ${hbNotesCard(wk, card)}
+  ${showMoneyCard(card, wk, proj)}${hbNotesCard(wk, card)}
   ${card.length || !isNow ? `<div class="runbar">${isNow
     ? `<button class="btn pri block" data-act="runShow">🔔 Run ${esc(showName(wk))} <span class="runproj">· ${starStr(proj)}</span></button>`
     : `<div class="small muted" style="text-align:center;padding:4px 0">Books ahead for week ${wk}. <button class="link" data-act="calToday">Back to tonight</button></div>`}</div>` : ''}
   ${!calTop ? `<div class="below-card">${extras}${stripTop ? cdown + houseStrip() : cal}</div>` : ''}
   ${isNow ? `<div class="later">${tourneyCard()}${eventCard()}${roadCard()}${storyCard()}${goalCard()}</div>` : ''}`;
+}
+// the booking card's show money: what this card should bring in and cost, before the bell (Anthony, 2026-12-10)
+function showMoneyCard(card, wk, proj) {
+  if (!MON() || !G.settings.finances || !card.some(s => segPeople(s).length)) return '';
+  const { fin, net, attendance, sp } = showFin(card.filter(s => segPeople(s).length), wk, { overall: proj });
+  const ins = ['gate', 'tv', 'tvBon', 'ppv', 'merch'].filter(k => fin[k] > 0), outs = ['guests', 'payroll', 'production', 'staff', 'mcut'].filter(k => fin[k] < 0);
+  const tIn = sum(ins.map(k => fin[k])), tOut = -sum(outs.map(k => fin[k]));
+  const nm = k => k === 'gate' ? `Ticket sales <span class="tiny">(about ${attendance.toLocaleString()} fans)</span>` : k === 'payroll' && sp ? 'Contract pay for this show' : k === 'guests' && indieCo() ? 'Indie star fees' : k === 'tvBon' ? `Network bonus <span class="tiny">(if you hit the target)</span>` : FIN_LBL[k];
+  const row = k => `<div class="row small"><span class="sp muted">${nm(k)}</span><b${fin[k] < 0 ? ' style="color:var(--bad)"' : ''}>${money(fin[k])}</b></div>`;
+  const ppl = [...new Set(card.flatMap(segPeople))].map(W).filter(Boolean), pay = ppl.map(w => [w, guestFeeOn(w.id, card) || (sp && w.contract && !guestDeal(w.id) ? spPay(w) : 0)]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]);
+  const open = UI.costOpen !== false, after = G.money + net;
+  return `<div class="card cost-card" style="margin-top:10px">
+    <button class="row cost-h" data-act="costT" aria-expanded="${open}" style="width:100%;background:none;border:0;color:inherit;padding:0;text-align:left;cursor:pointer"><span class="ic">${ic('coin')}</span><b class="sp">Show money</b><span class="tiny muted">projected</span>&nbsp;<b style="color:var(--${net >= 0 ? 'good' : 'bad'})">${net >= 0 ? '+' : ''}${money(net)}</b>&nbsp;<span class="muted" aria-hidden="true">${open ? '▴' : '▾'}</span></button>
+    ${open ? `<div style="margin-top:8px">
+      <div class="tiny muted" style="margin-bottom:2px">Money in · ${money(tIn)}</div>${ins.map(row).join('') || '<div class="row small muted">Nothing</div>'}
+      <div class="tiny muted" style="margin:8px 0 2px">Costs · ${money(-tOut)}</div>${outs.map(row).join('') || '<div class="row small muted">Nothing</div>'}
+      ${pay.length ? `<div class="tiny muted" style="margin:8px 0 2px">Who costs what</div><div class="small">${pay.slice(0, 12).map(([w, v]) => `<span class="tag" style="margin:0 4px 4px 0">${esc(shortOf(w.id))} ${money(v)}</span>`).join('')}${pay.length > 12 ? `<span class="tiny muted">+${pay.length - 12} more</span>` : ''}</div>` : ''}
+      <div class="row small" style="margin-top:8px;border-top:1px solid var(--line);padding-top:6px"><span class="sp"><b>Projected ${net >= 0 ? 'profit' : 'loss'}</b></span><b style="color:var(--${net >= 0 ? 'good' : 'bad'})">${net >= 0 ? '+' : ''}${money(net)}</b></div>
+      <div class="row small"><span class="sp muted">Bank after the show</span><b${after < 0 ? ' style="color:var(--bad)"' : ''}>${money(after)}</b></div>
+      <div class="tiny muted" style="margin-top:6px">${sp ? 'An estimate: the crowd on the night and merch sales move it a little. You only pay the people on this card.' : 'An estimate: the crowd on the night and merch sales move it a little.'}</div>
+    </div>` : ''}
+  </div>`;
 }
 function tourneyCard() {
   return (G.tourneys || []).filter(T => !T.done).map(T => {
@@ -11536,7 +11578,7 @@ function moneyView(last, payroll) {
     <div class="stat"><div class="k">Fans</div><div class="v">${kfmt(G.fans)}</div><div class="s">${last ? last.attendance.toLocaleString() + ' at the last show' : 'no shows yet'}</div></div>
   </div><div class="tiny muted" style="margin-top:6px">Money is off for this game. Turn on Deep sim in Menu → Settings to use it.</div>`}
   ${outlookCard()}${sizePicker()}
-  ${last && MON() ? `<details class="card" style="margin-top:12px" open><summary><b>Last show money breakdown ▾</b></summary><div style="margin-top:8px">${Object.entries(last.fin).map(([k, v]) => `<div class="row small"><span class="sp muted">${{ gate: 'Ticket sales', tv: 'TV deal', tvBon: 'Network bonus', ppv: 'Pay-per-view', merch: 'Merchandise', mcut: 'Wrestlers\' merch cut', payroll: 'Payroll', production: 'Production', staff: 'Staff and school', guests: 'Per-appearance fees' }[k]}</span><b style="color:${v < 0 ? 'var(--bad)' : 'inherit'}">${money(v)}</b></div>`).join('')}</div><div class="tiny muted" style="margin-top:8px">Big events earn the most. Tickets grow with fans and hot stories.</div></details>` : ''}`;
+  ${last && MON() ? `<details class="card" style="margin-top:12px" open><summary><b>Last show money breakdown ▾</b></summary><div style="margin-top:8px">${Object.entries(last.fin).map(([k, v]) => `<div class="row small"><span class="sp muted">${FIN_LBL[k]}</span><b style="color:${v < 0 ? 'var(--bad)' : 'inherit'}">${money(v)}</b></div>`).join('')}</div><div class="tiny muted" style="margin-top:8px">Big events earn the most. Tickets grow with fans and hot stories.</div></details>` : ''}`;
 }
 // ---------- Office → TV deals: one card per weekly show, with offers under it while talks are open ----------
 function tvDealCard(sh, d, o, i) {
@@ -14092,8 +14134,9 @@ const A = {
   cos() { openModal({ type: 'cos' }); },
   shows() { openModal({ type: 'shows' }); },
   afterShow() { liveTimers.forEach(clearTimeout); clearTimeout(LV.auto); momSettle(); UI.modal = null; const r = goNext(); UI.tab = 'book'; UI.selWeek = G.week; UI.calMonth = UI.calWkv = null; save(); render(); pageTop();
-    if (r.u || r.n || r.q) toast(`${r.q ? `${r.q} quiet week${r.q > 1 ? 's' : ''} went by. ` : ''}${r.n ? `Auto-booked ${r.n} show${r.n > 1 ? 's' : ''}. ` : ''}Now booking ${G.promo.show}${multi() ? ' for ' + G.promo.name : ''}.`); },
-  spSkip() { const r = spCatchUp(); UI.tab = 'book'; UI.selWeek = G.week; UI.calMonth = UI.calWkv = null; save(); render(); pageTop(); if (r) toast(`${r.q} quiet week${r.q === 1 ? '' : 's'} went by. Now booking ${G.promo.show}${multi() ? ' for ' + G.promo.name : ''}.`); },
+    if (r.held) toast(`${r.q ? `${r.q} quiet week${r.q > 1 ? 's' : ''} went by. ` : ''}${heldMsg(r.held)}`); else if (r.u || r.n || r.q) toast(`${r.q ? `${r.q} quiet week${r.q > 1 ? 's' : ''} went by. ` : ''}${r.n ? `Auto-booked ${r.n} show${r.n > 1 ? 's' : ''}. ` : ''}Now booking ${G.promo.show}${multi() ? ' for ' + G.promo.name : ''}.`); },
+  costT() { UI.costOpen = UI.costOpen === false; render(); },
+  spSkip() { const r = spCatchUp(); UI.tab = 'book'; UI.selWeek = G.week; UI.calMonth = UI.calWkv = null; save(); render(); pageTop(); if (r?.held) toast(`${r.q ? `${r.q} quiet week${r.q === 1 ? '' : 's'} went by. ` : ''}${heldMsg(r.held)}`); else if (r) toast(`${r.q} quiet week${r.q === 1 ? '' : 's'} went by. Now booking ${G.promo.show}${multi() ? ' for ' + G.promo.name : ''}.`); },
   spSet(v) { setSpOnly(v === '1'); save(); render(); toast(spOnly() ? `${G.promo.name} now runs specials only. ${G.promo.show} is next.` : `${G.promo.name} is back to weekly TV.`); },
   goNextUp() { const u = nextUp(); if (!u) return; goUnit(u); UI.modal = null; UI.tab = 'book'; save(); render(); pageTop(); toast(`Now booking ${G.promo.show}${multi() ? ' for ' + G.promo.name : ''}.`); },
   goUnit(key) { const [co, sid] = String(key || '').split('|'); const u = weekUnits().find(x => (x.co || '') === co && (x.sid || '') === sid); if (!u || u.on) return; goUnit(u); UI.modal = null; UI.tab = 'book'; save(); render(); },
@@ -22100,10 +22143,12 @@ const MUSIC = (() => {
 document.addEventListener('visibilitychange', () => MUSIC.sync());
 
 // ---------- crash safety ----------
-const VERSION = '1.9.157';
+const VERSION = '1.9.158';
 const SUBREDDIT = 'https://www.reddit.com/r/BookItSim/'; // the player community on Reddit
 const subBtn = (cls = 'btn block') => `<a class="${cls}" href="${SUBREDDIT}" target="_blank" rel="noopener noreferrer" data-act="subreddit">${ic('message')} Join r/BookItSim on Reddit</a>`;
 const WHATS_NEW = [
+  ['💰 Show money on the match card', 'Every card now shows what the show should bring in and cost before you ring the bell: tickets, TV, PPV and merch, then pay, per-appearance fees, production and staff, with a projected profit or loss and your bank after the show. Indies see each star\'s fee too. Tap the line to fold it away.'],
+  ['📱 Quiet weeks wait for your texts', 'A specials-only company no longer skips past texts that need an answer. The quiet weeks stop on the week a text comes in, so you can answer it before skipping on to the special.'],
   ['🔎 Non-exclusive list: company tags, search and sort', 'In Office → Indie Stars, every wrestler on a non-exclusive deal now shows a tag for each company they\'re signed with. Search by name, style or company, sort the list (popularity, overall, price, age, company and more), and filter it to one company. Office → Contracts gets search, sort (ending soonest, pay, popularity, age and more) and filters too: talks open, ending soon, non-exclusive, exclusive and division.'],
   ['📦 Import non-exclusive deals', 'Roster files can now mark wrestlers as non-exclusive. Add a Contract column and write Non-exclusive for them (blank means exclusive). Share codes and saved rosters carry it too. Sign them and they join on non-exclusive deals; import them as a rival promotion and they become that company\'s shared talent, listed in your Indie Stars.'],
   ['🌍 Non-exclusive deals at any size', 'National and Global companies can now offer non-exclusive deals and sign non-exclusive stars too. The old rule that only the same size or smaller could sign them is gone, and AI companies of any size can sign your non-exclusive wrestlers. The first deal still wins a double booking.'],
@@ -22538,6 +22583,20 @@ function mSplit(w, mult) {
   return vals.map(([i, x], r) => ({ i: L === w.merch ? i : -1, it: L[i], v: D * x * MERCH_W[r] }));
 }
 const mCut = w => clamp(+w.contract?.mc || 0, 0, 50);
+// the merch table's money without selling anything: for the show money estimate on the booking card
+function merchEst(crew, wsh, share) {
+  const f = share * (perk('merch') ? 1.15 : 1) * sizeF(); let gross = 0, cut = 0;
+  for (const w of crew) {
+    if (w.away) continue;
+    for (const p of mSplit(w, wsh(w) * f)) {
+      let v = p.v;
+      if (p.i >= 0) { const it = w.merch[p.i], pr = mPrice(it), want = Math.max(0, Math.round(Math.max(1, Math.round(v / MERCH_K[p.it.k].price)) * Math.pow(pr / MERCH_K[it.k].price, -mElastic(w)))); v = Math.min(it.stock || 0, want) * pr; }
+      if (v <= 0) continue;
+      gross += v; cut += v * mCut(w) / 100;
+    }
+  }
+  return { gross, cut };
+}
 // one weekly show's merch table. Returns gross money and the wrestlers' cut; stats are kept on each product.
 function merchRun(crew, wsh, share) {
   const f = share * (perk('merch') ? 1.15 : 1) * sizeF(), rows = []; let gross = 0, cut = 0;
