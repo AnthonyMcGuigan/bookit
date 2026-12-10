@@ -1618,6 +1618,14 @@ img, svg, video, canvas, input, select, textarea { max-width: 100%; }
 .wk-strip { margin: 0 0 10px; }
 .wk-h { display: flex; align-items: center; gap: 12px; font-size: 12px; color: var(--muted); margin-bottom: 6px; }
 .wk-strip .co-chips { position: relative; padding-bottom: 2px; scrollbar-width: none; }
+/* sideways strips with a mouse: a thin scroll bar shows there's more, and a grab cursor while dragging */
+@media (hover: hover) and (pointer: fine) {
+  .filters, .bd-tabs, .wz-draft .needs, .hs-shelf, .co-chips, .wk-strip .co-chips, .mz-row { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--dim, #888) 55%, transparent) transparent; }
+  .filters::-webkit-scrollbar, .bd-tabs::-webkit-scrollbar, .wz-draft .needs::-webkit-scrollbar, .hs-shelf::-webkit-scrollbar, .co-chips::-webkit-scrollbar, .mz-row::-webkit-scrollbar { display: block; height: 6px; }
+  .filters::-webkit-scrollbar-thumb, .bd-tabs::-webkit-scrollbar-thumb, .wz-draft .needs::-webkit-scrollbar-thumb, .hs-shelf::-webkit-scrollbar-thumb, .co-chips::-webkit-scrollbar-thumb, .mz-row::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--dim, #888) 55%, transparent); border-radius: 3px; }
+}
+.hx-grab { cursor: grabbing; user-select: none; -webkit-user-select: none; }
+.hx-grab * { cursor: grabbing; }
 .co-dot { display: inline-grid; place-items: center; min-width: 30px; height: 24px; padding: 0 5px; border-radius: 999px; color: #fff; font-weight: 800; font-size: 11px; }
 .co-st { font-weight: 800; }
 .co-wait { flex-wrap: wrap; gap: 8px; }
@@ -13127,7 +13135,7 @@ function modalTourney(m) {
   const t = T.titleId && G.titles.find(x => x.id === T.titleId);
   const P = T.prz && PZ(T.prz), prize = (T.prize === 'title' && t ? `Winner becomes ${esc(t.name)} champion` : T.prize === 'shot' && t ? `Winner earns a ${esc(t.short)} title shot` : P ? '' : 'Winner gets bragging rights') + (P ? `${T.prize === 'title' || T.prize === 'shot' ? ' and lifts' : 'Winner lifts'} the ${esc(P.name)}` : '');
   const body = `<div class="small muted" style="margin-bottom:10px">${prize} · started week ${T.start}${T.done ? ` · won by <b>${esc(nameOf(T.won))}</b> in week ${T.done}` : ''}</div>
-    <div class="bracket">${T.rounds.map((rd, r) => `<div class="br-r"><div class="br-h">${roundName(T, r)}</div>${rd.map(x => `<div class="br-m">${x.pair.map(id => `<div class="${x.adv === id ? 'won' : x.adv ? 'out' : ''}">${esc(nameOf(id))}</div>`).join('')}</div>`).join('')}</div>`).join('')}</div>`;
+    <div class="bracket" tabindex="0" role="region" aria-label="Bracket">${T.rounds.map((rd, r) => `<div class="br-r"><div class="br-h">${roundName(T, r)}</div>${rd.map(x => `<div class="br-m">${x.pair.map(id => `<div class="${x.adv === id ? 'won' : x.adv ? 'out' : ''}">${esc(nameOf(id))}</div>`).join('')}</div>`).join('')}</div>`).join('')}</div>`;
   const off = tPending(T).filter(o => !tOnCard(T, o.r, o.i));
   return modal(esc(T.name), body, `<button class="btn bad" data-act="delTourney" data-id="${T.id}">${T.done ? 'Delete' : 'Cancel it'}</button>${off.length ? `<button class="btn pri" data-act="tAddRound" data-id="${T.id}">Add to tonight</button>` : ''}`);
 }
@@ -21858,6 +21866,79 @@ document.addEventListener('keydown', e => {
     else if (!e.shiftKey && (a === last || !top.contains(a))) { e.preventDefault(); first.focus(); }
   }
 });
+// ---------- sideways strips: mouse wheel, mouse drag and arrow keys ----------
+// Chip rows, tab rows, the week strip and shelves scroll sideways, which is easy with a finger but not with a mouse.
+// Over a strip the mouse wheel scrolls it sideways (then the page once the strip hits its end), a mouse can grab and
+// drag it, and the Left / Right arrows, Home and End move between its buttons. Touch and trackpad swipes are left alone.
+const HX = { d: null, pageT: 0, snapT: 0, eat: false };
+function hxStrip(el, stop, any) { // nearest sideways scroller around el (that overflows, unless any)
+  for (; el && el !== stop && el.nodeType === 1 && el !== document.body; el = el.parentElement) {
+    if (!any && el.scrollWidth - el.clientWidth < 2) continue;
+    if (/auto|scroll/.test(getComputedStyle(el).overflowX)) return el;
+  }
+  return null;
+}
+function hxReveal(s, el, smooth) { // scroll the strip just enough to show el in full, with a little room either side
+  const a = s.getBoundingClientRect(), b = el.getBoundingClientRect(), pad = 24;
+  const by = b.left < a.left + pad ? b.left - a.left - pad : b.right > a.right - pad ? b.right - a.right + pad : 0;
+  if (by) s.scrollBy({ left: by, behavior: smooth && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'auto' });
+}
+addEventListener('wheel', e => {
+  if (e.ctrlKey || e.defaultPrevented) return;
+  const dy = e.deltaY;
+  if (!dy || Math.abs(e.deltaX) >= Math.abs(dy)) return; // already sideways (trackpad, Shift + wheel)
+  if (e.timeStamp - HX.pageT < 350) { HX.pageT = e.timeStamp; return; } // mid page scroll: don't grab the wheel as a strip slides under the pointer
+  const s = hxStrip(e.target);
+  if (!s || s.clientHeight > 220 || e.target.closest?.('input, select, textarea')) { HX.pageT = e.timeStamp; return; } // tall tables keep the page scroll
+  const max = s.scrollWidth - s.clientWidth;
+  if (dy < 0 ? s.scrollLeft <= 0 : s.scrollLeft >= max - 1) { HX.pageT = e.timeStamp; return; } // at the end: the page scrolls
+  e.preventDefault();
+  if (getComputedStyle(s).scrollSnapType !== 'none') { // card shelves snap: one card per notch
+    if (e.timeStamp - HX.snapT < 220) return; HX.snapT = e.timeStamp;
+    const c = s.firstElementChild, step = c ? c.getBoundingClientRect().width + 10 : s.clientWidth * .8;
+    s.scrollBy({ left: Math.sign(dy) * step, behavior: 'smooth' });
+    return;
+  }
+  s.scrollLeft += dy * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? s.clientWidth : 1);
+}, { passive: false });
+addEventListener('pointerdown', e => {
+  HX.d = null;
+  if (e.pointerType !== 'mouse' || e.button) return;
+  if (e.target.closest?.('input, select, textarea, .sl, .mgrip, [contenteditable]')) return;
+  const s = hxStrip(e.target); if (!s) return;
+  HX.d = { s, id: e.pointerId, x: e.clientX, l: s.scrollLeft, moved: false };
+});
+addEventListener('pointermove', e => {
+  const d = HX.d; if (!d || e.pointerId !== d.id) return;
+  if (!(e.buttons & 1)) { HX.d = null; return; }
+  const dx = e.clientX - d.x;
+  if (!d.moved) {
+    if (Math.abs(dx) < 6) return;
+    d.moved = true; d.snap = d.s.style.scrollSnapType; d.s.style.scrollSnapType = 'none'; d.s.classList.add('hx-grab');
+    try { d.s.setPointerCapture(e.pointerId); } catch (x) {}
+    getSelection()?.removeAllRanges();
+  }
+  d.s.scrollLeft = d.l - dx;
+});
+['pointerup', 'pointercancel'].forEach(t => addEventListener(t, e => {
+  const d = HX.d; if (!d || e.pointerId !== d.id) return; HX.d = null;
+  if (!d.moved) return;
+  d.s.classList.remove('hx-grab'); d.s.style.scrollSnapType = d.snap;
+  if (t === 'pointerup') { HX.eat = true; setTimeout(() => { HX.eat = false; }, 0); } // the drag isn't a tap on the chip under it
+}));
+addEventListener('click', e => { if (HX.eat) { HX.eat = false; e.preventDefault(); e.stopPropagation(); } }, true);
+addEventListener('dragstart', e => { if (HX.d) e.preventDefault(); }, true);
+document.addEventListener('keydown', e => {
+  if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || !/^(ArrowLeft|ArrowRight|Home|End)$/.test(e.key)) return;
+  const t = e.target; if (!t.matches?.('button, a[href]')) return; // text boxes, sliders and menus keep their own keys
+  const s = hxStrip(t.parentElement, null, true); if (!s) return;
+  const all = [...s.querySelectorAll('button, a[href]')].filter(x => !x.disabled && x.getClientRects().length && hxStrip(x.parentElement, null, true) === s);
+  const i = all.indexOf(t); if (i < 0 || all.length < 2) return;
+  const n = e.key === 'Home' ? 0 : e.key === 'End' ? all.length - 1 : clamp(i + (e.key === 'ArrowRight' ? 1 : -1), 0, all.length - 1);
+  e.preventDefault(); if (n === i) return;
+  kbdNav = true; all[n].focus({ preventScroll: true }); hxReveal(s, all[n], true);
+});
+document.addEventListener('focusin', e => { if (!kbdNav) return; const s = hxStrip(e.target.parentElement); if (s) hxReveal(s, e.target); });
 // ---------- drag to reorder the match card ----------
 // Drag starts only on the handle, so a swipe on the rest of the row still scrolls the page.
 // Tapping the handle, or the Reorder link, gives Up / Down buttons for anyone who can't drag.
@@ -22019,7 +22100,7 @@ const MUSIC = (() => {
 document.addEventListener('visibilitychange', () => MUSIC.sync());
 
 // ---------- crash safety ----------
-const VERSION = '1.9.156';
+const VERSION = '1.9.157';
 const SUBREDDIT = 'https://www.reddit.com/r/BookItSim/'; // the player community on Reddit
 const subBtn = (cls = 'btn block') => `<a class="${cls}" href="${SUBREDDIT}" target="_blank" rel="noopener noreferrer" data-act="subreddit">${ic('message')} Join r/BookItSim on Reddit</a>`;
 const WHATS_NEW = [
