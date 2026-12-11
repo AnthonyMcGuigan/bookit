@@ -2303,6 +2303,10 @@ const ROSTER_FILE_MAX = 40e6; // a roster file can be bigger: 2000 wrestlers wit
 let TEWA = null, TEWPICS = null, TEWLOAD = null;
 const loadTew = () => TEWLOAD ||= new Promise((ok, no) => { const sc = document.createElement('script'); sc.src = 'lib/tew-import.js?v=' + VERSION; sc.onload = () => window.BKTEW ? ok(window.BKTEW) : no(); sc.onerror = () => { TEWLOAD = null; no(); }; document.head.append(sc); });
 const RIV_CAP = 12; // the most AI rival companies a world keeps (saves hold no more)
+// the TEW import runs in Roster tools (UI.modal) or at New game (UI.wiz, step 'tew', a brand-new world)
+const tewHost = () => UI.wiz?.step === 'tew' ? UI.wiz : UI.modal;
+const tewNew = m => !!m && m === UI.wiz;
+const tewRoom = m => tewNew(m) ? RIV_CAP : rivRoom();
 const rivRoom = () => G ? Math.max(0, RIV_CAP - (G.rivalPromos || []).length) : 0;
 // a roster pack becomes a new AI rival company (its top 120 people)
 function rivalFromPack(pk) {
@@ -2335,26 +2339,55 @@ function tewMoreApply(more) {
   const ind = more.indies ? importPack(more.indies, 'free') : null;
   return [n ? `${n} rival compan${n > 1 ? 'ies' : 'y'} added.` : '', full ? `${full} didn't fit (a world holds ${RIV_CAP} rivals).` : '', ind ? `${ind.added} indie stars added.` : ''].filter(Boolean).join(' ');
 }
+// at New game: a big company starts as a Major promotion, so its payroll fits
+function tewSize(z) { const P = TEWA && window.BKTEW?.plan(TEWA, z.tew?.pick || {}, false), n = P?.mine ? P.mine.ids.size : 0; z.budget = n > 40 ? 'major' : n > 22 ? 'easy' : 'normal'; }
+// a new game built from a TEW mod: your company replaces the blank roster, then its rivals and indie stars join the world
+function wizTew(z, pack, more) {
+  const deep = !!z.tew?.deep;
+  if (!UI.wiz || UI.wiz !== z) return;
+  meta.slot = z.slot;
+  const name = String(pack.promo || pack.title || 'My Promotion').replace(/ \(from TEW\)$/, '').trim().slice(0, 40) || 'My Promotion';
+  newGame({ name, show: 'Weekly ' + (name.split(/\s+/).length > 2 ? abbr(name) : name), difficulty: z.budget, challenge: z.challenge, roster: 'empty', deep, via: 'tew' });
+  G.promo.day = +z.day || 0; if (safeColor(z.color)) G.promo.color = z.color;
+  if (more.rivals.length) { G.rivals = []; G.rivalPromos = []; G.wseed = 1; } // the mod's companies are the world: no made-up rivals
+  const r = importPack(pack, 'replace'), said = [`${r.added} wrestlers`];
+  if (pack.events?.some(Boolean)) said.push(tewEvents(pack.events));
+  const extra = tewMoreApply(more); if (extra) said.push(extra);
+  ensureRivals();
+  G.todos = [
+    { t: `Book and run your first ${G.promo.show}. Tap + Match, or Auto-fill and tweak it`, done: false, auto: 'firstShow' },
+    { t: `Check your champions in Office → Titles`, done: false },
+    { t: 'Check the Briefing each week', done: false, auto: 'brief' }
+  ];
+  news(`🎉 ${G.promo.name} is open for business, brought in from a TEW mod. Rename the show in Office → Setup.`, 'office');
+  const o = MON() && CON() ? weekOutlook() : null;
+  if (o && o.net < 0) news(`${ic('alert')} Payroll is ${money(o.payroll)} a week, more than a normal week brings in. Fit it to your budget in Office → Money.`, 'office');
+  { const u = nextUp(); if (u && u.c === G && !u.on) goUnit(u); }
+  TEWA = null; TEWPICS = null;
+  tutStart(); UI.wiz = null; UI.tab = 'book'; UI.selWeek = G.week; UI.calMonth = UI.calWkv = null; UI.modal = null;
+  applyBrand(G.promo.color); save(); render(); pageTop();
+  toast(`${G.promo.name} is ready: ${said.join(' ')}`);
+}
 function tewView(m) {
   const T = m.tew, a = TEWA;
   if (T.busy) return `<div class="card" style="text-align:center;padding:24px"><div class="small">${esc(T.busy)}</div></div>`;
   if (T.pw) return `<p class="small">This mod's database has a password. Type it to open it.</p><label class="f"><span>Password</span><input type="password" id="tewPw" autocomplete="off"></label>
     ${T.err ? `<div class="alert bad" style="margin-top:10px"><span class="ic">${ic('alert')}</span><div class="small">${esc(T.err)}</div></div>` : ''}`;
   if (!a) return '';
-  const room = rivRoom(), nRiv = a.fedList.filter(f => T.pick[f.id] === 'rival').length, P = window.BKTEW.plan(a, T.pick, T.indies);
+  const world = !!G || tewNew(m), room = tewRoom(m), nRiv = a.fedList.filter(f => T.pick[f.id] === 'rival').length, P = window.BKTEW.plan(a, T.pick, T.indies);
   const cnt = x => x ? x.ids.size : 0, nPeople = cnt(P.mine) + P.rivals.reduce((s, x) => s + x.ids.size, 0) + cnt(P.indies);
   const row = f => { const v = T.pick[f.id] || '';
     return `<div class="news" style="align-items:center"><span class="sp"><b>${esc(f.name)}</b>${f.init ? ` <span class="tiny muted">${esc(f.init)}</span>` : ''}<div class="tiny muted">${f.n} ${f.n === 1 ? 'person' : 'people'}</div></span>
-      <select data-in="tewPick" data-id="${esc(f.id)}" aria-label="${esc(f.name)}" style="width:auto;min-width:122px"><option value="" ${!v ? 'selected' : ''}>Leave out</option><option value="mine" ${v === 'mine' ? 'selected' : ''}>My company</option>${G ? `<option value="rival" ${v === 'rival' ? 'selected' : ''}>AI rival</option>` : ''}</select></div>`; };
+      <select data-in="tewPick" data-id="${esc(f.id)}" aria-label="${esc(f.name)}" style="width:auto;min-width:122px"><option value="" ${!v ? 'selected' : ''}>Leave out</option><option value="mine" ${v === 'mine' ? 'selected' : ''}>My company</option>${world ? `<option value="rival" ${v === 'rival' ? 'selected' : ''}>AI rival</option>` : ''}</select></div>`; };
   const lines = [P.mine ? `Yours: ${P.mine.fed.name}, ${cnt(P.mine)} people.` : 'None picked as your company.',
-    G ? `AI rivals: ${nRiv} of ${room} free spot${room === 1 ? '' : 's'}${P.rivals.length ? `, ${P.rivals.reduce((s, x) => s + Math.min(120, x.ids.size), 0)} people` : ''}.` : '',
+    world ? `AI rivals: ${nRiv} of ${room} free spot${room === 1 ? '' : 's'}${P.rivals.length ? `, ${P.rivals.reduce((s, x) => s + Math.min(120, x.ids.size), 0)} people` : ''}.` : '',
     T.indies ? `Indie stars: ${cnt(P.indies)}.` : '',
     ...a.missing.map(x => 'Not found in this mod: ' + x + '.'), ...a.notes];
   return `<div class="small" style="margin-bottom:8px"><span class="tag warn">TEST</span> <b>${esc(a.file)}</b>: ${a.fedList.length} compan${a.fedList.length === 1 ? 'y' : 'ies'}</div>
-    <p class="tiny muted" style="margin-top:0">Pick one as your company${G ? ` and up to ${room} as AI rivals (a world holds ${RIV_CAP} rivals)` : ''}. Leave the rest out.${G ? ` Rivals keep their top 120 people.` : ''}</p>
-    ${G && room > 0 && a.fedList.length > 1 ? `<div class="grid2" style="margin-bottom:8px"><button class="btn" data-act="tewAll" data-id="rival">Fill rival spots</button><button class="btn" data-act="tewAll" data-id="">Clear rivals</button></div>` : ''}
+    <p class="tiny muted" style="margin-top:0">Pick one as your company${world ? ` and up to ${room} as AI rivals (a world holds ${RIV_CAP} rivals)` : ''}. Leave the rest out.${world ? ` Rivals keep their top 120 people.` : ''}</p>
+    ${world && room > 0 && a.fedList.length > 1 ? `<div class="grid2" style="margin-bottom:8px"><button class="btn" data-act="tewAll" data-id="rival">Fill rival spots</button><button class="btn" data-act="tewAll" data-id="">Clear rivals</button></div>` : ''}
     <div class="card" style="padding:2px 12px;max-height:46vh;overflow:auto">${a.fedList.map(row).join('')}</div>
-    ${G ? `<label class="f" style="display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" data-in="tewIndies" ${T.indies ? 'checked' : ''}> <span>Everyone else joins as indie stars${a.freeN ? ` (incl. ${a.freeN} with no contract)` : ''}</span></label>` : ''}
+    ${world ? `<label class="f" style="display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" data-in="tewIndies" ${T.indies ? 'checked' : ''}> <span>Everyone else joins as indie stars${a.freeN ? ` (incl. ${a.freeN} with no contract)` : ''}</span></label>` : ''}
     <label class="f" style="display:flex;gap:8px;align-items:center;margin-top:6px"><input type="checkbox" data-in="tewDeep" ${T.deep ? 'checked' : ''}> <span>Bring their deep sim skills too</span></label>
     <div class="sec" style="margin-top:12px">Photos (optional)</div>
     <p class="tiny muted" style="margin-top:0">Mod pictures come as a separate folder (usually Pictures, with People inside).</p>
@@ -2370,14 +2403,14 @@ async function isModDb(f) {
 // a mod picked with the wrong button goes to the TEW import instead of a "too big" message
 function tewFromOther(f) { if (UI.modal?.type !== 'rtools') openModal({ type: 'rtools', tab: 'import', mode: G && signed().length ? 'sign' : 'replace' }); UI.modal.tab = 'import'; toast('That looks like a TEW mod, so it opened in the TEW mod import.'); tewRead(f); }
 async function tewRead(f, pw) {
-  const m = UI.modal; if (!m) return;
+  const m = tewHost(); if (!m) return;
   m.tew = { f, pick: {}, deep: true, busy: 'Opening the mod...' }; render();
   let lib; try { lib = await loadTew(); } catch (e) { m.tew = null; render(); return toast('The TEW importer could not load. Check your connection and try again.'); }
-  try { TEWA = await lib.open(f, pw); TEWPICS = null; m.tew = { f, pick: TEWA.fedList[0] ? { [TEWA.fedList[0].id]: 'mine' } : {}, indies: false, deep: true }; }
+  try { TEWA = await lib.open(f, pw); TEWPICS = null; m.tew = { f, pick: TEWA.fedList[0] ? { [TEWA.fedList[0].id]: 'mine' } : {}, indies: tewNew(m), deep: true }; if (tewNew(m)) tewSize(m); }
   catch (e) { TEWA = null; const pwd = /password|decrypt|encrypt/i.test(e?.message || '');
     if (pwd) m.tew = { f, pw: true, err: pw ? 'That password did not work.' : '' };
     else { m.tew = null; toast(e?.message === 'notdb' ? 'That is not a TEW database. Pick the .mdb or .db file in the mod folder.' : 'That mod could not be read: ' + String(e?.message || e).slice(0, 120)); } }
-  if (UI.modal === m) render();
+  if (tewHost() === m) render();
 }
 const RT_SHOW = 200000; // a file bigger than this isn't put in the paste box, where it would make every redraw slow
 const SLOTS = 3, KEY = n => 'ringsideBooker.slot' + n, META = 'ringsideBooker.meta';
@@ -17505,27 +17538,28 @@ const CREATOR_ACTIONS = {
     inp.onchange = () => { const f = inp.files[0]; if (f) tewRead(f); };
     inp.click();
   },
-  tewPw() { const m = UI.modal; if (m?.tew?.f) tewRead(m.tew.f, document.getElementById('tewPw')?.value || ''); },
-  tewBack() { const m = UI.modal; if (!m) return; m.tew = null; TEWA = null; TEWPICS = null; render(); },
+  tewPw() { const m = tewHost(); if (m?.tew?.f) tewRead(m.tew.f, document.getElementById('tewPw')?.value || ''); },
+  tewBack() { const m = tewHost(); if (!m) return; m.tew = null; TEWA = null; TEWPICS = null; render(); },
   tewPics() {
     const inp = document.createElement('input'); inp.type = 'file'; inp.multiple = true; inp.webkitdirectory = true;
-    inp.onchange = () => { const m = UI.modal; if (!m?.tew || !inp.files.length) return; TEWPICS = window.BKTEW.pictures(inp.files); if (!TEWPICS.size) { TEWPICS = null; toast('No pictures (jpg, png, gif) in that folder.'); } render(); };
+    inp.onchange = () => { const m = tewHost(); if (!m?.tew || !inp.files.length) return; TEWPICS = window.BKTEW.pictures(inp.files); if (!TEWPICS.size) { TEWPICS = null; toast('No pictures (jpg, png, gif) in that folder.'); } render(); };
     inp.click();
   },
-  tewAll(k) { const m = UI.modal, T = m?.tew; if (!T || !TEWA) return; let room = rivRoom();
+  tewAll(k) { const m = tewHost(), T = m?.tew; if (!T || !TEWA) return; let room = tewRoom(m);
     for (const f of TEWA.fedList) { if (T.pick[f.id] === 'mine') continue; if (k === 'rival') { if (T.pick[f.id] === 'rival') room--; } else if (T.pick[f.id] === 'rival') delete T.pick[f.id]; }
     if (k === 'rival') for (const f of TEWA.fedList) { if (room <= 0) break; if (!T.pick[f.id]) { T.pick[f.id] = 'rival'; room--; } }
     render(); },
   async tewGo() {
-    const m = UI.modal, T = m?.tew; if (!T || !TEWA) return;
+    const m = tewHost(), T = m?.tew; if (!T || !TEWA) return;
+    if (tewNew(m) && !Object.values(T.pick).includes('mine')) return toast('Pick the company you will run.');
     const B = window.BKTEW, P = B.plan(TEWA, T.pick, T.indies), mk = (x, fed) => B.build(TEWA, { fed, ids: x.ids, deep: T.deep });
     const parts = [...(P.mine ? [{ k: 'mine', r: mk(P.mine, P.mine.fed.id), name: P.mine.fed.name }] : []), ...P.rivals.map(x => ({ k: 'rival', r: mk(x, x.fed.id), name: x.fed.name })), ...(P.indies ? [{ k: 'free', r: mk(P.indies, 'free'), name: TEWA.file.replace(/\.\w+$/, '') + ' indie stars' }] : [])];
     if (!parts.length) return toast('Pick at least one company, or turn on indie stars.');
     for (const x of parts) if (x.k === 'rival') x.r.ws = x.r.ws.sort((a, b) => (b.pop ?? 0) - (a.pop ?? 0)).slice(0, 120); // a rival keeps its top 120
     let ph = { added: 0, left: 0, used: 0 };
     if (TEWPICS) { T.busy = 'Adding photos...'; render();
-      for (const x of parts) { const q = await B.photos(x.r, TEWPICS, ROSTER_FILE_MAX * 0.95, (i, n) => { if (UI.modal === m) { T.busy = `Adding photos for ${x.name}: ${i} of ${n}`; render(); } }, ph.used); ph = { added: ph.added + q.added, left: ph.left + q.left, used: q.used }; } }
-    if (UI.modal !== m) return;
+      for (const x of parts) { const q = await B.photos(x.r, TEWPICS, ROSTER_FILE_MAX * 0.95, (i, n) => { if (tewHost() === m) { T.busy = `Adding photos for ${x.name}: ${i} of ${n}`; render(); } }, ph.used); ph = { added: ph.added + q.added, left: ph.left + q.left, used: q.used }; } }
+    if (tewHost() !== m) return;
     const packs = parts.map(x => { const raw = B.toPack(x.r, x.name + (x.k === 'free' ? '' : ' (from TEW)'), x.name), pack = cleanPack(raw);
       if (pack && x.k === 'mine' && Array.isArray(raw.events) && raw.events.some(Boolean)) pack.events = cleanMonths(raw.events); // the company's big events, one a month
       return { k: x.k, pack }; }).filter(x => x.pack);
@@ -17533,6 +17567,7 @@ const CREATOR_ACTIONS = {
     if (ph.left) toast(`${ph.added} photos added. ${ph.left} more didn't fit, so the least popular went without.`);
     const mine = packs.find(x => x.k === 'mine'), more = { rivals: packs.filter(x => x.k === 'rival').map(x => x.pack), indies: packs.find(x => x.k === 'free')?.pack || null };
     TEWA = null; TEWPICS = null;
+    if (tewNew(m)) { if (mine) return wizTew(m, mine.pack, more); m.tew = null; render(); return; }
     if (mine) { m.tew = null; m.parsed = mine.pack; m.tewMore = more.rivals.length || more.indies ? more : null; m.error = ''; m.text = ''; m.file = ''; render(); rtTop(); return; }
     m.tew = null; render();
     const say = [more.rivals.length ? `${more.rivals.length} rival compan${more.rivals.length > 1 ? 'ies' : 'y'}` : '', more.indies ? `${more.indies.wrestlers.length} indie stars` : ''].filter(Boolean).join(' and ');
@@ -21238,8 +21273,22 @@ function viewWizard() {
       <button class="btn pri block wz-cta" data-act="wzQuickGo">Start my company</button>
       <button class="btn block" style="margin-top:10px" data-act="wzFull">Customize everything</button>
       <p class="tiny muted" style="text-align:center;margin:6px 0 0">Shows, big events, sim rules, the full ${DRAFT_ROUNDS}-pick draft, titles and more companies.</p>
+      ${z.add ? '' : `<button class="btn block" style="margin-top:10px" data-act="wzTew">${ic('upload')} Start from a TEW mod <span class="tag warn">TEST</span></button>
+      <p class="tiny muted" style="text-align:center;margin:6px 0 0">Bring in a Total Extreme Wrestling world: your company, its rivals and the indie scene.</p>`}
       ${slots.some(s => s.info) ? `<label class="f" style="margin-top:14px"><span>Save to</span><select data-wz="slot">${slots.map(s => `<option value="${s.n}" ${z.slot === s.n ? 'selected' : ''}>Slot ${s.n}${s.info ? ' (replaces ' + esc(s.info.name) + ')' : ' (empty)'}</option>`).join('')}</select></label>` : ''}
       <div class="row" style="justify-content:center;gap:8px;margin-top:16px"><button class="btn sm" data-act="wzQuick">Use the starter roster</button><button class="btn sm" data-act="wzBack">Back</button></div></div>`;
+  }
+  // a brand-new world from a TEW mod (test): open the mod, pick your company, its rivals and the indies, pick a size, start
+  if (z.step === 'tew') {
+    const T = z.tew, ready = T && TEWA && !T.busy && !T.pw;
+    const sizes = ready ? `<div class="sec" style="margin-top:14px">How big is your company?</div>
+      <p class="tiny muted" style="margin-top:0">This sets your bank, fans and TV money. Major is made for big rosters.</p>
+      <div class="list">${Object.entries(BUDGETS).sort((a, b) => a[1].money - b[1].money).map(([k, b]) => `<button class="pick wz-opt ${z.budget === k ? 'sel' : ''}" data-act="wzSet" data-f="budget" data-id="${k}" aria-pressed="${z.budget === k}"><span class="ck">${z.budget === k ? '✓' : ''}</span><div><b>${b.label}</b> <span class="muted small">· ${money(b.money)} bank</span><div class="small muted">${b.desc}</div></div></button>`).join('')}</div>` : '';
+    return `<div class="app wz"><div class="wz-k">New game · TEW mod <span class="tag warn">TEST</span></div><h2 class="wz-h">Start from a TEW mod</h2>
+      ${T ? tewView(z) : `<p class="small muted" style="margin-top:0">Open a Total Extreme Wrestling mod's database (the .mdb or .db file in the mod folder). You pick the company you'll run, which companies come in as AI rivals, and whether everyone else joins as indie stars. Its titles, champions, teams and big events come too. Your files stay on this device.</p>
+      <button class="btn pri block" data-act="tewOpen">${ic('upload')} Open a TEW mod</button>`}
+      ${sizes}
+      <div class="wz-nav"><button class="btn" data-act="wzTewOut">Back</button>${T?.busy ? '' : T?.pw ? '<button class="btn pri wz-next" data-act="tewPw">Open</button>' : ready ? `<button class="btn pri wz-next" data-act="tewGo" ${Object.values(T.pick).includes('mine') ? '' : 'disabled'}>Start the game</button>` : ''}</div></div>`;
   }
   // quick setup, one decision a screen: name, size, 4 draft picks, World champion
   if (z.step === 'qname') {
@@ -21657,6 +21706,8 @@ const WIZ_ACTIONS = {
     const l = shuffle(BIG_EVENTS).slice(0, 12); UI.wiz.ppv = l.join('\n'); if (!Object.values(UI.wiz.sig || {}).some(Boolean)) UI.wiz.sig = { [l[0]]: 'mt:Rumble' }; render(); },
   wzSet(v, el) { const f = el.dataset.f; UI.wiz[f] = f === 'day' || f === 'every' || f === 'count' || f === 'rivN' ? +v : v; if (f === 'color') applyBrand(v); render(); },
   wzBack() { UI.wiz = null; applyBrand(''); render(); },
+  wzTew() { const z = UI.wiz; z.step = 'tew'; z.tew = null; TEWA = null; TEWPICS = null; PLAYLOG.mile('setup'); render(); pageTop(); A.tewOpen(); },
+  wzTewOut() { const z = UI.wiz; if (z.tew && !z.tew.busy) { z.tew = null; TEWA = null; TEWPICS = null; render(); return; } z.tew = null; TEWA = null; TEWPICS = null; z.step = 'welcome'; render(); pageTop(); },
   wzQuick() { const z = UI.wiz; meta.slot = z.slot; newGame({ name: z.name.trim() || 'Thunder Valley Wrestling', show: z.show.trim() || 'Monday Mayhem', difficulty: z.budget, challenge: z.challenge, finances: z.money !== false, contracts: z.contracts !== false, shared: z.shared !== false, persona: z.persona !== false, deep: !!z.deep, via: 'starter' }); tutStart(); UI.wiz = null; UI.tab = 'book'; UI.selWeek = G.week; UI.modal = null; save(); render(); },
   wzDraft() { if (!UI.wiz.show.trim()) UI.wiz.show = DAYS[UI.wiz.day] + ' Mayhem'; wizBeginDraft(); },
   wzPick(id) { const y = window.scrollY; draftPick(id); if (UI.wiz?.step === 'draft') window.scrollTo(0, y); },
@@ -21866,12 +21917,12 @@ document.addEventListener('change', e => {
   if (el.dataset.in) {
     const k = el.dataset.in;
     if (k === 'rosterSort') { UI.rosterSort = el.value; render(); }
-    else if (k === 'tewPick' && UI.modal?.tew) { const T = UI.modal.tew, id = el.dataset.id, v = el.value;
-      if (v === 'rival' && T.pick[id] !== 'rival' && Object.values(T.pick).filter(x => x === 'rival').length >= rivRoom()) { toast(`A world can have up to ${RIV_CAP} rival companies.`); render(); return; }
+    else if (k === 'tewPick' && tewHost()?.tew) { const T = tewHost().tew, id = el.dataset.id, v = el.value;
+      if (v === 'rival' && T.pick[id] !== 'rival' && Object.values(T.pick).filter(x => x === 'rival').length >= tewRoom(tewHost())) { toast(`A world can have up to ${RIV_CAP} rival companies.`); render(); return; }
       if (v === 'mine') for (const k2 of Object.keys(T.pick)) if (T.pick[k2] === 'mine') delete T.pick[k2];
-      if (v) T.pick[id] = v; else delete T.pick[id]; render(); }
-    else if (k === 'tewIndies' && UI.modal?.tew) { UI.modal.tew.indies = el.checked; render(); }
-    else if (k === 'tewDeep' && UI.modal?.tew) { UI.modal.tew.deep = el.checked; render(); }
+      if (v) T.pick[id] = v; else delete T.pick[id]; if (tewNew(tewHost()) && v === 'mine') tewSize(tewHost()); render(); }
+    else if (k === 'tewIndies' && tewHost()?.tew) { tewHost().tew.indies = el.checked; render(); }
+    else if (k === 'tewDeep' && tewHost()?.tew) { tewHost().tew.deep = el.checked; render(); }
     else if (k === 'rbWho' && UI.modal?.type === 'records') { UI.modal.wid = el.value; render(); }
     else if ((k === 'buzzW' || k === 'buzzR') && UI.modal?.type === 'buzz') { UI.modal[k === 'buzzW' ? 'wid' : 'rid'] = el.value; render(); }
     else if (k === 'rtBtTitle') { const b = UI.modal?.bbatch, it = b?.items[b.i]; if (it) { it.tid = G.titles.some(x => x.id === el.value) ? el.value : ''; render(); } }
@@ -22214,7 +22265,7 @@ const MUSIC = (() => {
 document.addEventListener('visibilitychange', () => MUSIC.sync());
 
 // ---------- crash safety ----------
-const VERSION = '1.9.162';
+const VERSION = '1.9.163';
 const SUBREDDIT = 'https://www.reddit.com/r/BookItSim/'; // the player community on Reddit
 const subBtn = (cls = 'btn block') => `<a class="${cls}" href="${SUBREDDIT}" target="_blank" rel="noopener noreferrer" data-act="subreddit">${ic('message')} Join r/BookItSim on Reddit</a>`;
 const WHATS_NEW = [
