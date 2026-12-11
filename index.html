@@ -2322,6 +2322,12 @@ function rivalFromPack(pk) {
   if (skipped.length) news(`${ic('alert')} ${skipped.length} from "${p.title || r.name}" ${skipped.length > 1 ? 'were' : 'was'} left out of ${r.name} because they already work for another company in this world: ${clashTxt(skipped, 30)}.`, 'contract');
   return { r, skipped };
 }
+// a TEW company's big events become the 12-month calendar (an empty month is TV only)
+function tewEvents(months) {
+  G.settings.bigMode = 'month'; G.bigMonths = cleanMonths(months); G.bigEvents = monthNames(G.bigMonths); G.ppvSig = (G.ppvSig || []).filter(x => G.bigEvents.includes(x.name)); G.future = {};
+  news(`${ic('calendar')} The calendar now runs ${G.bigEvents.length} big events from the mod: ${G.bigEvents.join(', ')}. Change them in Office → Setup.`, 'office');
+  return `${G.bigEvents.length} big events added to the calendar.`;
+}
 // the other companies and indie stars picked from a TEW mod, after your own company is in
 function tewMoreApply(more) {
   let n = 0, full = 0;
@@ -15510,6 +15516,7 @@ function modalRoster(m) {
       ${cl.length ? `<div class="alert" style="margin-top:10px"><span class="ic">${ic('alert')}</span><div class="small"><b>${go > 0 ? `${cl.length} already work${cl.length > 1 ? '' : 's'} for another company in this world, so ${cl.length > 1 ? 'they' : 'that one'} will be left out.` : `${n > 1 ? 'All of them already work' : 'Already works'} for another company in this world.`}</b> One person can only be in one company at a time.<div class="tiny muted" style="margin-top:4px">${esc(clashTxt(cl, 20))}</div></div></div>` : ''}
       ${nxMTxt ? `<div class="alert" style="margin-top:10px"><span class="ic">${ic('briefcase')}</span><div class="small">${nxMTxt}</div></div>` : ''}
       ${nxN ? `<div class="alert" style="margin-top:10px"><span class="ic">${ic('briefcase')}</span><div class="small">${nxN} ${nxN > 1 ? 'are' : 'is'} on non-exclusive deals with other companies. ${m.mode === 'free' ? `${nxN > 1 ? 'They\'re' : 'That one is'} already listed in Office → Indie Stars.` : `${nxN > 1 ? 'They' : 'That one'} sign${nxN > 1 ? '' : 's'} a non-exclusive deal with you too, and the other company's deal comes first on a double booking.`}</div></div>` : ''}
+      ${parsed.events?.some(Boolean) ? `<div class="tiny muted" style="margin-top:6px">${ic('calendar')} ${monthNames(parsed.events).length} big events (${esc(monthNames(parsed.events).slice(0, 4).join(', '))}${monthNames(parsed.events).length > 4 ? '...' : ''}) take over your calendar when you replace your roster.</div>` : ''}
       ${m.tewMore ? `<div class="alert" style="margin-top:10px"><span class="ic">${ic('layers')}</span><div class="small">Also coming from the TEW mod: ${[m.tewMore.rivals.length ? `${m.tewMore.rivals.length} AI rival compan${m.tewMore.rivals.length > 1 ? 'ies' : 'y'}` : '', m.tewMore.indies ? `${m.tewMore.indies.wrestlers.length} indie stars` : ''].filter(Boolean).join(' and ')}.</div></div>` : ''}
       <div class="sec" style="margin-top:12px">How should they join?</div>
       <div class="list">${modes.filter(x => G || x[0] !== 'rival').map(([k, l, dsc]) => `<button class="pick ${m.mode === k ? 'sel' : ''}" data-act="rtMode" data-id="${k}"><span class="ck">${m.mode === k ? '✓' : ''}</span><div><b>${l}</b><div class="tiny muted">${dsc}</div></div></button>`).join('')}</div>
@@ -17477,7 +17484,9 @@ const CREATOR_ACTIONS = {
     if (TEWPICS) { T.busy = 'Adding photos...'; render();
       for (const x of parts) { const q = await B.photos(x.r, TEWPICS, ROSTER_FILE_MAX * 0.95, (i, n) => { if (UI.modal === m) { T.busy = `Adding photos for ${x.name}: ${i} of ${n}`; render(); } }, ph.used); ph = { added: ph.added + q.added, left: ph.left + q.left, used: q.used }; } }
     if (UI.modal !== m) return;
-    const packs = parts.map(x => ({ k: x.k, pack: cleanPack(B.toPack(x.r, x.name + (x.k === 'free' ? '' : ' (from TEW)'), x.name)) })).filter(x => x.pack);
+    const packs = parts.map(x => { const raw = B.toPack(x.r, x.name + (x.k === 'free' ? '' : ' (from TEW)'), x.name), pack = cleanPack(raw);
+      if (pack && x.k === 'mine' && Array.isArray(raw.events) && raw.events.some(Boolean)) pack.events = cleanMonths(raw.events); // the company's big events, one a month
+      return { k: x.k, pack }; }).filter(x => x.pack);
     T.busy = '';
     if (ph.left) toast(`${ph.added} photos added. ${ph.left} more didn't fit, so the least popular went without.`);
     const mine = packs.find(x => x.k === 'mine'), more = { rivals: packs.filter(x => x.k === 'rival').map(x => x.pack), indies: packs.find(x => x.k === 'free')?.pack || null };
@@ -17513,7 +17522,7 @@ const CREATOR_ACTIONS = {
       if (!rivRoom()) return toast(`A world can have up to ${RIV_CAP} rival companies.`);
       const { r, skipped } = rivalFromPack(m.parsed), extra = more ? ' ' + tewMoreApply(more) : '';
       UI.tab = 'office'; UI.faTab = 'rivals'; UI.modal = { type: 'rival', id: r.id }; return commit(`${r.name} is now a rival.${skipped.length ? ` ${skipped.length} already at other companies were left out.` : ''}${extra}`);
-    } const go = () => { const r = importPack(m.parsed, m.mode), extra = more ? ' ' + tewMoreApply(more) : ''; UI.modal = null; UI.tab = 'roster';
+    } const go = () => { const r = importPack(m.parsed, m.mode), extra = (more ? ' ' + tewMoreApply(more) : '') + (m.mode === 'replace' && m.parsed.events?.some(Boolean) ? ' ' + tewEvents(m.parsed.events) : ''); UI.modal = null; UI.tab = 'roster';
       const o = MON() && CON() && m.mode !== 'free' ? weekOutlook() : null, over = o && o.net < 0 && r.added >= 5;
       if (over) { news(`${ic('alert')} Payroll is now ${money(o.payroll)} a week, more than a normal week brings in. Fit it to your budget in Office → Money.`, 'office');
         try { asstText('Payroll is over budget', `Boss, that import puts payroll at ${money(o.payroll)} a week, and a normal week brings in ${money(o.income)}. A month in the red and an investor takes over the books. Fit payroll in Office → Money${G.fans < BUDGETS.major.fans ? ', or start this roster as a Major promotion (New company → budget step), which is made for big rosters' : ''}.`); } catch (e) { } }
@@ -22159,7 +22168,7 @@ const MUSIC = (() => {
 document.addEventListener('visibilitychange', () => MUSIC.sync());
 
 // ---------- crash safety ----------
-const VERSION = '1.9.160';
+const VERSION = '1.9.161';
 const SUBREDDIT = 'https://www.reddit.com/r/BookItSim/'; // the player community on Reddit
 const subBtn = (cls = 'btn block') => `<a class="${cls}" href="${SUBREDDIT}" target="_blank" rel="noopener noreferrer" data-act="subreddit">${ic('message')} Join r/BookItSim on Reddit</a>`;
 const WHATS_NEW = [
