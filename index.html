@@ -1824,6 +1824,7 @@ const STYLE_CHEM = { // pairs that tend to click in the ring
 const MATCH_TYPES = {
   'Singles': { sides: 2, size: 1 }, 'Tag Team': { sides: 2, size: 2 }, 'Triple Threat': { sides: 3, size: 1 },
   'Fatal 4-Way': { sides: 4, size: 1 }, 'Five-Way': { sides: 5, size: 1 }, 'Six-Way': { sides: 6, size: 1 },
+  'Triple Threat Tag': { sides: 3, size: 2 }, 'Triple Threat Trios': { sides: 3, size: 3 }, 'Fatal 4-Way Tag': { sides: 4, size: 2 }, 'Fatal 4-Way Trios': { sides: 4, size: 3 },
   'Six-Person Tag': { sides: 2, size: 3 }, 'Eight-Person Tag': { sides: 2, size: 4 }, 'Ten-Person Tag': { sides: 2, size: 5 },
   'Handicap 2-on-1': { sides: 2, sizes: [1, 2] }, 'Handicap 3-on-1': { sides: 2, sizes: [1, 3] },
   'Battle Royal': { ffa: true, wide: true, min: 6, max: 40, def: 20, desc: 'Over the top rope. Anyone from any show can enter, even if they already wrestled tonight.' },
@@ -1879,6 +1880,16 @@ function titleLine(mt) {
 // tag matches come in four sizes; the editor shows them as one "Tag Team" entry with a size row
 const TAG_SIZES = { 2: 'Tag Team', 3: 'Six-Person Tag', 4: 'Eight-Person Tag', 5: 'Ten-Person Tag' };
 const tagSizeOf = k => +(Object.keys(TAG_SIZES).find(n => TAG_SIZES[n] === k) || 0);
+// three- and four-way matches can be between single wrestlers, tag teams or trios; the editor shows one entry with a size row
+const WAY_SIZES = { 'Triple Threat': { 1: 'Triple Threat', 2: 'Triple Threat Tag', 3: 'Triple Threat Trios' }, 'Fatal 4-Way': { 1: 'Fatal 4-Way', 2: 'Fatal 4-Way Tag', 3: 'Fatal 4-Way Trios' } };
+const WAY_LBL = { 1: 'Singles', 2: 'Tag teams', 3: 'Trios' };
+// the size family a participant type belongs to: { base, sizes, n, lbl } or null
+function sizeFam(k) {
+  const t = tagSizeOf(k); if (t) return { base: 'Tag Team', sizes: TAG_SIZES, n: t, lbl: n => `${n} vs ${n}` };
+  for (const b of Object.keys(WAY_SIZES)) { const n = +(Object.keys(WAY_SIZES[b]).find(x => WAY_SIZES[b][x] === k) || 0); if (n) return { base: b, sizes: WAY_SIZES[b], n, lbl: n => WAY_LBL[n] }; }
+  return null;
+}
+const famHidden = k => { const f = sizeFam(k); return !!f && k !== f.base; };
 // elimination rules work for any sides-and-teams match with more than two wrestlers (rumbles and battle royals already eliminate)
 const elimOK = mt => !mt.ffa && Array.from({ length: mt.sides }, (_, i) => sideSize(mt, i)).reduce((a, b) => a + b, 0) > 2;
 const elimOn = s => !!(s && s.elim && s.kind === 'match' && elimOK(MT(s.mtype)));
@@ -12492,18 +12503,18 @@ function modalSeg(m) {
     const opt = (k, cur) => `<option value="${esc(k)}" ${k === cur ? 'selected' : ''}>${esc(k)}</option>`;
     const grp = (l, ks, cur) => ks.length ? `<optgroup label="${l}">${ks.map(k => opt(k, cur)).join('')}</optgroup>` : '';
     const bt = Object.keys(MATCH_TYPES), mine = CM().types.map(x => x.name), gmine = CM().gims.map(x => x.name), combos = CM().gims.filter(c => gmMT(c.name));
-    const combo = gmMT(s.stip) === s.mtype ? 'gm:' + s.stip : '', tsz = tagSizeOf(s.mtype), selMT = combo || (tsz ? 'Tag Team' : s.mtype);
-    body += `<label class="f"><span>Participants</span><select data-seg="mtype">${combos.length ? `<optgroup label="Your matches">${combos.map(c => `<option value="${esc('gm:' + c.name)}" ${combo === 'gm:' + c.name ? 'selected' : ''}>${esc(c.name)} (${esc(c.mt)})</option>`).join('')}</optgroup>` : ''}${grp('Sides and teams', bt.filter(k => !MATCH_TYPES[k].ffa && (!tagSizeOf(k) || k === 'Tag Team')), selMT)}${grp('Everyone for themselves', bt.filter(k => MATCH_TYPES[k].ffa), selMT)}${grp('Your participant types', mine, selMT)}</select>${mt.desc ? `<div class="tiny muted" style="margin-top:4px">${esc(mt.desc)}</div>` : ''}</label>`;
-    if (tsz) body += `<label class="f"><span>Team size</span><div class="seg-ctl" role="group" aria-label="Team size">${Object.keys(TAG_SIZES).map(n => `<button class="${+n === tsz ? 'on' : ''}" aria-pressed="${+n === tsz}" data-act="segTagSize" data-id="${n}">${n} vs ${n}</button>`).join('')}</div></label>`;
+    const combo = gmMT(s.stip) === s.mtype ? 'gm:' + s.stip : '', fam = sizeFam(s.mtype), selMT = combo || (fam ? fam.base : s.mtype);
+    body += `<label class="f"><span>Participants</span><select data-seg="mtype">${combos.length ? `<optgroup label="Your matches">${combos.map(c => `<option value="${esc('gm:' + c.name)}" ${combo === 'gm:' + c.name ? 'selected' : ''}>${esc(c.name)} (${esc(c.mt)})</option>`).join('')}</optgroup>` : ''}${grp('Sides and teams', bt.filter(k => !MATCH_TYPES[k].ffa && !famHidden(k)), selMT)}${grp('Everyone for themselves', bt.filter(k => MATCH_TYPES[k].ffa), selMT)}${grp('Your participant types', mine, selMT)}</select>${mt.desc ? `<div class="tiny muted" style="margin-top:4px">${esc(mt.desc)}</div>` : ''}</label>`;
+    if (fam) body += `<label class="f"><span>${fam.base === 'Tag Team' ? 'Team size' : 'Who is in it'}</span><div class="seg-ctl" role="group" aria-label="${fam.base === 'Tag Team' ? 'Team size' : 'Who is in it'}">${Object.keys(fam.sizes).map(n => `<button class="${+n === fam.n ? 'on' : ''}" aria-pressed="${+n === fam.n}" data-act="segTagSize" data-id="${n}">${fam.lbl(n)}</button>`).join('')}</div></label>`;
     if (elimOK(mt)) { const el = !!s.elim;
-      body += `<label class="f"><span>Rules</span><div class="seg-ctl" role="group" aria-label="Match rules"><button class="${el ? '' : 'on'}" aria-pressed="${!el}" data-act="segElim" data-id="0">${ic('bell')} One fall</button><button class="${el ? 'on' : ''}" aria-pressed="${el}" data-act="segElim" data-id="1">${ic('users')} Elimination</button></div><div class="tiny muted" style="margin-top:4px">${el ? (mt.sides === 2 ? 'Wrestlers are pinned or tap out one by one. The last one left wins it for their side as the sole survivor.' : 'Everyone stays in until they are pinned or tap out. The last one left wins.') : 'One fall: the first pin or submission wins.'}</div></label>`; }
+      body += `<label class="f"><span>Rules</span><div class="seg-ctl" role="group" aria-label="Match rules"><button class="${el ? '' : 'on'}" aria-pressed="${!el}" data-act="segElim" data-id="0">${ic('bell')} One fall</button><button class="${el ? 'on' : ''}" aria-pressed="${el}" data-act="segElim" data-id="1">${ic('users')} Elimination</button></div><div class="tiny muted" style="margin-top:4px">${el ? (mt.sides === 2 ? 'Wrestlers are pinned or tap out one by one. The last one left wins it for their side as the sole survivor.' : (mt.size > 1 ? 'Everyone stays in until they are pinned or tap out. The last one left wins it for their team.' : 'Everyone stays in until they are pinned or tap out. The last one left wins.')) : 'One fall: the first pin or submission wins.'}</div></label>`; }
     if (mt.ffa) {
       const ids = entrants(s), n = s.n || mt.def;
       body += `<label class="f"><span>How many entrants</span><input type="number" data-seg="n" min="${mt.min}" max="${mt.max}" value="${n}" inputmode="numeric"></label>`;
       body += `<div class="side"><div class="lbl">Entrants: ${ids.length} of ${n}${mt.wide ? ' · from every show' : ''}</div>${chipsFor(ids, 'ents', n)}<div class="row" style="gap:8px;margin-top:8px"><button class="btn sm" data-act="segFill">${ids.length ? 'Fill the rest' : 'Fill entrants'}</button>${ids.length ? '<button class="btn sm" data-act="segClearEnts">Clear</button>' : ''}</div>${mt.wide ? '<div class="tiny muted" style="margin-top:6px">Roster-wide: anyone can enter, even if they wrestle elsewhere tonight.</div>' : ''}</div>`;
       body += `<label class="f"><span>Winner</span><select data-seg="winner"><option value="-1" ${s.winner < 0 ? 'selected' : ''}>🎲 Let the sim decide</option>${ids.map((id, i) => `<option value="${i}" ${s.winner === i ? 'selected' : ''}>${esc(nameOf(id))} ${recStr(W(id) || { record: { w: 0, l: 0 } })}</option>`).join('')}</select></label>`;
     } else {
-      body += s.sides.map((side, i) => `<div class="side"><div class="lbl">${mt.sides === 2 && (mt.size > 1 || mt.sizes) ? (mt.sizes ? (sideSize(mt, i) > 1 ? 'Team of ' + sideSize(mt, i) : 'On their own') : 'Team ' + (i + 1)) : 'Side ' + (i + 1)}${s.winner === i ? '<span class="tag good">Winner</span>' : ''}</div>${chipsFor(side, 'side' + i, sideSize(mt, i))}</div>`).join('');
+      body += s.sides.map((side, i) => `<div class="side"><div class="lbl">${mt.sizes ? (sideSize(mt, i) > 1 ? 'Team of ' + sideSize(mt, i) : 'On their own') : mt.size > 1 ? 'Team ' + (i + 1) : 'Side ' + (i + 1)}${s.winner === i ? '<span class="tag good">Winner</span>' : ''}</div>${chipsFor(side, 'side' + i, sideSize(mt, i))}</div>`).join('');
     }
     if (!mt.ffa && s.sides.flat().length) { const cs = corners(s);
       body += `<div class="side"><div class="lbl">${ic('briefcase')} At ringside</div>${s.sides.map((sd, i) => { const c = cs[i];
@@ -13973,9 +13984,7 @@ const A = {
   segNstK(k) { const d = UI.modal.draft; if (d.nst && STORY_KINDS.includes(k)) d.nst.k = k; render(); },
   segBlow(i) { const d = UI.modal.draft; if (+i) d.blow = true; else { delete d.blow; const st = storyBetween(d.sides?.[0] || [], (d.sides || []).slice(1).flat()); if (st?.plan === 'blow') { delete st.plan; delete st.planWk; } } render(); },
   segElim(i) { const d = UI.modal.draft; if (+i) d.elim = true; else delete d.elim; render(); },
-  segTagSize(n) { const d = UI.modal.draft, k = TAG_SIZES[+n]; if (!k || d.mtype === k) return; const mt = MT(k); d.mtype = k;
-    d.sides = Array.from({ length: 2 }, (_, i) => (d.sides[i] || []).slice(0, sideSize(mt, i))); d.winner = -1;
-    const t = d.title && G.titles.find(x => x.id === d.title); if (t && !titleFits(t, mt)) d.title = null; render(); },
+  segTagSize(n) { const d = UI.modal.draft, f = sizeFam(d.mtype), k = f && f.sizes[+n]; if (!k || d.mtype === k) return; setSegMT(d, k); render(); },
   cornerDel(i) { const d = UI.modal.draft; fixCorners(d); d.corner[+i] = null; d.cplan[+i] = null; render(); },
   cornerPlan(v) { const d = UI.modal.draft, [i, pl] = String(v).split(':'); if (!CPLANS.includes(pl)) return; fixCorners(d); d.cplan[+i] = pl; render(); },
   segFill() { const d = UI.modal.draft, n = fillEntrants(d); render(); toast(n ? `Added ${n} entrant${n > 1 ? 's' : ''}.` : 'Nobody else is free to enter.'); },
@@ -21785,7 +21794,7 @@ document.addEventListener('change', e => {
   if (el.dataset.seg) { const d = UI.modal.draft, k = el.dataset.seg;
     if (k === 'mtype') { const v = el.value;
       if (v.startsWith('gm:')) { const g = v.slice(3), m = gmMT(g); if (!m) return; d.stip = g; d.finish = finOf(d); if (m !== d.mtype) setSegMT(d, m); }
-      else { if (v === 'Tag Team' && tagSizeOf(d.mtype)) return; if (gmMT(d.stip)) { d.stip = 'Standard'; d.finish = finOf(d); } setSegMT(d, v); } }
+      else { if (sizeFam(d.mtype)?.base === v) return; if (gmMT(d.stip)) { d.stip = 'Standard'; d.finish = finOf(d); } const f = sizeFam(d.mtype); setSegMT(d, (f && WAY_SIZES[v]?.[f.n]) || v); } }
     else if (k === 'n') { const mt = MT(d.mtype); d.n = clamp(Math.round(+el.value || mt.def), mt.min || 3, mt.max || 40); d.sides = d.sides.slice(0, d.n); if (d.winner >= d.sides.length) d.winner = -1; }
     else if (k === 'winner') d.winner = +el.value;
     else if (k === 'title') d.title = el.value || null;
@@ -22150,7 +22159,7 @@ const MUSIC = (() => {
 document.addEventListener('visibilitychange', () => MUSIC.sync());
 
 // ---------- crash safety ----------
-const VERSION = '1.9.159';
+const VERSION = '1.9.160';
 const SUBREDDIT = 'https://www.reddit.com/r/BookItSim/'; // the player community on Reddit
 const subBtn = (cls = 'btn block') => `<a class="${cls}" href="${SUBREDDIT}" target="_blank" rel="noopener noreferrer" data-act="subreddit">${ic('message')} Join r/BookItSim on Reddit</a>`;
 const WHATS_NEW = [
