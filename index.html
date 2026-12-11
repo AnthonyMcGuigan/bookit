@@ -2417,6 +2417,7 @@ const packJSON = o => JSON.stringify(o, (k, v) => typeof v === 'string' && v.len
 const unpackJSON = raw => raw.includes(PK) ? JSON.parse(raw, (k, v) => typeof v === 'string' && v[0] === PK ? unpkPhoto(v) : v) : JSON.parse(raw);
 // a save that didn't stick says so, and keeps saying so until one does (it used to flash once and get covered by "Saved.")
 let MV_LOCK = false; // set while games from the old address are being written in, so nothing here overwrites them
+const LS_TOO_BIG = {}; // slot -> the smallest save length the small storage refused
 let saveFailed = false, saveStale = false, lastRaw = null; // lastRaw: the slot text this window last wrote or loaded
 function save() {
   if (!G || MV_LOCK) return true;
@@ -2425,7 +2426,9 @@ function save() {
   G.savedAt = Date.now();
   let raw = ''; try { raw = packJSON(G); } catch (e) {}
   if (!raw) return saveDone(false);
-  const n = meta.slot, inLs = ls.set(KEY(n), raw);
+  // a save that didn't fit the small storage last time and is no smaller now skips the try (each failed try copies megabytes)
+  const n = meta.slot, inLs = LS_TOO_BIG[n] && raw.length >= LS_TOO_BIG[n] ? false : ls.set(KEY(n), raw);
+  if (!inLs) LS_TOO_BIG[n] = Math.min(LS_TOO_BIG[n] || Infinity, raw.length); else delete LS_TOO_BIG[n];
   ls.set(META, JSON.stringify(meta));
   lastRaw = raw;
   if (inLs) lsFull[n] = G.savedAt;
@@ -2688,7 +2691,12 @@ function newGame(opts) {
 }
 
 // ---------- lookups ----------
-const W = id => G.wrestlers.find(w => w.id === id);
+// W(id) is called thousands of times a show, so it keeps an id -> position index. A hit is checked against the array
+// (the wrestler must still sit at that spot), and anything else falls back to the plain search and rebuilds.
+let WIX = null;
+const W = id => { if (id == null) return undefined; const a = G.wrestlers;
+  if (WIX && WIX.a === a && WIX.n === a.length && WIX.last === a[a.length - 1]) { const i = WIX.m.get(id); if (i === undefined) return undefined; if (a[i]?.id === id) return a[i]; }
+  const m = new Map(); for (let i = 0; i < a.length; i++) m.set(a[i].id, i); WIX = { a, m, n: a.length, last: a[a.length - 1] }; const i = m.get(id); return i === undefined ? undefined : a[i]; };
 const rivalW = id => { for (const r of G.rivalPromos || []) { const w = r.roster.find(x => x.id === id); if (w) return w; } return null; };
 // ---- pronouns: each wrestler's own, separate from their division ----
 // w.pro: 'he', 'she', 'they', 'he/they', 'she/they', 'any',
@@ -3501,7 +3509,16 @@ function titleDiv(t) {
   return 'Open';
 }
 const divOk = (t, w) => { const d = titleDiv(t); return d === 'Open' || !w.division || w.division === 'Open' || w.division === d; };
+// contenders() ranks the whole roster. Inside withContenders() (a draw of the screen, or every wrestler's weekly asks,
+// where nothing changes who's in line) the answer for each title is worked out once and reused.
+let CONT_MEMO = null;
+function withContenders(fn) { if (CONT_MEMO) return fn(); CONT_MEMO = new Map(); try { return fn(); } finally { CONT_MEMO = null; } }
 function contenders(t, n = 5) {
+  if (!CONT_MEMO) return contendersRaw(t, n);
+  const mk = t.id + ':' + n; if (CONT_MEMO.has(mk)) return CONT_MEMO.get(mk).slice();
+  const out = contendersRaw(t, n); CONT_MEMO.set(mk, out); return out.slice();
+}
+function contendersRaw(t, n) {
   const ok = w => w && w.contract && inRing(w) && !t.holder.includes(w.id) && !w.injury && !w.away && divOk(t, w);
   const picked = [...new Set([...(t.tag || !Array.isArray(G.shots) ? [] : shotsFor(t).flatMap(s => s.ids)), ...(t.contenders || [])])].map(W).filter(w => w && w.contract && !t.holder.includes(w.id) && !w.injury && !w.away); // the booker's picks skip the division check A title shot contract goes first.
   // auto ranks: other singles champions and the top 3 of more prestigious titles go chase those instead
@@ -3511,7 +3528,8 @@ function contenders(t, n = 5) {
     o.holder.forEach(id => busy.add(id));
     if ((o.prestige || 0) > (t.prestige || 0) && !t.tag) contenders(o, 3).forEach(w => busy.add(w.id));
   }
-  const pool = signed().filter(w => ok(w) && !picked.includes(w) && (!showById(t.brand) || inBrand(w, t.brand))).sort((a, b) => contenderScore(b) - contenderScore(a));
+  const sc = new Map(), pool = signed().filter(w => ok(w) && !picked.includes(w) && (!showById(t.brand) || inBrand(w, t.brand)));
+  for (const w of pool) sc.set(w, contenderScore(w)); pool.sort((a, b) => sc.get(b) - sc.get(a)); // each score worked out once, not once per comparison
   const rest = pool.filter(w => !busy.has(w.id)).concat(pool.filter(w => busy.has(w.id)));
   return picked.concat(rest).slice(0, n);
 }
@@ -3723,11 +3741,17 @@ function wElsewhere(name, school) { const k = nameKey(name); if (!k || !G) retur
   if (school && (G.school?.trainees || []).some(w => nameKey(w.name) === k)) return 'your school';
   return null; }
 // your signed wrestlers who share a name with someone at another company (imports from before the check)
-const dupsHere = () => G ? G.wrestlers.filter(w => w.contract).map(w => ({ w, at: wElsewhere(w.name) })).filter(x => x.at) : [];
+// every name at another company, built once so a big world checks thousands of names quickly (same order of precedence as wElsewhere)
+function elseIndex(school) { const m = new Map(), add = (k, at) => { if (k && !m.has(k)) m.set(k, at); };
+  for (const c of G.cos || []) for (const w of c.roster || []) add(nameKey(w.name), c.promo?.name || 'your other company');
+  for (const r of G.rivalPromos || []) for (const w of r.roster || []) add(nameKey(w.name), r.name);
+  if (school) for (const w of G.school?.trainees || []) add(nameKey(w.name), 'your school');
+  return m; }
+const dupsHere = () => { if (!G) return []; const ix = elseIndex(); return ix.size ? G.wrestlers.filter(w => w.contract).map(w => ({ w, at: ix.get(nameKey(w.name)) })).filter(x => x.at) : []; };
 // what an import would skip: names already at another company, plus your own roster when it becomes an AI company
-function importClash(pack, mode) { const out = [], seen = new Set();
+function importClash(pack, mode) { const out = [], seen = new Set(), ix = elseIndex(true), mine = mode === 'rival' ? new Set(G.wrestlers.filter(w => w.contract).map(w => nameKey(w.name))) : null;
   for (const pw of pack?.wrestlers || []) { const k = nameKey(pw.name); if (seen.has(k)) continue; seen.add(k);
-    const at = wElsewhere(pw.name, true) || (mode === 'rival' && G.wrestlers.some(w => w.contract && nameKey(w.name) === k) ? G.promo.name : null);
+    const at = ix.get(k) || (mine?.has(k) ? G.promo.name : null);
     if (at && !nxImport(pw.name, mode)) out.push({ name: pw.name, at }); }
   return out; }
 // an import naming someone on a non-exclusive deal elsewhere: that person signs a non-exclusive deal with you too
@@ -6846,6 +6870,22 @@ const bkOn = pg => UI.bk?.pg === pg;
 const bkWs = () => UI.bk ? signed().filter(w => UI.bk.sel[w.id]) : [];
 const bkSand = () => !!G.settings.sandbox;
 const bkShown = pg => pg === 'ct' ? ctView(signed()) : rosterList();
+// ---- long lists come in pages, so a 2,000-person roster draws 60 rows instead of 2,000 (massive saves, 2026-12-11) ----
+// The next page loads by itself when the end of the list scrolls into view, or with the button. A new search, filter or sort starts again at 60.
+const PAGE = 60;
+function pageList(key, list, row) {
+  const st = (UI.pg ||= {}), sig = key + ':' + list.length + ':' + (list[0]?.id || '');
+  if (st[key]?.sig !== sig) st[key] = { sig, n: PAGE };
+  const n = st[key].n, more = list.length - n;
+  return list.slice(0, n).map(row).join('') + (more > 0 ? `<button class="btn block pg-more" style="margin-top:6px" data-act="pgMore" data-id="${esc(key)}">Show ${Math.min(PAGE * 2, more)} more · ${more} left</button>` : '');
+}
+let PG_OBS = null;
+function pageWatch() { // called after every render
+  if (!('IntersectionObserver' in window)) return;
+  PG_OBS?.disconnect(); const els = document.querySelectorAll('.pg-more'); if (!els.length) return;
+  PG_OBS = new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) { PG_OBS.disconnect(); A.pgMore(e.target.dataset.id); break; } }, { rootMargin: '600px 0px' });
+  els.forEach(el => PG_OBS.observe(el));
+}
 function bkHead(pg, list) {
   if (!bkOn(pg)) return list.length > 1 ? `<div class="row" style="margin:-4px 0 8px;justify-content:flex-end"><button class="btn sm" data-act="bkStart" data-id="${pg}">${ic('checkc')} Select several</button></div>` : '';
   const all = list.length && list.every(w => UI.bk.sel[w.id]);
@@ -10413,7 +10453,7 @@ function faView(all) {
     <select data-in="faSort" style="width:auto;max-width:45%" aria-label="Sort indie stars by">${FA_SORTS().map(([k, l]) => `<option value="${k}" ${s === k ? 'selected' : ''}>${l}</option>`).join('')}</select>${revBtn('fa', 'indie star')}</div>
   ${divs.length > 1 ? `<div class="filters">${[['all', 'All'], ...divs.map(d => [d, d])].map(([k, l]) => `<button class="${dv === k ? 'on' : ''}" data-act="faDiv" data-id="${esc(k)}">${l}</button>`).join('')}</div>` : ''}
   <div class="small muted" style="margin-bottom:8px">${list.length} of ${all.length} indie stars</div>` : ''}
-  <div class="list">${list.map(w => ind ? wItem(w, 'openW', ix(w)) : wItem(w, 'negotiate', extra(w))).join('') || `<div class="empty">${all.length ? 'Nobody matches.' : 'No indie stars right now.'}</div>`}</div><button class="btn block" style="margin-top:12px" data-act="createW">+ Create a wrestler</button>`;
+  <div class="list">${pageList('fa', list, w => ind ? wItem(w, 'openW', ix(w)) : wItem(w, 'negotiate', extra(w))) || `<div class="empty">${all.length ? 'Nobody matches.' : 'No indie stars right now.'}</div>`}</div><button class="btn block" style="margin-top:12px" data-act="createW">+ Create a wrestler</button>`;
 }
 // personnel: what matters is the mic, charisma and who they look after
 function nwLine(w) {
@@ -10449,7 +10489,8 @@ function warmFaces() {
   const step = d => { if (G !== g) return; while (i < list.length && d.timeRemaining() > 2) { try { const u = faceURL(list[i++], true), im = new Image(); im.decoding = 'async'; im.src = u; } catch (e) { } } if (i < list.length) idle(step); };
   idle(step);
 }
-function render() {
+function render() { return withContenders(renderRaw); }
+function renderRaw() {
   if (G && faceWarmG !== G) setTimeout(warmFaces, 1500);
   if (UI.bootLoad) { root.innerHTML = '<main tabindex="-1"><div class="boot-load" role="status">Loading your game…</div></main>'; return; }
   try { mvBar(); } catch (e) {}
@@ -10494,7 +10535,7 @@ function render() {
   // the week strip: keep the show being booked in view
   const chip = root.querySelector('.wk-chip.on'), strip = chip?.parentElement;
   if (chip && strip.scrollWidth > strip.clientWidth) strip.scrollLeft = Math.max(0, chip.offsetLeft - strip.offsetLeft - (strip.clientWidth - chip.offsetWidth) / 2);
-  tutMark(); bdTabView();
+  tutMark(); bdTabView(); pageWatch();
   a11yAfter(fk);
   MUSIC.sync();
 }
@@ -11398,7 +11439,7 @@ function viewRoster() {
   ${f === 'teams' ? `<button class="item" style="margin-bottom:10px" data-act="goTeams"><div class="av" style="width:36px;height:36px;font-size:15px;background:var(--card2)">👥</div><div class="main"><div class="t">Build and edit teams</div><div class="d">Tag teams and factions now live in Office → Teams</div></div></button>` : ''}
   <div class="small muted" style="margin-bottom:8px">${list.length} of ${signed().length - nNW} wrestlers${CON() && MON() ? ` · payroll ${money(sum(signed().map(w => w.contract.salary)))}/wk` : ''}</div>
   ${bkHead('roster', list)}
-  <div class="list">${list.map(w => bkItem('roster', w)).join('') || (signed().length ? '<div class="empty">Nobody matches.</div>' : `<div class="empty">Your roster is empty. Build, import or grab one from Community.${lib().length ? `<br><button class="btn" style="margin-top:8px" data-act="library">📚 Add from my library (${lib().length})</button>` : ''}</div>`)}</div>${bkBar('roster')}`;
+  <div class="list">${pageList('roster', list, w => bkItem('roster', w)) || (signed().length ? '<div class="empty">Nobody matches.</div>' : `<div class="empty">Your roster is empty. Build, import or grab one from Community.${lib().length ? `<br><button class="btn" style="margin-top:8px" data-act="library">📚 Add from my library (${lib().length})</button>` : ''}</div>`)}</div>${bkBar('roster')}`;
 }
 
 // ---------- stories ----------
@@ -11666,8 +11707,8 @@ function viewOffice() {
   ${t === 'medical' ? medView() : ''}
   ${t === 'locker' ? lockerView() : ''}
   ${t === 'rivals' ? rivalsView() : ''}
-  ${t === 'contracts' && !CON() ? `<div class="small muted" style="margin-bottom:8px">Contracts are off. Tap someone to release them.</div>${ctTools(signed())}${bkHead('ct', ctView(signed()))}<div class="list">${ctView(signed()).map(w => bkItem('ct', w, 'negotiate', 'tap to release')).join('') || '<div class="empty">Nobody matches.</div>'}</div>${bkBar('ct')}` : ''}
-  ${t === 'contracts' && CON() ? `<div class="small muted" style="margin-bottom:8px">Talks open ${TALKS_OPEN} weeks before a deal ends. Rivals call in the last 8.</div>${ctTools(exp)}${bkHead('ct', ctView(exp))}<div class="list">${ctView(exp).map(w => bkItem('ct', w, 'negotiate', `<b>${money(w.contract.salary)}</b>/wk · ${lenLabel(w.contract.weeks)} left${w.contract.weeks <= TALKS_OPEN ? ' · <b>talks open</b>' : ''}`)).join('') || '<div class="empty">Nobody matches.</div>'}</div>${bkBar('ct')}` : ''}
+  ${t === 'contracts' && !CON() ? `<div class="small muted" style="margin-bottom:8px">Contracts are off. Tap someone to release them.</div>${ctTools(signed())}${bkHead('ct', ctView(signed()))}<div class="list">${pageList('ct', ctView(signed()), w => bkItem('ct', w, 'negotiate', 'tap to release')) || '<div class="empty">Nobody matches.</div>'}</div>${bkBar('ct')}` : ''}
+  ${t === 'contracts' && CON() ? `<div class="small muted" style="margin-bottom:8px">Talks open ${TALKS_OPEN} weeks before a deal ends. Rivals call in the last 8.</div>${ctTools(exp)}${bkHead('ct', ctView(exp))}<div class="list">${pageList('ct2', ctView(exp), w => bkItem('ct', w, 'negotiate', `<b>${money(w.contract.salary)}</b>/wk · ${lenLabel(w.contract.weeks)} left${w.contract.weeks <= TALKS_OPEN ? ' · <b>talks open</b>' : ''}`)) || '<div class="empty">Nobody matches.</div>'}</div>${bkBar('ct')}` : ''}
   ${t === 'fa' ? faView(fa) : ''}
   ${t === 'titles' ? `<div class="seg-ctl" style="margin:0 0 10px" role="group" aria-label="Belts or trophies"><button class="${UI.ttab === 'prizes' ? '' : 'on'}" aria-pressed="${UI.ttab !== 'prizes'}" data-act="tTab" data-id="belts">${ic('crown')} Belts <span class="cnt">${G.titles.length}</span></button><button class="${UI.ttab === 'prizes' ? 'on' : ''}" aria-pressed="${UI.ttab === 'prizes'}" data-act="tTab" data-id="prizes">${ic('trophy')} Awards &amp; Prizes <span class="cnt">${(G.prizes || []).length}</span></button></div>` : ''}
   ${t === 'titles' && UI.ttab === 'prizes' ? prizesView() : ''}
@@ -14501,6 +14542,7 @@ const A = {
     el.classList.toggle('bk-on', on); el.setAttribute('aria-checked', on); ck.textContent = on ? '✓' : '';
     const t = document.createElement('div'); t.innerHTML = bkBar(UI.bk.pg) + bkHead(UI.bk.pg, bkShown(UI.bk.pg));
     bar.replaceWith(t.querySelector('.bk-bar')); hd.replaceWith(t.querySelector('.bk-head')); },
+  pgMore(k) { const st = UI.pg?.[k]; if (!st) return; st.n += PAGE * 2; render(); },
   bkAll(pg) { if (!bkOn(pg)) return; const l = bkShown(pg), all = l.length && l.every(w => UI.bk.sel[w.id]); for (const w of l) if (all) delete UI.bk.sel[w.id]; else UI.bk.sel[w.id] = 1; render(); },
   bkAct(k) { if (!bkWs().length) return toast('Tick some wrestlers first.'); openModal({ type: 'bulk', k }); },
   bkDo(code) {
@@ -18137,7 +18179,8 @@ const ASKS = {
     yes(w, b) { if (mediaWhyNot(w, 'movie') && !/popularity/.test(mediaWhyNot(w, 'movie'))) return `${w.name} can't go right now.`; remember(w, 8, 'You let me do the movie'); w.morale = clamp(w.morale + 6, 0, 100); textFrom(w, pick(['Thank you! I won\'t forget this. See you in a few weeks.', 'You\'re the best. I\'ll bring you back an autograph from the lead.'])); return sendAway(w, 'movie', { wks: clamp(+b || 8, 4, 12), m: 1.2 }); } }
 };
 const persLead = w => (w.mem || []).some(m => m.v <= -10 && G.week - m.wk <= 26) ? pick(['Last time you made me a promise you didn\'t keep. ', 'You let me down last time, so this is your chance to fix it. ']) : w.trust >= 72 ? pick(['You\'ve always looked after me, so I\'ll ask straight. ', 'You\'ve been good to me. One favour: ']) : w.trust < 30 ? pick(['I\'ll be honest, I don\'t trust you much. ', 'Not sure you\'ll listen, but here goes. ']) : '';
-function newAsk() {
+function newAsk() { return withContenders(newAskRaw); }
+function newAskRaw() {
   const opts = [];
   for (const w of signed().filter(w => !w.loan && !w.injury && !w.away && !openAsk(w))) for (const [k, A] of Object.entries(ASKS)) { try { if (A.who(w)) opts.push([w, k]); } catch (e) { } }
   if (!opts.length) return;
@@ -18790,7 +18833,7 @@ function persMix(a, b) {
 }
 const bondHash = (a, b) => { let h = 7; for (const ch of [a.id, b.id].sort().join('~')) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return h; };
 const bondSeed = (a, b) => (bondHash(a, b) % 25) - 12 + persMix(a, b);
-let BOND_QUIET = false, BIX = null; // index: 'idA|idB' → entry, rebuilt when G or the list changes
+let BOND_QUIET = false, BIX = null, BADJ = null; // index: 'idA|idB' → entry, rebuilt when G or the list changes
 const bondKey = (x, y) => x < y ? x + '|' + y : y + '|' + x;
 function bondIdx() {
   if (!Array.isArray(G.bonds)) G.bonds = [];
@@ -18804,7 +18847,7 @@ const bondMine = w => !!w?.contract && !w.loan && !w.retired;
 function bondAdd(a, b, d, why) {
   if (!bondMine(a) || !bondMine(b) || a.id === b.id || !d) return 0;
   let e = bondGet(a, b);
-  if (!e) { const [x, y] = [a.id, b.id].sort(); e = { a: x, b: y, v: bondSeed(a, b), wk: G.week }; G.bonds.push(e); bondIdx().set(bondKey(x, y), e); BIX.n = G.bonds.length; }
+  if (!e) { const [x, y] = [a.id, b.id].sort(); e = { a: x, b: y, v: bondSeed(a, b), wk: G.week }; const m = bondIdx(); G.bonds.push(e); m.set(bondKey(x, y), e); BIX.n = G.bonds.length; }
   const was = bondLvOf(e.v).k;
   e.v = Math.round(clamp(e.v + d, -100, 100) * 10) / 10; e.wk = G.week;
   if (why && Math.abs(d) >= 2.5) { e.why = String(why).slice(0, 60); e.ws = Math.sign(d); }
@@ -18818,9 +18861,10 @@ function bondAdd(a, b, d, why) {
 }
 // the people someone has strong feelings about, strongest first
 function bondsOf(w, n = 8) {
-  const out = [];
-  for (const e of Array.isArray(G.bonds) ? G.bonds : []) {
-    if (e.a !== w.id && e.b !== w.id) continue;
+  const out = [], L = Array.isArray(G.bonds) ? G.bonds : [];
+  // per-person index, rebuilt only when the list itself changes (entries are shared, so their values stay live)
+  if (!BADJ || BADJ.list !== L || BADJ.n !== L.length) { BADJ = { list: L, n: L.length, m: new Map() }; for (const e of L) for (const id of [e.a, e.b]) { let r = BADJ.m.get(id); if (!r) BADJ.m.set(id, r = []); r.push(e); } }
+  for (const e of BADJ.m.get(w.id) || []) {
     const o = W(e.a === w.id ? e.b : e.a); if (!bondMine(o) || Math.abs(e.v) < 25) continue;
     out.push([o, e]);
   }
@@ -18903,6 +18947,8 @@ function bondsAfterMatch(seg, res, ctx) {
 // a refused finish costs the one who refused, with the room and with the person they were meant to put over
 function bondRefused(w, was) { attAdd(w, -8); for (const x of was) bondAdd(x, w, -12, `${lastName(w)} refused to lose to ${lastName(x)}`); }
 // ---- each week ----
+// a random item that passes the test: tries random picks first, so a 2,000-person roster doesn't filter itself 2,000 times
+function pickWhere(arr, ok) { for (let t = 0; t < 40 && arr.length; t++) { const x = arr[Math.floor(Math.random() * arr.length)]; if (ok(x)) return x; } return pick(arr.filter(ok)); }
 function ensureBonds() {
   if (Array.isArray(G.bonds) && G.bondsOn) return;
   G.bonds = Array.isArray(G.bonds) ? G.bonds : []; G.bondsOn = 1;
@@ -18910,8 +18956,8 @@ function ensureBonds() {
   const s = shuffle(signed().filter(bondMine));
   BOND_QUIET = true;
   for (const a of s) {
-    if (Math.random() < .7) { const b = pick(s.filter(x => x !== a && (x.style === a.style || x.align === a.align || x.age - a.age < 4))); if (b && !bondGet(a, b)) bondAdd(a, b, rint(30, 70), pick(['Came up together on the indies', 'Travel buddies for years', 'Trained at the same school', 'Old tag partners'])); }
-    if (Math.random() < .35) { const b = pick(s.filter(x => x !== a)); if (b && !bondGet(a, b)) bondAdd(a, b, -rint(30, 70), pick(['Bad blood from another company', 'An old real-life falling out', 'Never got along', 'Fell out over a finish years ago'])); }
+    if (Math.random() < .7) { const b = pickWhere(s, x => x !== a && (x.style === a.style || x.align === a.align || x.age - a.age < 4)); if (b && !bondGet(a, b)) bondAdd(a, b, rint(30, 70), pick(['Came up together on the indies', 'Travel buddies for years', 'Trained at the same school', 'Old tag partners'])); }
+    if (Math.random() < .35) { const b = pickWhere(s, x => x !== a); if (b && !bondGet(a, b)) bondAdd(a, b, -rint(30, 70), pick(['Bad blood from another company', 'An old real-life falling out', 'Never got along', 'Fell out over a finish years ago'])); }
   }
   BOND_QUIET = false;
   for (const e of G.bonds) { e.wk = G.week; if (bondLvOf(e.v).k === 'best' || bondLvOf(e.v).k === 'heat') e.said = G.week; }
@@ -22168,7 +22214,7 @@ const MUSIC = (() => {
 document.addEventListener('visibilitychange', () => MUSIC.sync());
 
 // ---------- crash safety ----------
-const VERSION = '1.9.161';
+const VERSION = '1.9.162';
 const SUBREDDIT = 'https://www.reddit.com/r/BookItSim/'; // the player community on Reddit
 const subBtn = (cls = 'btn block') => `<a class="${cls}" href="${SUBREDDIT}" target="_blank" rel="noopener noreferrer" data-act="subreddit">${ic('message')} Join r/BookItSim on Reddit</a>`;
 const WHATS_NEW = [
