@@ -2326,6 +2326,22 @@ function rivalFromPack(pk) {
   if (skipped.length) news(`${ic('alert')} ${skipped.length} from "${p.title || r.name}" ${skipped.length > 1 ? 'were' : 'was'} left out of ${r.name} because they already work for another company in this world: ${clashTxt(skipped, 30)}.`, 'contract');
   return { r, skipped };
 }
+// a TEW company's brands become its weekly shows, each with its own roster (the brand split). People with no brand work every show.
+function tewBrands(pk) {
+  const bs = (pk.brands || []).slice(0, MAX_SHOWS); if (bs.length < 2) return '';
+  const main = SHOWS()[0], days = new Set();
+  const dayOf = b => Number.isInteger(b.day) && !days.has(b.day) ? b.day : [0, 4, 1, 2, 3, 5, 6].find(d => !days.has(d));
+  G.shows = bs.map((b, i) => { const d = dayOf(b); days.add(d); const name = b.show || b.name;
+    if (i === 0) { main.name = name; main.day = d; return main; } return { id: uid(), name, day: d, ran: 0, card: [], future: {}, wk: G.week }; });
+  if (G.showId === main.id) { G.promo.show = main.name; G.promo.day = main.day; }
+  G.split = true;
+  const byName = new Map(bs.map((b, i) => [b.name.toLowerCase(), G.shows[i].id]));
+  let shared = 0;
+  for (const w of signed()) { const id = byName.get(String(pk.brandOf?.[nameKey(w.name)] || '').toLowerCase()); if (id) { w.brand = id; delete w.both; } else { w.brand = main.id; w.both = true; shared++; } }
+  for (const t of G.titles) { const id = byName.get(String(pk.titleBrand?.[t.name.toLowerCase()] || '').toLowerCase()); const h = W(t.holder[0]); t.brand = id || (h && !h.both ? brandOf(h) : ''); }
+  news(`📺 ${G.promo.name}'s brands came across from the mod: ${G.shows.map(x => x.name).join(', ')}. Each has its own roster${shared ? `, and ${shared} with no brand work every show` : ''}. Change it in Office → Brands.`, 'office');
+  return `${G.shows.length} brands with their own rosters.`;
+}
 // a TEW company's big events become the 12-month calendar (an empty month is TV only)
 function tewEvents(months) {
   G.settings.bigMode = 'month'; G.bigMonths = cleanMonths(months); G.bigEvents = monthNames(G.bigMonths); G.ppvSig = (G.ppvSig || []).filter(x => G.bigEvents.includes(x.name)); G.future = {};
@@ -2340,7 +2356,7 @@ function tewMoreApply(more) {
   return [n ? `${n} rival compan${n > 1 ? 'ies' : 'y'} added.` : '', full ? `${full} didn't fit (a world holds ${RIV_CAP} rivals).` : '', ind ? `${ind.added} indie stars added.` : ''].filter(Boolean).join(' ');
 }
 // at New game: a big company starts as a Major promotion, so its payroll fits
-function tewSize(z) { const P = TEWA && window.BKTEW?.plan(TEWA, z.tew?.pick || {}, false), n = P?.mine ? P.mine.ids.size : 0; z.budget = n > 40 ? 'major' : n > 22 ? 'easy' : 'normal'; }
+function tewSize(z) { if (TEWA && !z.m0set) z.m0 = TEWA.startMonth || 1; const P = TEWA && window.BKTEW?.plan(TEWA, z.tew?.pick || {}, false), n = P?.mine ? P.mine.ids.size : 0; z.budget = n > 40 ? 'major' : n > 22 ? 'easy' : 'normal'; }
 // a new game built from a TEW mod: your company replaces the blank roster, then its rivals and indie stars join the world
 function wizTew(z, pack, more) {
   const deep = !!z.tew?.deep;
@@ -2351,7 +2367,9 @@ function wizTew(z, pack, more) {
   G.promo.day = +z.day || 0; if (safeColor(z.color)) G.promo.color = z.color;
   if (more.rivals.length) { G.rivals = []; G.rivalPromos = []; G.wseed = 1; } // the mod's companies are the world: no made-up rivals
   const r = importPack(pack, 'replace'), said = [`${r.added} wrestlers`];
+  if (+z.m0 > 1) G.settings.wk0 = wk0For(+z.m0 - 1, 1); // the month the mod starts in
   if (pack.events?.some(Boolean)) said.push(tewEvents(pack.events));
+  if (pack.brands?.length) said.push(tewBrands(pack));
   const extra = tewMoreApply(more); if (extra) said.push(extra);
   ensureRivals();
   G.todos = [
@@ -2802,7 +2820,7 @@ const onEv = () => !!G && G.showId === EV;
 const evOf = c => (c.bigShow && typeof c.bigShow === 'object' ? c.bigShow : (c.bigShow = { ran: 0 }));
 const bigDayOf = st => +st?.bigDay === 5 ? 5 : 6;
 const bigDay = () => bigDayOf(G?.settings);
-const mkAt = (wk, day) => { const d = new Date(BASE + ((wk - 1) * 7 + day) * 864e5); return d.getUTCFullYear() * 12 + d.getUTCMonth(); };
+const mkAt = (wk, day) => { const d = new Date(BASE() + ((wk - 1) * 7 + day) * 864e5); return d.getUTCFullYear() * 12 + d.getUTCMonth(); };
 const monthMode = (months, st) => st?.bigMode === 'month' && (months || []).some(Boolean);
 // by month: the last weekend of a named month; otherwise every few weeks
 // Menu → Settings → Calendar: which weekend of the month (first, middle = the 15th to 21st, or last), go-home shows on big event weeks, and how far ahead you can book
@@ -2811,7 +2829,7 @@ const goHomeOn = (st = G?.settings) => st?.goHome !== false;
 const AHEAD = () => [8, 16, 26].includes(+G?.settings?.ahead) ? +G.settings.ahead : 16;
 const bigWkOf = (months, wk, st = G.settings) => { const bd = bigDayOf(st); if (monthMode(months, st)) { const k = mkAt(wk, bd); if (!months[k % 12]) return false; const at = bigWkdOf(st);
     if (at === 'first') return mkAt(wk - 1, bd) !== k;
-    if (at === 'mid') { const dd = new Date(BASE + ((wk - 1) * 7 + bd) * 864e5).getUTCDate(); return dd >= 15 && dd <= 21; }
+    if (at === 'mid') { const dd = new Date(BASE() + ((wk - 1) * 7 + bd) * 864e5).getUTCDate(); return dd >= 15 && dd <= 21; }
     return mkAt(wk + 1, bd) !== k; } return wk % (st?.bigEvery || 4) === 0; };
 const bigWk = wk => bigWkOf(G.bigMonths, wk);
 const bigNameOf = (c, wk) => { const st = G.settings; if (monthMode(c.bigMonths, st)) return c.bigMonths[mkAt(wk, bigDay()) % 12] || 'Big Event'; const i = Math.max(0, Math.floor(wk / st.bigEvery) - 1), l = c.bigEvents || []; return l.length ? l[i % l.length] : `Big Event ${i + 1}`; };
@@ -5602,19 +5620,27 @@ const BR = {
 HINTS.push([/lacks star power/, 'Needs bigger stars'], [/wasted early/, 'Star booked too early'], [/match tonight/, 'Repeat gimmick'], [/seen this match/, 'Overdone match'], [/Back-to-back/, 'Two talk segments in a row'], [/worn out/, 'Too many brutal matches'], [/close every show/, 'Overexposed'], [/together every week/, 'Overexposed pairing']);
 // the calendar: week 1 is the first Monday of the promotion's first year
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-const BASE = Date.UTC(2027, 0, 4);
+const BASE0 = Date.UTC(2027, 0, 4); // week 1 of a world that starts in January
+// G.settings.wk0 moves the whole calendar forward that many weeks, so a world can start in (or be moved to) any month
+const wk0 = () => { const k = Math.round(+(G?.settings?.wk0) || 0); return k > 0 && k < 53 ? k : 0; };
+const BASE = () => BASE0 + wk0() * 7 * 864e5;
+// the shift that puts week wk in the first week of month m (0-11), as close to the current shift as it can be
+function wk0For(m, wk = 1) { let best = null; const mo = k => new Date(BASE0 + (k + wk - 1) * 7 * 864e5).getUTCMonth();
+  for (let k = 0; k < 53; k++) { if (mo(k) !== m || (k > 0 && mo(k - 1) === m)) continue; /* the first week of that month, so its big event is still ahead */ if (best == null || Math.abs(k - wk0()) < Math.abs(best - wk0())) best = k; } return best ?? 0; }
 // the night a week's show airs: a big event moves the main show's slot to the weekend
 const showDay = wk => onEv() ? bigDay() : (G?.promo?.day || 0);
-const dateOf = wk => new Date(BASE + ((wk - 1) * 7 + showDay(wk)) * 864e5);
+const dateOf = wk => new Date(BASE() + ((wk - 1) * 7 + showDay(wk)) * 864e5);
 const monthKey = wk => { const d = dateOf(wk); return d.getUTCFullYear() * 12 + d.getUTCMonth(); };
 // a starting year (G.settings.yr0, e.g. 2001) only changes the labels: Year 1 reads 2001, Year 2 reads 2002
 const yr0 = () => { const y = Math.round(+(G?.settings?.yr0) || 0); return y >= 1900 && y <= 2200 ? y : 0; };
 const yrName = n => yr0() ? String(yr0() + (+n || 1) - 1) : `Year ${n}`;
+// a month picker for where the calendar starts (1-12)
+const m0Pick = (attr, v) => `<select ${attr}>${MONTHS.map((m, i) => `<option value="${i + 1}" ${+v === i + 1 ? 'selected' : ''}>${m}</option>`).join('')}</select>`;
 const yrIdx = wk => dateOf(wk).getUTCFullYear() - 2026; // the calendar year a week falls in, 1 = the first year
 const monthLabel = k => `${MONTHS[k % 12]} · ${yrName(Math.floor(k / 12) - 2026)}`;
 const dayLabel = wk => { const d = dateOf(wk); return `${MONTHS[d.getUTCMonth()].slice(0, 3)} ${d.getUTCDate()}`; };
 // the date of the last show in each month of a year, for the by-month big event rows
-function monthEnds(day, yr) { const out = []; for (let w = 1; w < 60 * (yr - 2026) + 60; w++) { const d = new Date(BASE + ((w - 1) * 7 + (day || 0)) * 864e5); if (d.getUTCFullYear() === yr) out[d.getUTCMonth()] = d; else if (d.getUTCFullYear() > yr) break; } return out; }
+function monthEnds(day, yr) { const out = []; for (let w = 1; w < 60 * (yr - 2026) + 60; w++) { const d = new Date(BASE() + ((w - 1) * 7 + (day || 0)) * 864e5); if (d.getUTCFullYear() === yr) out[d.getUTCMonth()] = d; else if (d.getUTCFullYear() > yr) break; } return out; }
 // each named month can carry its signature match right under its name; sig(i, name) draws the picker
 const monthRows = (vals, attr, day, yr, sig) => { const ds = monthEnds(day, yr); return `<div class="card mo-rows">${MONTHS.map((m, i) => `<div class="row mo-row"><div class="mo-l"><b class="${vals[i] ? 'on' : ''}">${m.slice(0, 3)}</b><div class="tiny muted">${ds[i] ? m.slice(0, 3) + ' ' + ds[i].getUTCDate() : ''}</div></div><div class="mo-r"><input type="text" ${attr} data-i="${i}" data-was="${esc(vals[i] || '')}" value="${esc(vals[i] || '')}" maxlength="40" placeholder="No big event, TV only" aria-label="${m} big event"></div><div class="mo-sig">${vals[i] && sig ? sig(i, vals[i]) : ''}</div></div>`).join('')}</div>`; };
 const sigSelects = (n, attr) => { const sg = sigFor(n) || {}, so = (v, cur, l) => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${esc(l)}</option>`;
@@ -11156,7 +11182,7 @@ function rivalChips(w) {
 }
 // one day on the calendar: the show tiles for that night, plus rival big events and holidays when they're switched on
 function dayCell(t, tile, cs) {
-  const off = Math.round((t - BASE) / DAY_MS), w = Math.floor(off / 7) + 1, day = ((off % 7) + 7) % 7, n = new Date(t).getUTCDate();
+  const off = Math.round((t - BASE()) / DAY_MS), w = Math.floor(off / 7) + 1, day = ((off % 7) + 7) % 7, n = new Date(t).getUTCDate();
   const wid = onEv() ? mainShowId() : G.showId, night = onEv() ? +(SHOWS()[0]?.day) || 0 : +G.promo.day || 0;
   const weekly = !bigWk(w) || goHomeOn();
   const ts = [];
@@ -11183,14 +11209,14 @@ function monthGrid(mk, wk, tile) {
 }
 // "This week" size: one row, Monday (or Sunday) to Sunday (or Saturday)
 function weekGrid(w, tile) {
-  const cs = CAL(), t0 = BASE + ((w - 1) * 7 - (cs.start === 'sun' ? 1 : 0)) * DAY_MS;
+  const cs = CAL(), t0 = BASE() + ((w - 1) * 7 - (cs.start === 'sun' ? 1 : 0)) * DAY_MS;
   return `${calHead(cs)}<div class="mg">${Array.from({ length: 7 }, (_, i) => dayCell(t0 + i * DAY_MS, tile, cs)).join('')}</div>`;
 }
-const weekSpan = (w, cs = CAL()) => { const t0 = BASE + ((w - 1) * 7 - (cs.start === 'sun' ? 1 : 0)) * DAY_MS, f = t => new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }); return `${f(t0)} – ${f(t0 + 6 * DAY_MS)}`; };
+const weekSpan = (w, cs = CAL()) => { const t0 = BASE() + ((w - 1) * 7 - (cs.start === 'sun' ? 1 : 0)) * DAY_MS, f = t => new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }); return `${f(t0)} – ${f(t0 + 6 * DAY_MS)}`; };
 // the countdown above the calendar: tap it to open the big event
 function bigCountdown() {
   const nb = nextBig(); if (!nb || nb < G.week) return '';
-  const left = nb - G.week, ms = ppvMatches(nb).length, d = new Date(BASE + ((nb - 1) * 7 + bigDay()) * DAY_MS).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
+  const left = nb - G.week, ms = ppvMatches(nb).length, d = new Date(BASE() + ((nb - 1) * 7 + bigDay()) * DAY_MS).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
   return `<button class="cal-cd" data-act="bookBig" data-id="${nb}"><span class="cal-cd-n">${left ? left : '🎆'}</span><span class="sp"><b>${esc(bigName(nb))}</b> ${left ? `in ${left} week${left === 1 ? '' : 's'}` : 'is this week'}<span class="tiny muted"> · ${d} · ${ms ? ms + ' match' + (ms === 1 ? '' : 'es') + ' announced' : 'nothing announced yet'}</span></span><span class="cal-cd-go">${onEv() ? '' : 'Open ›'}</span></button>`;
 }
 // the TV special line on a weekly show's card: book it, see it, or see when the next one is allowed
@@ -11222,7 +11248,7 @@ function viewBookCard() {
     const cls = ['cal-t', me && w === wk ? 'sel' : '', me && w === G.week ? 'now' : '', w < G.week ? 'past' : '', ev ? 'big' : ''].join(' ');
     const status = w < 1 ? '' : h ? `<span class="cal-r">${h.rating}</span>` : w === G.week && me ? '<span class="cal-now">TONIGHT</span>' : w < G.week || (w === G.week && ran) ? '<span class="muted">—</span>' : cnt ? `<span class="cal-c">${cnt} booked</span>` : '<span class="cal-e">open</span>';
     const say = w < 1 ? '' : h ? 'rated ' + h.rating : w === G.week && me ? 'tonight' : w < G.week ? 'no show' : cnt ? cnt + ' booked' : 'open';
-    const d = new Date(BASE + ((w - 1) * 7 + (ev ? bigDay() : me ? +G.promo.day || 0 : +x.day || 0)) * 864e5);
+    const d = new Date(BASE() + ((w - 1) * 7 + (ev ? bigDay() : me ? +G.promo.day || 0 : +x.day || 0)) * 864e5);
     const lab = `${ev ? bigName(w) : me ? G.promo.show : x.name}, ${d.toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' })}${say ? ', ' + say : ''}`;
     return `<button class="${cls}" ${me ? `data-act="selWeek" data-id="${w}"` : `data-act="calGo" data-id="${esc(sid + '|' + w)}"`} aria-label="${esc(lab)}" aria-pressed="${me && w === wk}" ${w < 1 || w > G.week + AHEAD() ? 'disabled' : ''}>
       <span class="cal-n">${CAL().dates === 'week' ? 'W' + w : d.getUTCDate()}</span>
@@ -11764,6 +11790,8 @@ function setupView() {
     ${spOnly() ? `<div class="tiny muted" style="margin:-4px 0 12px">${SP_HELP} Your specials are your big events below.${signed().length ? ' Anyone already under contract stays until the deal ends, paid for each special they work.' : ''}</div>` : ''}
     ${spOnly() ? '' : `<label class="f"><span>${manyShows() ? 'Name of the show you are booking' : 'Weekly show name'}</span><input type="text" data-in="showName" value="${esc(G.promo.show)}" maxlength="40"></label>`}
     <div class="sec">Calendar</div>
+    <label class="f"><span>This week is in</span>${m0Pick('data-in="wkMonth" aria-label="The month this week is in"', dateOf(G.week).getUTCMonth() + 1)}</label>
+    <div class="tiny muted" style="margin:-4px 0 12px">Moves the whole calendar, so this week falls in that month and the big events follow their months from here. Pick the month your world is really in.</div>
     <label class="f"><span>Starting year <span class="muted">(optional)</span></span><input type="number" data-in="yr0" value="${yr0() || ''}" min="1900" max="2200" step="1" inputmode="numeric" placeholder="Empty: Year 1, Year 2..."></label>
     <div class="tiny muted" style="margin:-4px 0 12px">For a world set in the past, like 2001. The first year of this world reads as that year, and debut dates use it.${multi() ? ' Every company in this world shares it.' : ''}</div>
     ${spOnly() ? '' : `<button class="btn block" style="margin-bottom:10px" data-act="shows">📺 ${manyShows() ? `Weekly shows and brands (${SHOWS().length})` : 'Add another weekly show or brand'}</button>`}
@@ -16209,7 +16237,7 @@ function makeWorld(withMine) {
   // the world's history comes along: the biggest retired legends (still retired) and the Hall of Fame by name
   const leg = G.wrestlers.filter(w => w.retired && !isNW(w) && (Math.max(w.pop, +w.rpop || 0) >= 50 || w.hof || w.rip)).sort((a, b) => !!b.hof - !!a.hof || b.pop - a.pop).slice(0, 20).map(worldW);
   const hof = hofList().slice(-60).map(e => ({ id: e.id, nm: e.nm, co: e.co || G.promo.name, rec: e.rec || '' }));
-  return { wv: WORLD_V, cos, fa, every: st.bigEvery, mode: st.bigMode, cal: { day: bigDayOf(st), wkd: bigWkdOf(st), home: goHomeOn(st) }, ...(yr0() ? { yr0: yr0() } : {}), ...(leg.length ? { leg } : {}), ...(hof.length ? { hof } : {}) };
+  return { wv: WORLD_V, cos, fa, every: st.bigEvery, mode: st.bigMode, cal: { day: bigDayOf(st), wkd: bigWkdOf(st), home: goHomeOn(st) }, ...(yr0() ? { yr0: yr0() } : {}), ...(wk0() ? { wk0: wk0() } : {}), ...(leg.length ? { leg } : {}), ...(hof.length ? { hof } : {}) };
 }
 function worldSummary(wd) {
   return { cos: wd.cos.slice(0, 10).map(c => [String(c.name).slice(0, 40), tierOf(c), c.roster.length, String(c.roster.find(w => w.id === c.titles?.find(t => !t.mid && !t.div)?.holder[0])?.name || '').slice(0, 40)]), fa: wd.fa.length, n: sum(wd.cos.map(c => c.roster.length)) + wd.fa.length };
@@ -16264,7 +16292,7 @@ function cleanWorld(raw) {
   if (!cos.length) throw 0;
   const cal = raw.cal && typeof raw.cal === 'object' ? { day: bigDayOf({ bigDay: raw.cal.day }), wkd: bigWkdOf({ bigWkd: raw.cal.wkd }), home: raw.cal.home !== false } : null;
   const leg = legs.slice(0, 20).map(fixW); leg.forEach(w => { for (const k of ['rival', 'rWeeks', 'rSal', 'rIndie', 'rDates', 'bi', 'both']) delete w[k]; if (w.hof != null) w.hof = 0; });
-  return { cos, fa: free.slice(0, 80).map(fixW), every: [3, 4, 5, 6, 8].includes(+raw.every) ? +raw.every : 4, ...(cal ? { cal } : {}), ...(+raw.yr0 >= 1900 && +raw.yr0 <= 2200 ? { yr0: Math.round(+raw.yr0) } : {}), ...(leg.length ? { leg } : {}), ...(hofW.length ? { hof: hofW } : {}) };
+  return { cos, fa: free.slice(0, 80).map(fixW), every: [3, 4, 5, 6, 8].includes(+raw.every) ? +raw.every : 4, ...(cal ? { cal } : {}), ...(+raw.yr0 >= 1900 && +raw.yr0 <= 2200 ? { yr0: Math.round(+raw.yr0) } : {}), ...(+raw.wk0 > 0 && +raw.wk0 < 53 ? { wk0: Math.round(+raw.wk0) } : {}), ...(leg.length ? { leg } : {}), ...(hofW.length ? { hof: hofW } : {}) };
 }
 // ---------- Story Mode: the BookIt Universe ----------
 // Six companies in one hand-made world. Every wrestler, belt and past champion is original.
@@ -16807,6 +16835,7 @@ function applyWorld(z) {
   G.rivalPromos = cos.map(c => { liven(c); setRivalChamp(c); return c; });
   G.settings.bigEvery = wd.every || G.settings.bigEvery; if (wd.mode) G.settings.bigMode = wd.mode === 'month' ? 'month' : 'weeks';
   if (wd.yr0) G.settings.yr0 = wd.yr0; // the world's starting year
+  if (wd.wk0) G.settings.wk0 = wd.wk0; // and the month it started in
   if (wd.cal) { G.settings.bigDay = wd.cal.day; G.settings.bigWkd = wd.cal.wkd; G.settings.goHome = wd.cal.home; } // the world's big event night and weekend
   syncRivals();
   startBeforeBigOne();
@@ -17562,6 +17591,10 @@ const CREATOR_ACTIONS = {
     if (tewHost() !== m) return;
     const packs = parts.map(x => { const raw = B.toPack(x.r, x.name + (x.k === 'free' ? '' : ' (from TEW)'), x.name), pack = cleanPack(raw);
       if (pack && x.k === 'mine' && Array.isArray(raw.events) && raw.events.some(Boolean)) pack.events = cleanMonths(raw.events); // the company's big events, one a month
+      if (pack && x.k === 'mine' && Array.isArray(raw.brands) && raw.brands.length >= 2) { // its brands, each a weekly show with its own roster
+        pack.brands = raw.brands.slice(0, MAX_SHOWS).map(b => ({ name: cmText(String(b.name || ''), 40), show: cmText(String(b.show || b.name || ''), 40), ...(Number.isInteger(b.day) && b.day >= 0 && b.day <= 6 ? { day: b.day } : {}) })).filter(b => b.name);
+        pack.brandOf = Object.fromEntries(raw.wrestlers.filter(w => w.brand).map(w => [nameKey(w.name), String(w.brand).slice(0, 40)]));
+        pack.titleBrand = Object.fromEntries((raw.titles || []).filter(t => t.brand).map(t => [String(t.name).toLowerCase(), String(t.brand).slice(0, 40)])); }
       return { k: x.k, pack }; }).filter(x => x.pack);
     T.busy = '';
     if (ph.left) toast(`${ph.added} photos added. ${ph.left} more didn't fit, so the least popular went without.`);
@@ -17599,7 +17632,7 @@ const CREATOR_ACTIONS = {
       if (!rivRoom()) return toast(`A world can have up to ${RIV_CAP} rival companies.`);
       const { r, skipped } = rivalFromPack(m.parsed), extra = more ? ' ' + tewMoreApply(more) : '';
       UI.tab = 'office'; UI.faTab = 'rivals'; UI.modal = { type: 'rival', id: r.id }; return commit(`${r.name} is now a rival.${skipped.length ? ` ${skipped.length} already at other companies were left out.` : ''}${extra}`);
-    } const go = () => { const r = importPack(m.parsed, m.mode), extra = (more ? ' ' + tewMoreApply(more) : '') + (m.mode === 'replace' && m.parsed.events?.some(Boolean) ? ' ' + tewEvents(m.parsed.events) : ''); UI.modal = null; UI.tab = 'roster';
+    } const go = () => { const r = importPack(m.parsed, m.mode), extra = (more ? ' ' + tewMoreApply(more) : '') + (m.mode === 'replace' && m.parsed.events?.some(Boolean) ? ' ' + tewEvents(m.parsed.events) : '') + (m.mode === 'replace' && m.parsed.brands?.length ? ' ' + tewBrands(m.parsed) : ''); UI.modal = null; UI.tab = 'roster';
       const o = MON() && CON() && m.mode !== 'free' ? weekOutlook() : null, over = o && o.net < 0 && r.added >= 5;
       if (over) { news(`${ic('alert')} Payroll is now ${money(o.payroll)} a week, more than a normal week brings in. Fit it to your budget in Office → Money.`, 'office');
         try { asstText('Payroll is over budget', `Boss, that import puts payroll at ${money(o.payroll)} a week, and a normal week brings in ${money(o.income)}. A month in the red and an investor takes over the books. Fit payroll in Office → Money${G.fans < BUDGETS.major.fans ? ', or start this roster as a Major promotion (New company → budget step), which is made for big rosters' : ''}.`); } catch (e) { } }
@@ -20252,7 +20285,7 @@ function graduate(w, onDate) {
 // w.deb is the week a rookie debuts. Everyone on the rookie roster has one, and joins the roster that week.
 // Dates are picked as a month and a year; with a starting year (Office → Setup) that reads "March 2002".
 const ROOKIE_WKS = 30;
-const wkOfMonth = (idx, mo) => Math.max(1, Math.ceil((Date.UTC(2026 + idx, mo, 1) - BASE) / 6048e5) + 1);
+const wkOfMonth = (idx, mo) => Math.max(1, Math.ceil((Date.UTC(2026 + idx, mo, 1) - BASE()) / 6048e5) + 1);
 const debName = wk => { const d = dateOf(wk), y = yrIdx(wk); return `${MONTHS[d.getUTCMonth()]}${yr0() ? ' ' : ', '}${yrName(y)}`; };
 // a sensible first date: soon for someone already good enough, otherwise after a full stint of training
 const debDefault = w => G.week + (traineeReady(w) ? 4 : Math.max(8, ROOKIE_WKS - (w.trainee || 0)));
@@ -20983,7 +21016,7 @@ const NEEDS = [
   ['Main eventers', w => overall(w) >= 70, 2], ['Faces', w => w.align === 'face', 5], ['Heels', w => w.align === 'heel', 5],
   ['High flyers', w => w.style === 'High Flyer', 1], ['Talkers (Mic 70+)', w => w.mic >= 70, 2]
 ];
-const showDate = wk => new Date(BASE + ((wk - 1) * 7 + (G?.promo?.day || 0)) * 864e5);
+const showDate = wk => new Date(BASE() + ((wk - 1) * 7 + (G?.promo?.day || 0)) * 864e5);
 
 function applyBrand(color) {
   const c = safeColor(color); const r = document.documentElement.style;
@@ -21118,7 +21151,7 @@ function wizFinish() {
   if (z.rtake && !tr) { UI.wiz = null; render(); return toast('That company is gone.'); }
   if (!host) meta.slot = z.slot;
   newGame({ name: z.name.trim() || 'My Wrestling Promotion', show: z.show.trim() || 'Weekly Warfare', difficulty: z.budget, challenge: z.challenge, roster: z.source === 'starter' ? 'starter' : 'empty', finances: z.money !== false, contracts: z.contracts !== false, shared: z.shared !== false, persona: z.persona !== false, deep: !!z.deep, via: z.rtake ? 'takeover' : z.world ? 'world' : z.quick ? 'quick' : z.source });
-  if (!host && !z.world) { const y = Math.round(+z.yr0 || 0); if (y >= 1900 && y <= 2200) G.settings.yr0 = y; }
+  if (!host && !z.world) { const y = Math.round(+z.yr0 || 0); if (y >= 1900 && y <= 2200) G.settings.yr0 = y; if (+z.m0 > 1) G.settings.wk0 = wk0For(+z.m0 - 1, 1); }
   if (host) { G.week = host.week; G.settings = host.settings; G.titles.forEach(t => { t.since = t.lastDefense = host.week; }); G.stories.forEach(s => s.start = host.week); }
   // the championships made in the setup's Titles step
   if (z.titles?.length && !(z.world && z.take) && !tr) {
@@ -21288,6 +21321,7 @@ function viewWizard() {
       ${T ? tewView(z) : `<p class="small muted" style="margin-top:0">Open a Total Extreme Wrestling mod's database (the .mdb or .db file in the mod folder). You pick the company you'll run, which companies come in as AI rivals, and whether everyone else joins as indie stars. Its titles, champions, teams and big events come too. Your files stay on this device.</p>
       <button class="btn pri block" data-act="tewOpen">${ic('upload')} Open a TEW mod</button>`}
       ${sizes}
+      ${ready ? `<label class="f" style="margin-top:12px"><span>Starting month</span>${m0Pick('data-wz="m0"', z.m0 || 1)}</label><div class="tiny muted" style="margin:-4px 0 12px">${TEWA.startMonth ? `The mod starts in ${MONTHS[TEWA.startMonth - 1]}.` : 'The mod has no start date, so it starts in January.'} Week 1 falls in this month, so you build to the right big event.</div>` : ''}
       <div class="wz-nav"><button class="btn" data-act="wzTewOut">Back</button>${T?.busy ? '' : T?.pw ? '<button class="btn pri wz-next" data-act="tewPw">Open</button>' : ready ? `<button class="btn pri wz-next" data-act="tewGo" ${Object.values(T.pick).includes('mine') ? '' : 'disabled'}>Start the game</button>` : ''}</div></div>`;
   }
   // quick setup, one decision a screen: name, size, 4 draft picks, World champion
@@ -21348,7 +21382,8 @@ function viewWizard() {
       ${(z.extra || []).length < MAX_SHOWS - 1 ? `<button class="btn block" style="margin:-2px 0 12px" data-act="wzAddShow">＋ Add another weekly show</button>` : ''}
       ${(z.extra || []).length ? `<label class="todo" style="margin-bottom:4px"><input type="checkbox" data-wz="xSplit" ${z.split ? 'checked' : ''}><span>Brand split: each show has its own roster</span></label><div class="tiny muted" style="margin-bottom:12px">${z.split ? 'Your roster is drafted between the shows, best first. Big events still use everyone.' : 'Off: everyone can work every show.'} ${z.split ? 'Every brand gets a full A show: its own crowd, TV deal and costs.' : 'Extra shows are B shows: smaller crowds, half a TV deal and their own costs.'}${z.rtake ? '' : ' Each one adds 8 picks to your roster.'}</div>` : ''}
       `}
-      ${z.add || z.world ? '' : `<label class="f"><span>Starting year <span class="muted">(optional)</span></span><input type="number" data-wz="yr0" value="${esc(z.yr0 || '')}" min="1900" max="2200" step="1" inputmode="numeric" placeholder="Empty: Year 1, Year 2..."></label><div class="tiny muted" style="margin:-4px 0 12px">For a world set in the past, like 2001. Leave it empty to count Year 1, Year 2. Change it later in Office → Setup.</div>`}
+      ${z.add || z.world ? '' : `<label class="f"><span>Starting year <span class="muted">(optional)</span></span><input type="number" data-wz="yr0" value="${esc(z.yr0 || '')}" min="1900" max="2200" step="1" inputmode="numeric" placeholder="Empty: Year 1, Year 2..."></label><div class="tiny muted" style="margin:-4px 0 12px">For a world set in the past, like 2001. Leave it empty to count Year 1, Year 2. Change it later in Office → Setup.</div>
+      <label class="f"><span>Starting month</span>${m0Pick('data-wz="m0"', z.m0 || 1)}</label><div class="tiny muted" style="margin:-4px 0 12px">Week 1 falls in this month, so the big events start from there.</div>`}
       <label class="f"><span>Company color</span><div class="swatches">${BRAND.map(c => `<button class="sw ${z.color === c ? 'on' : ''}" style="background:${c}" data-act="wzSet" data-f="color" data-id="${c}" aria-label="Color ${c}"></button>`).join('')}</div></label>
       <div class="sec">${z.sp ? 'Your specials' : 'Big events'}</div>
       ${z.add ? `<p class="small muted" style="margin-top:0">${z.mode === 'month' ? 'This world runs its big events by month.' : `This world has a big event every ${G.settings.bigEvery} weeks.`}</p>` : `<label class="f"><span>Schedule</span><div class="seg-ctl"><button class="${z.mode === 'month' ? 'on' : ''}" data-act="wzSet" data-f="mode" data-id="month">By month</button><button class="${z.mode !== 'month' ? 'on' : ''}" data-act="wzSet" data-f="mode" data-id="weeks">Every few weeks</button></div></label>
@@ -21878,6 +21913,7 @@ document.addEventListener('change', e => {
   if (el.dataset.wz && UI.wiz) {
     const z = UI.wiz, k = el.dataset.wz;
     if (k === 'slot') z.slot = +el.value;
+    else if (k === 'm0') { z.m0 = clamp(+el.value || 1, 1, 12); z.m0set = 1; }
     else if (k === 'sort') { z.sort = el.value; render(); }
     else if (k === 'champ') { const t = z.titles[+el.dataset.k]; if (!t) return; const arr = t.holder.slice(); arr[+el.dataset.i] = el.value || undefined; t.holder = arr.filter(Boolean); const ti = wzTopIx(z); if (z.story && +el.dataset.k === ti && t.holder[0]) z.story.b = t.holder[0]; render(); }
     else if (k === 'storyOn') z.story.on = el.checked;
@@ -21963,6 +21999,7 @@ document.addEventListener('change', e => {
     else if (k === 'calBox') A.calSet(el.dataset.id + '|' + el.checked);
     else if (k === 'goHome') { const on = el.checked; calMove(() => { G.settings.goHome = on; }, on ? 'Weekly shows air on big event weeks again.' : 'On big event weeks, the big event is the only show.'); }
     else if (k === 'deep') { G.settings.deep = el.checked; commit(el.checked ? 'Deep sim on. Open any wrestler to see their skills.' : 'Deep sim off: the simple six stats.'); }
+    else if (k === 'wkMonth') { const m = clamp(+el.value || 1, 1, 12) - 1; if (dateOf(G.week).getUTCMonth() === m) return; G.settings.wk0 = wk0For(m, G.week); const nb = nextBig(); commit(`It's ${MONTHS[dateOf(G.week).getUTCMonth()]} now.${nb ? ` Next big event: ${bigName(nb)}, week ${nb}.` : ''}`); }
     else if (k === 'yr0') { const y = Math.round(+el.value || 0); if (y >= 1900 && y <= 2200) G.settings.yr0 = y; else delete G.settings.yr0; commit(yr0() ? `This world starts in ${yr0()}. It's ${yrName(yrIdx(G.week))} now.` : 'Years read Year 1, Year 2...'); }
     else if (k === 'debMo' || k === 'debYr') { const w = trainees().find(x => x.id === el.dataset.id); if (w) { const cur = w.deb || G.week, mo = k === 'debMo' ? +el.value : dateOf(cur).getUTCMonth(), y = k === 'debYr' ? +el.value : Math.max(yrIdx(G.week), yrIdx(cur)); w.deb = Math.max(G.week + 1, wkOfMonth(y, mo)); commit(`${w.name} debuts in ${debName(w.deb)}.`); } }
     else if (k === 'trainFocus') { const w = W(el.dataset.id) || trainees().find(x => x.id === el.dataset.id); if (w && Object.hasOwn(FOCUS, el.value)) { w.train = el.value; delete w.trainBy; delete w.restBy; delete w.restWas; commit(`${w.name}: ${FOCUS[w.train][0].toLowerCase()} training.`); } }
@@ -22265,7 +22302,7 @@ const MUSIC = (() => {
 document.addEventListener('visibilitychange', () => MUSIC.sync());
 
 // ---------- crash safety ----------
-const VERSION = '1.9.163';
+const VERSION = '1.9.164';
 const SUBREDDIT = 'https://www.reddit.com/r/BookItSim/'; // the player community on Reddit
 const subBtn = (cls = 'btn block') => `<a class="${cls}" href="${SUBREDDIT}" target="_blank" rel="noopener noreferrer" data-act="subreddit">${ic('message')} Join r/BookItSim on Reddit</a>`;
 const WHATS_NEW = [
