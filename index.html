@@ -2345,6 +2345,13 @@ function tewView(m) {
     <div class="card" style="margin-top:12px"><div class="tiny muted">${lines.filter(Boolean).map(esc).join('<br>')}</div></div>
     <p class="tiny muted" style="margin-top:10px">Ratings are worked out from the mod's skills, so they're close but not exact. Rival companies don't bring their titles. Mods belong to the people who made them: ask the maker before sharing a converted roster in Community.</p>${nPeople ? '' : ''}`;
 }
+// true when a file is an Access (.mdb/.accdb) or SQLite database, which is what TEW mods are, read from its first bytes
+async function isModDb(f) {
+  if (/\.(mdb|accdb|db|sqlite3?)$/i.test(f.name)) return true;
+  try { const h = new TextDecoder('latin1').decode(new Uint8Array(await f.slice(0, 24).arrayBuffer())); return h.startsWith('SQLite format 3') || /Standard (Jet|ACE) DB/.test(h); } catch (e) { return false; }
+}
+// a mod picked with the wrong button goes to the TEW import instead of a "too big" message
+function tewFromOther(f) { if (UI.modal?.type !== 'rtools') openModal({ type: 'rtools', tab: 'import', mode: G && signed().length ? 'sign' : 'replace' }); UI.modal.tab = 'import'; toast('That looks like a TEW mod, so it opened in the TEW mod import.'); tewRead(f); }
 async function tewRead(f, pw) {
   const m = UI.modal; if (!m) return;
   m.tew = { f, pick: {}, deep: true, busy: 'Opening the mod...' }; render();
@@ -13882,7 +13889,7 @@ const A = {
   import() { openModal({ type: 'transfer', importOnly: !G }); },
   importFile() {
     const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.json,application/json';
-    inp.onchange = async () => { const f = inp.files[0]; if (!f) return; if (mvNew() && await mvIsFile(f)) return mvLoadFile(f); if (f.size > MAX_FILE) return toast('That file is too big to be a BookIt save.'); f.text().then(t => {
+    inp.onchange = async () => { const f = inp.files[0]; if (!f) return; if (mvNew() && await mvIsFile(f)) return mvLoadFile(f); if (G && await isModDb(f)) return tewFromOther(f); if (f.size > MAX_FILE) return toast(`That file is too big to be a BookIt save (the limit is ${MAX_FILE / 1e6} MB).`); f.text().then(t => {
       let g; try { g = sanitizeGame(JSON.parse(t)); } catch (e) { return toast('That file is not a BookIt save.'); }
       restoreAsk(g, () => { G = g; if (!meta.slot) meta.slot = 1; save(); UI.modal = null; UI.tab = 'book'; UI.selWeek = G.week; render(); toast('Loaded into slot ' + meta.slot + '.'); }); }); };
     inp.click();
@@ -17471,7 +17478,7 @@ const CREATOR_ACTIONS = {
     const say = [more.rivals.length ? `${more.rivals.length} rival compan${more.rivals.length > 1 ? 'ies' : 'y'}` : '', more.indies ? `${more.indies.wrestlers.length} indie stars` : ''].filter(Boolean).join(' and ');
     confirmBox('Add them to your world?', `This adds ${say}. Your own roster stays as it is.`, 'Add them', () => { const t = tewMoreApply(more); UI.modal = null; UI.tab = more.rivals.length ? 'office' : 'roster'; if (more.rivals.length) UI.faTab = 'rivals'; commit(t); });
   },
-  rtFile() { const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.json,.txt,.csv,.tsv,application/json,text/*'; inp.onchange = () => { const f = inp.files[0]; if (!f) return; if (f.size > ROSTER_FILE_MAX) return toast('That file is too big to import.'); f.text().then(t => { UI.modal.text = t; UI.modal.file = f.name; const r = parseImport(t); UI.modal.parsed = r.pack || null; UI.modal.error = r.error || ''; render(); rtTop(); }); }; inp.click(); },
+  rtFile() { const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.json,.txt,.csv,.tsv,.mdb,.accdb,.db,application/json,text/*'; inp.onchange = async () => { const f = inp.files[0]; if (!f) return; if (await isModDb(f)) return tewFromOther(f); if (f.size > ROSTER_FILE_MAX) return toast(`That file is too big to import (the limit is ${ROSTER_FILE_MAX / 1e6} MB).`); f.text().then(t => { UI.modal.text = t; UI.modal.file = f.name; const r = parseImport(t); UI.modal.parsed = r.pack || null; UI.modal.error = r.error || ''; render(); rtTop(); }); }; inp.click(); },
   fitPayOpen() { UI.modal = { type: 'fitPay', pct: 75, all: false }; render(); },
   fitPayPct(v) { UI.modal.pct = +v; render(); },
   fitPayAll(v) { UI.modal.all = v === '1'; render(); },
@@ -22143,7 +22150,7 @@ const MUSIC = (() => {
 document.addEventListener('visibilitychange', () => MUSIC.sync());
 
 // ---------- crash safety ----------
-const VERSION = '1.9.158';
+const VERSION = '1.9.159';
 const SUBREDDIT = 'https://www.reddit.com/r/BookItSim/'; // the player community on Reddit
 const subBtn = (cls = 'btn block') => `<a class="${cls}" href="${SUBREDDIT}" target="_blank" rel="noopener noreferrer" data-act="subreddit">${ic('message')} Join r/BookItSim on Reddit</a>`;
 const WHATS_NEW = [
