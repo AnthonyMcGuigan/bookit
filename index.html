@@ -19724,7 +19724,7 @@ function houseWeek(tvBooked) {
         w.fatigue = clamp((w.fatigue || 0) + (6 + (tour ? 2 : 0)) * (1.4 - (+w.stam || 50) / 100), 0, 100);
         if (!tvBooked.has(w.id)) { w.morale = clamp((w.morale || 60) + 1.5, 0, 100); if (w.pop < 40) addPop(w, 0.08); }
         // house shows are lighter work than TV: a quarter of the match risk, through the medical room's injury types
-        if (G.settings.injuries && Math.random() < clamp((0.003 + (w.fatigue || 0) / 3000) * DF().inj * injMult(w, ws) * ageMult(w) * ihpMult(w) * injLv()[2], 0, .5)) {
+        if (G.settings.injuries && Math.random() < clamp((0.002 + tiredRisk(w, 8000)) * DF().inj * injMult(w, ws) * ageMult(w) * ihpMult(w) * injLv()[2], 0, .5)) {
           const r = hurtW(w, rollInjury(w), 'House show');
           if (r) { ihpTrack(w, r); rec.inj.push(w.id); news(`🩹 ${w.name} got hurt at a house show in ${towns[i % towns.length]}: ${INJ[r.k][0].toLowerCase()}, out about ${r.wks} week${r.wks === 1 ? '' : 's'}.`, 'injury'); }
         }
@@ -19994,8 +19994,10 @@ const workload = w => (Array.isArray(w?.mx) ? w.mx : []).filter(k => k > G.week 
 const overworked = w => workload(w) >= 6;
 function loadMult(w) { const n = workload(w); return n >= 7 ? 1.6 : n >= 6 ? 1.35 : n >= 5 ? 1.12 : 1; }
 const ageMult = w => (w.age || 30) >= 43 ? 1.3 : (w.age || 30) >= 38 ? 1.15 : 1;
-// the chance one match hurts them, before the doctor, opponents and difficulty
-function injBase(w, stip, prod) { return 0.012 + (w.fatigue || 0) / 900 + (stip?.inj || 0) + (prod?.risk || 0) + (w.injury > 0 ? 0.15 : 0) + (frailOn(w) ? w.frail.x : 0); }
+// the chance one match hurts them, before the doctor, opponents and difficulty.
+// Tuned so a star who works every week gets hurt about once a year on Normal: tiredness only adds risk past 60%.
+const tiredRisk = (w, d) => Math.max(0, (w.fatigue || 0) - 60) / d;
+function injBase(w, stip, prod) { return 0.005 + tiredRisk(w, 2500) + (stip?.inj || 0) + (prod?.risk || 0) + (w.injury > 0 ? 0.15 : 0) + (frailOn(w) ? w.frail.x : 0); }
 // earned tags: Injury prone (hurt often, or one bad one) and Injury resistant (a long run without a scratch)
 const IHP = { prone: ['Injury prone', 'Gets hurt more easily. A long healthy run can shake it.', 1.35], tough: ['Injury resistant', 'Rarely gets hurt and heals a little faster.', .7] };
 const ihpMult = w => IHP[w?.ihp]?.[2] || 1;
@@ -20014,7 +20016,7 @@ function ihpTrack(w, r) {
   if (w.ihp === 'prone') { delete w.ihp; w.injN = 0; news(`✅ ${w.name} has stayed healthy for 40 matches and is no longer Injury prone.`, 'injury'); }
   else if (!w.ihp && (w.age || 30) < 38 && Math.random() < .3) { w.ihp = 'tough'; news(`🛡️ ${w.name} has gone 40 matches without a scratch and earned the Injury resistant tag.`, 'injury'); }
 }
-const riskWord = p => p >= .12 ? 'High' : p >= .05 ? 'Medium' : 'Low';
+const riskWord = p => p >= .06 ? 'High' : p >= .025 ? 'Medium' : 'Low';
 // pick how bad it is: riskier spots and coming back too soon make it worse
 function rollInjury(w, heavy) {
   const L = injLv(), was = frailOn(w) ? w.frail.sev || 1 : 0;
@@ -22302,7 +22304,7 @@ const MUSIC = (() => {
 document.addEventListener('visibilitychange', () => MUSIC.sync());
 
 // ---------- crash safety ----------
-const VERSION = '1.9.164';
+const VERSION = '1.9.165';
 const SUBREDDIT = 'https://www.reddit.com/r/BookItSim/'; // the player community on Reddit
 const subBtn = (cls = 'btn block') => `<a class="${cls}" href="${SUBREDDIT}" target="_blank" rel="noopener noreferrer" data-act="subreddit">${ic('message')} Join r/BookItSim on Reddit</a>`;
 const WHATS_NEW = [
