@@ -2904,13 +2904,24 @@ function chem(a, b) {
   let h = 0; for (const ch of [a.id, b.id].sort().join('')) h = (h * 33 + ch.charCodeAt(0)) >>> 0;
   return c + ((h % 9) - 3);
 }
+// a side made of a tag team or faction stands for the whole group: any member, even one not listed
+// on the story (or who joined later), carries the feud, so singles matches between members build hype too
+function stGroup(s, k) {
+  const ids = s[k] || []; if (ids.length < 2) return null;
+  return teamOf(ids) || factionOf(ids) || null;
+}
+function stMembers(s, k) {
+  const ids = s[k] || [], g = stGroup(s, k); if (!g) return ids;
+  const other = s[k === 'a' ? 'b' : 'a'] || [];
+  return [...new Set([...ids, ...g.members.filter(id => !other.includes(id))])];
+}
 function storyBetween(groupA, groupB) {
-  return G.stories.find(s => s.status === 'active' && (
-    (s.a.some(x => groupA.includes(x)) && s.b.some(x => groupB.includes(x))) ||
-    (s.b.some(x => groupA.includes(x)) && s.a.some(x => groupB.includes(x)))));
+  return G.stories.find(s => { if (s.status !== 'active') return false; const sa = stMembers(s, 'a'), sb = stMembers(s, 'b');
+    return (sa.some(x => groupA.includes(x)) && sb.some(x => groupB.includes(x))) ||
+      (sb.some(x => groupA.includes(x)) && sa.some(x => groupB.includes(x))); });
 }
 // the hottest story with people from both sides inside one big free-for-all
-const storyAmong = ids => G.stories.filter(s => s.status === 'active' && s.a.some(x => ids.includes(x)) && s.b.some(x => ids.includes(x))).sort((a, b) => b.heat - a.heat)[0];
+const storyAmong = ids => G.stories.filter(s => s.status === 'active' && stMembers(s, 'a').some(x => ids.includes(x)) && stMembers(s, 'b').some(x => ids.includes(x))).sort((a, b) => b.heat - a.heat)[0];
 // ---------- storylines that grow out of the booking ----------
 // After each show, look for a moment the crowd would latch onto and start (at most) one story from it.
 function organicStories(results, before) {
@@ -2989,7 +3000,7 @@ const ROLE_LINES = {
   rookie: [`I'm new here, {T}, but I'm not scared of you.`, `Remember my name, {T}. Everyone will.`],
   coward: [`Hey, let's not do anything crazy, {T}.`, `I'll fight you, {T}. Just not tonight.`] };
 const STAKE_LINES = { title: [`That {belt} is coming with me, {T}.`], career: [`When this is over, {T}, so is your career.`], mask: [`I'm taking everything from you, {T}. Everything.`], leaves: [`One of us is leaving this company, {T}, and it isn't me.`] };
-const stSide = (st, id) => st.a.includes(id) ? 'a' : st.b.includes(id) ? 'b' : null;
+const stSide = (st, id) => st.a.includes(id) ? 'a' : st.b.includes(id) ? 'b' : stMembers(st, 'a').includes(id) ? 'a' : stMembers(st, 'b').includes(id) ? 'b' : null;
 const stOther = k => k === 'a' ? 'b' : 'a';
 const stRole = (st, k) => ST_ROLES[st['role' + (k || '').toUpperCase()]] ? st['role' + k.toUpperCase()] : '';
 const lnClean = t => String(t || '').replace(/[\u0000-\u001f<>`"]/g, '').trim().slice(0, 140);
@@ -3468,7 +3479,7 @@ function momDo(m, i = 0) {
 }
 // anything left unanswered when the show closes plays out as the producer sees fit
 function momSettle() { for (const h of G.history.slice(-6)) { for (const m of h.moments || []) if (!m.done) momDo(m, 0); (h.calls || []).forEach((c, j) => { if (!c.done) callDo(h, j); }); } }
-function storiesTouching(ids) { return G.stories.filter(s => s.status === 'active' && [...s.a, ...s.b].some(x => ids.includes(x))); }
+function storiesTouching(ids) { return G.stories.filter(s => s.status === 'active' && [...stMembers(s, 'a'), ...stMembers(s, 'b')].some(x => ids.includes(x))); }
 // the two leads of a segment (one from each side, or speaker and target), sorted: used to spot overexposure
 function segLeads(seg) {
   if (!seg) return null;
@@ -3521,7 +3532,7 @@ function ppvFirst() {
 // stories that have got hotter than the matches already announced
 function hotForPPV(big) {
   const ms = ppvMatches(big); if (!ms.length) return [];
-  const onCard = st => ms.some(m => st.a.some(x => m.sides.flat().includes(x)) && st.b.some(x => m.sides.flat().includes(x)));
+  const onCard = st => ms.some(m => stMembers(st, 'a').some(x => m.sides.flat().includes(x)) && stMembers(st, 'b').some(x => m.sides.flat().includes(x)));
   const low = Math.min(...ms.map(hypeOf));
   return G.stories.filter(st => st.status === 'active' && st.heat >= 45 && st.heat > low && !onCard(st) && [...st.a, ...st.b].every(id => W(id)?.contract)).sort((a, b) => b.heat - a.heat).slice(0, 2);
 }
@@ -5387,7 +5398,7 @@ function applySegment(seg, res, ctx) {
     if (res.fin) gain += res.fin.heat; if (res.stip?.heat) gain += res.stip.heat;
     gain = Math.round(gain * (1 + staffQ('writer') * 0.04));
     // one side winning every time kills the drama: the third straight win for the same side barely adds heat
-    if (seg.kind === 'match' && res.winners?.length) { const side = st.a.some(x => res.winners.includes(x)) ? 'a' : st.b.some(x => res.winners.includes(x)) ? 'b' : null;
+    if (seg.kind === 'match' && res.winners?.length) { const side = stMembers(st, 'a').some(x => res.winners.includes(x)) ? 'a' : stMembers(st, 'b').some(x => res.winners.includes(x)) ? 'b' : null;
       if (side) { st.wins = [...(st.wins || []), side].slice(-3); if (st.wins.length === 3 && st.wins.every(x => x === side)) { gain = Math.round(gain * 0.3); notes.push(`🧊 ${st.title}: the same side keeps winning, the crowd stops caring`); } } }
     st.heat = clamp(st.heat + gain, 0, 100); st._touched = G.week;
     st.log.unshift({ wk: G.week, text: `${res.text} (${starStr(res.rating)}, heat +${gain})` });
@@ -7134,6 +7145,8 @@ function feudPlan(st, how) {
 function feudBlowMatch(st, seg, res, ctx) {
   if (!st || st.status !== 'active' || seg.kind !== 'match') return null;
   if (!seg.blow && !(st.plan === 'blow' && (st.planWk || 0) <= G.week)) return null;
+  // a team or faction feud's planned blow-off waits for the groups to meet: a singles match between members only builds it
+  if (!seg.blow) { const ppl = (seg.sides || []).flat(); if (['a', 'b'].some(k => stGroup(st, k) && stMembers(st, k).filter(id => ppl.includes(id)).length < 2)) return null; }
   if (!res.winners?.length || res.fin?.dq) { st.log.unshift({ wk: G.week, text: '🔁 No clean result, so the feud goes on.' }); return `🔁 No clean result: ${st.title} goes on`; }
   concludeStory(st, res, { big: !!ctx.big, match: true });
   return `🏁 ${st.title} is over`;
@@ -22304,7 +22317,7 @@ const MUSIC = (() => {
 document.addEventListener('visibilitychange', () => MUSIC.sync());
 
 // ---------- crash safety ----------
-const VERSION = '1.9.165';
+const VERSION = '1.9.166';
 const SUBREDDIT = 'https://www.reddit.com/r/BookItSim/'; // the player community on Reddit
 const subBtn = (cls = 'btn block') => `<a class="${cls}" href="${SUBREDDIT}" target="_blank" rel="noopener noreferrer" data-act="subreddit">${ic('message')} Join r/BookItSim on Reddit</a>`;
 const WHATS_NEW = [
