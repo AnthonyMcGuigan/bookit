@@ -3798,19 +3798,34 @@ function divHealth(t) {
   for (const h of hs) { const n = h.results.length; h.results.forEach((r, i) => { const s = r.seg; if (s?.kind !== 'match' || MT(s.mtype).ffa || !inDiv(s)) return;
     const x = { pos: n > 1 ? i / (n - 1) : 1, mins: prodOf(s)?.mins || 10, rating: r.rating || 0, main: n > 1 && i === n - 1 }; all.push(x); if (tts.some(o => o.id === s.title)) def.push(x); }); }
   const shows = Math.max(1, hs.length), A = a => a.length ? avg(a) : 0, k = all.length;
-  const freq = Math.min(1, k / (shows * 0.75)), dfs = tts.length ? Math.min(1, def.length / (tts.length * 2)) : freq, pos = k ? A(all.map(x => x.pos)) : 0;
-  const mins = k ? A(all.map(x => x.mins)) : 0, rat = k ? A(all.map(x => x.rating)) : 0, mains = all.filter(x => x.main).length;
-  const score = Math.round(clamp(freq * 20 + dfs * 25 + Math.min(1, pos * 1.5) * 20 + clamp((mins - 5) / 10, 0, 1) * 15 + clamp((rat - 40) / 35, 0, 1) * 15 + Math.min(5, mains * 2.5), 0, 100));
+  // a part-time champion (a limited dates deal, or one who just doesn't work many shows) is judged on the nights they do work
+  const hw = t ? t.holder.map(W).filter(Boolean) : [], chApp = hw.length ? Math.min(...hw.map(w => hs.filter(h => h.results.some(r => segPeople(r.seg || {}).includes(w.id))).length)) : 0;
+  const part = !!t && hw.length > 0 && (hw.some(w => datesFor(w) > 0) || chApp <= shows * 0.5);
+  const freq = Math.min(1, k / (shows * 0.75));
+  let dfs = tts.length ? Math.min(1, def.length / (tts.length * 2)) : freq;
+  if (part) dfs = chApp ? Math.max(dfs, Math.min(1, def.length / Math.max(1, chApp * 0.5))) : Math.max(dfs, 0.6);
+  // a part-timer's title matches count double: their rare nights are the ones that matter
+  const pw = part && def.length ? [...all, ...def] : all, pos = k ? A(pw.map(x => x.pos)) : 0;
+  const mins = k ? A(pw.map(x => x.mins)) : 0, rat = k ? A(pw.map(x => x.rating)) : 0, mains = all.filter(x => x.main).length;
+  let score = Math.round(clamp(freq * 20 + dfs * 25 + Math.min(1, pos * 1.5) * 20 + clamp((mins - 5) / 10, 0, 1) * 15 + clamp((rat - 40) / 35, 0, 1) * 15 + Math.min(5, mains * 2.5), 0, 100));
+  // a top title never slides from a light schedule alone, only from plainly bad booking of the belt itself
+  const top = !!t && ['main', 'upper'].includes(titleTier(t)), bad = [];
+  if (t && def.length) { if (A(def.map(x => x.pos)) < 0.34 && def.length >= 2) bad.push('Title matches buried in the opener'); if (A(def.map(x => x.mins)) < 7) bad.push('Title matches cut short'); if (A(def.map(x => x.rating)) < 45) bad.push('Poor title matches'); }
+  if (t && t.holder.length && G.week - (t.lastDefense || t.since || G.week) > 16) bad.push(`No title defense in ${G.week - (t.lastDefense || t.since)} weeks`);
+  if (top && !bad.length) score = Math.max(score, 55);
   const rows = [
-    [tag ? 'Tag matches' : 'Division matches', k ? `${k} in ${shows} show${shows === 1 ? '' : 's'}` : 'None lately', freq >= 0.6],
+    [tag ? 'Tag matches' : 'Division matches', k ? `${k} in ${shows} show${shows === 1 ? '' : 's'}` : 'None lately', freq >= 0.6 || (top && !bad.length)],
+    ...(part ? [['Champion', datesFor(hw[0]) ? `Part-timer: ${datesFor(hw[0])} date${datesFor(hw[0]) === 1 ? '' : 's'} a month` : `Special attraction: ${chApp} of ${shows} shows`, true]] : []),
     ...(tts.length ? [['Title defenses', def.length ? `${def.length}` : 'None lately', dfs >= 0.5]] : []),
     ['Spot on the card', !k ? '-' : pos >= 0.6 ? 'High up the card' : pos >= 0.3 ? 'Mid-card' : 'Openers and filler', pos >= 0.45],
     ['Match length', k ? `About ${Math.round(mins)} min` : '-', mins >= 10],
     ['Match quality', k ? starStr(rat) : '-', rat >= 60],
-    ...(mains ? [['Main events', `${mains}`, true]] : [])];
-  return { score, grade: hs.length < 4 ? '-' : score >= 80 ? 'A' : score >= 65 ? 'B' : score >= 50 ? 'C' : score >= 35 ? 'D' : 'F', rows, tag: k, shows: hs.length };
+    ...(mains ? [['Main events', `${mains}`, true]] : []),
+    ...bad.map(x => ['Problem', x, false])];
+  return { top, part, bad, score, grade: hs.length < 4 ? '-' : score >= 80 ? 'A' : score >= 65 ? 'B' : score >= 50 ? 'C' : score >= 35 ? 'D' : 'F', rows, tag: k, shows: hs.length };
 }
 const healthTip = (H, tag) => H.shows < 4 ? `Run a few more shows to grade it. Defend the belt, give ${tag ? 'teams' : 'the division'} real time and put ${tag ? 'them' : 'it'} higher on the card.`
+  : H.top && !H.bad.length && H.score < 70 ? `A top title keeps its shine${H.part ? ' with a part-time champion' : ''} as long as its matches are booked well: high on the card, given time and good. Defend it more to make it grow.`
   : H.score >= 70 ? `This division feels like a big deal. The belt gains prestige and ${tag ? 'the teams are' : 'its wrestlers are'} happier.`
   : H.score < 35 ? `This division feels like an afterthought. The belt loses prestige and ${tag ? 'the teams get' : 'its wrestlers get'} unhappy. Defend it, give the matches time and put them higher on the card.`
   : 'Defend the belt often, give the matches real time and put them higher on the card. A main event counts the most.';
@@ -3834,7 +3849,9 @@ function tagWeek() {
   for (const t of G.titles) { const H = divHealth(t); if (!H || H.shows < 4) continue;
     const ppl = [...t.holder, ...(t.tag ? contTeams(t, 3).flatMap(tm => tm.members) : contenders(t, 3).map(w => w.id))].map(W).filter(w => w?.contract);
     if (H.score < 35) { t.prestige = clamp(t.prestige - 1, 5, 100); ppl.forEach(w => w.morale = clamp(w.morale - 1, 0, 100)); if (G.week % 8 === 0) news(`${t.tag ? '👥' : '🏆'} The ${t.name} division feels like an afterthought. The belt is losing its shine.`, 'office'); }
-    else if (H.score >= 70) { t.prestige = clamp(t.prestige + 1, 5, 100); ppl.forEach(w => w.morale = clamp(w.morale + 1, 0, 100)); } }
+    else if (H.score >= 70) { t.prestige = clamp(t.prestige + 1, 5, 100); ppl.forEach(w => w.morale = clamp(w.morale + 1, 0, 100)); }
+    // a top title stays a big deal on its own name, whoever holds it and however often they work, unless it's plainly booked badly
+    else if (H.top && !H.bad.length && G.week % 4 === 0) t.prestige = clamp(t.prestige + 0.5, 5, 100); }
   // a company with tag teams but no tag belts: the teams still notice how they're used
   if (G.titles.some(t => t.tag)) return; const H = tagHealth(); if (!H || H.shows < 4 || !rankedTeams().length) return;
   const ms = [...new Set(rankedTeams().slice(0, 6).flatMap(liveMembers))];
@@ -22578,7 +22595,7 @@ const MUSIC = (() => {
 document.addEventListener('visibilitychange', () => MUSIC.sync());
 
 // ---------- crash safety ----------
-const VERSION = '1.9.168';
+const VERSION = '1.9.169';
 const SUBREDDIT = 'https://www.reddit.com/r/BookItSim/'; // the player community on Reddit
 const subBtn = (cls = 'btn block') => `<a class="${cls}" href="${SUBREDDIT}" target="_blank" rel="noopener noreferrer" data-act="subreddit">${ic('message')} Join r/BookItSim on Reddit</a>`;
 const WHATS_NEW = [
