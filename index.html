@@ -1538,6 +1538,9 @@ html[data-nw="2"] .cal-now { font-size: 8.5px; letter-spacing: 0; } html[data-nw
 .tc-sw.on { outline: 2px solid var(--accent); outline-offset: 2px; }
 .tmn { font-weight: 700; color: var(--tc, var(--accent)); font-size: 12px; letter-spacing: .02em; margin-right: 4px; }
 .tag-health { padding: 12px 14px; margin-bottom: 10px; }
+.th-link { display: flex; align-items: center; gap: 8px; width: 100%; margin: -4px 0 8px; padding: 6px 12px; background: none; border: 1px dashed var(--line); border-radius: 8px; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; }
+.th-link .th-mini { flex: 1; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.th-link .th-mini i { display: block; height: 100%; background: var(--accent); }
 .tag-health .th-bar { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; margin: 8px 0; }
 .tag-health .th-bar i { display: block; height: 100%; background: var(--accent); }
 .tag-health .th-row { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; font-size: 13px; }
@@ -3781,32 +3784,61 @@ function contTeams(t, n = 3) {
   return rankedTeams(kind).filter(ok).sort((a, b) => b.members.some(id => shot.has(id)) - a.members.some(id => shot.has(id))).slice(0, n);
 }
 // how well the company treats its tag division, over the last 8 weeks of shows
-function tagHealth() {
-  const tts = G.titles.filter(t => t.tag), hs = G.history.filter(h => h.wk > G.week - 9 && Array.isArray(h.results)), nT = rankedTeams('tag').length + rankedTeams('trios').length;
-  if (!nT && !tts.length) return null;
-  const tag = [], def = [];
-  for (const h of hs) { const n = h.results.length; h.results.forEach((r, i) => { const s = r.seg; if (s?.kind !== 'match' || MT(s.mtype).ffa || !tagMatch((s.sides || []).filter(sd => sd.length))) return;
-    const x = { pos: n > 1 ? i / (n - 1) : 1, mins: prodOf(s)?.mins || 10, rating: r.rating || 0, main: n > 1 && i === n - 1, big: !!h.big }; tag.push(x); if (tts.some(t => t.id === s.title)) def.push(x); }); }
-  const shows = Math.max(1, hs.length), A = a => a.length ? avg(a) : 0;
-  const freq = Math.min(1, tag.length / (shows * 0.75)), dfs = tts.length ? Math.min(1, def.length / (tts.length * 2)) : freq, pos = tag.length ? A(tag.map(x => x.pos)) : 0;
-  const mins = tag.length ? A(tag.map(x => x.mins)) : 0, rat = tag.length ? A(tag.map(x => x.rating)) : 0, mains = tag.filter(x => x.main).length;
+// how well a division is treated, over the last 8 weeks of shows. No title: the whole tag division. A title: its own division
+// (a team title: tag matches of its size; a singles title: singles matches with the champion or a top contender, plus its title matches)
+const tagHealth = () => divHealth(null);
+function divHealth(t) {
+  const tag = !t || !!t.tag, tts = t ? [t] : G.titles.filter(x => x.tag), hs = G.history.filter(h => h.wk > G.week - 9 && Array.isArray(h.results));
+  if (!t && !rankedTeams('tag').length && !rankedTeams('trios').length && !tts.length) return null;
+  const pool = tag ? null : new Set([...t.holder, ...contenders(t, 6).map(w => w.id)]);
+  const inDiv = s => { const sd = (s.sides || []).filter(x => x.length); if (t && s.title === t.id) return true;
+    if (tag) return tagMatch(sd) && (!t || sd.every(x => x.length === tsz(t)));
+    return sd.length >= 2 && sd.every(x => x.length === 1) && sd.some(x => pool.has(x[0])); };
+  const all = [], def = [];
+  for (const h of hs) { const n = h.results.length; h.results.forEach((r, i) => { const s = r.seg; if (s?.kind !== 'match' || MT(s.mtype).ffa || !inDiv(s)) return;
+    const x = { pos: n > 1 ? i / (n - 1) : 1, mins: prodOf(s)?.mins || 10, rating: r.rating || 0, main: n > 1 && i === n - 1 }; all.push(x); if (tts.some(o => o.id === s.title)) def.push(x); }); }
+  const shows = Math.max(1, hs.length), A = a => a.length ? avg(a) : 0, k = all.length;
+  const freq = Math.min(1, k / (shows * 0.75)), dfs = tts.length ? Math.min(1, def.length / (tts.length * 2)) : freq, pos = k ? A(all.map(x => x.pos)) : 0;
+  const mins = k ? A(all.map(x => x.mins)) : 0, rat = k ? A(all.map(x => x.rating)) : 0, mains = all.filter(x => x.main).length;
   const score = Math.round(clamp(freq * 20 + dfs * 25 + Math.min(1, pos * 1.5) * 20 + clamp((mins - 5) / 10, 0, 1) * 15 + clamp((rat - 40) / 35, 0, 1) * 15 + Math.min(5, mains * 2.5), 0, 100));
   const rows = [
-    ['Tag matches', tag.length ? `${tag.length} in ${shows} show${shows === 1 ? '' : 's'}` : 'None lately', freq >= 0.6],
+    [tag ? 'Tag matches' : 'Division matches', k ? `${k} in ${shows} show${shows === 1 ? '' : 's'}` : 'None lately', freq >= 0.6],
     ...(tts.length ? [['Title defenses', def.length ? `${def.length}` : 'None lately', dfs >= 0.5]] : []),
-    ['Spot on the card', !tag.length ? '-' : pos >= 0.6 ? 'High up the card' : pos >= 0.3 ? 'Mid-card' : 'Openers and filler', pos >= 0.45],
-    ['Match length', tag.length ? `About ${Math.round(mins)} min` : '-', mins >= 10],
-    ['Match quality', tag.length ? starStr(rat) : '-', rat >= 60],
+    ['Spot on the card', !k ? '-' : pos >= 0.6 ? 'High up the card' : pos >= 0.3 ? 'Mid-card' : 'Openers and filler', pos >= 0.45],
+    ['Match length', k ? `About ${Math.round(mins)} min` : '-', mins >= 10],
+    ['Match quality', k ? starStr(rat) : '-', rat >= 60],
     ...(mains ? [['Main events', `${mains}`, true]] : [])];
-  return { score, grade: hs.length < 4 ? '-' : score >= 80 ? 'A' : score >= 65 ? 'B' : score >= 50 ? 'C' : score >= 35 ? 'D' : 'F', rows, tag: tag.length, shows: hs.length };
+  return { score, grade: hs.length < 4 ? '-' : score >= 80 ? 'A' : score >= 65 ? 'B' : score >= 50 ? 'C' : score >= 35 ? 'D' : 'F', rows, tag: k, shows: hs.length };
+}
+const healthTip = (H, tag) => H.shows < 4 ? `Run a few more shows to grade it. Defend the belt, give ${tag ? 'teams' : 'the division'} real time and put ${tag ? 'them' : 'it'} higher on the card.`
+  : H.score >= 70 ? `This division feels like a big deal. The belt gains prestige and ${tag ? 'the teams are' : 'its wrestlers are'} happier.`
+  : H.score < 35 ? `This division feels like an afterthought. The belt loses prestige and ${tag ? 'the teams get' : 'its wrestlers get'} unhappy. Defend it, give the matches time and put them higher on the card.`
+  : 'Defend the belt often, give the matches real time and put them higher on the card. A main event counts the most.';
+// one card: grade, meter, reasons, tip (and the next challengers, with a button to name the #1 contenders)
+function healthCard(t) {
+  const H = divHealth(t); if (!H) return '';
+  const tag = !t || !!t.tag;
+  let next = '';
+  if (t) { const shot = new Set(shotsFor(t).flatMap(s => s.ids));
+    const list = tag ? contTeams(t, 3).map(tm => [tm.name, teamRec(tm), tm.members.slice(0, tsz(t)), tm.id]) : contenders(t, 3).map(w => [w.name, recStr(w), [w.id], w.id]);
+    next = `<div class="small" style="margin-top:10px"><b>Next in line</b></div>${list.length ? list.map(([n, rec, ids, id], i) => `<div class="th-row"><span>${i + 1}. ${esc(n)} <span class="tiny muted">${esc(rec)}</span></span>${ids.some(x => shot.has(x)) ? '<span class="tag gold">#1 contender</span>' : i === 0 && t.holder.length ? `<button class="btn sm" data-act="titleContend" data-id="${t.id}:${id}">Make #1 contender</button>` : ''}</div>`).join('') : `<div class="tiny muted">Nobody is ready to challenge.</div>`}`; }
+  return `<div class="card tag-health"><div class="row"><b class="sp">${t ? esc(t.name) : 'Tag division health'}</b><b class="bd-grade" title="Grade">${H.grade}</b></div>
+    <div class="th-bar" role="img" aria-label="Division health ${H.score} out of 100"><i style="width:${H.score}%"></i></div>
+    ${H.rows.map(([l, v, ok]) => `<div class="th-row"><span class="muted">${esc(l)}</span><b class="${ok ? 'good' : 'bad'}">${esc(v)}</b></div>`).join('')}
+    <div class="tiny muted" style="margin-top:6px">${healthTip(H, tag)}</div>${next}</div>`;
 }
 // weekly: a division that's treated well gets better; one that's an afterthought makes teams unhappy and belts look like props
 function tagWeek() {
-  if (G.week % 2) return; const H = tagHealth(); if (!H || H.shows < 4 || !rankedTeams().length) return;
-  const tts = G.titles.filter(t => t.tag), ms = [...new Set(rankedTeams().slice(0, 6).flatMap(liveMembers))];
-  if (H.score < 35) { tts.forEach(t => t.prestige = clamp(t.prestige - 1, 5, 100)); ms.forEach(w => w.morale = clamp(w.morale - 1, 0, 100));
-    if (G.week % 8 === 0) news(`👥 The tag teams feel like an afterthought. Their belts are losing their shine.`, 'office'); }
-  else if (H.score >= 70) { tts.forEach(t => t.prestige = clamp(t.prestige + 1, 5, 100)); ms.forEach(w => w.morale = clamp(w.morale + 1, 0, 100)); }
+  if (G.week % 2) return;
+  // each title's division: prestige for the belt, morale for the champion and the contenders
+  for (const t of G.titles) { const H = divHealth(t); if (!H || H.shows < 4) continue;
+    const ppl = [...t.holder, ...(t.tag ? contTeams(t, 3).flatMap(tm => tm.members) : contenders(t, 3).map(w => w.id))].map(W).filter(w => w?.contract);
+    if (H.score < 35) { t.prestige = clamp(t.prestige - 1, 5, 100); ppl.forEach(w => w.morale = clamp(w.morale - 1, 0, 100)); if (G.week % 8 === 0) news(`${t.tag ? '👥' : '🏆'} The ${t.name} division feels like an afterthought. The belt is losing its shine.`, 'office'); }
+    else if (H.score >= 70) { t.prestige = clamp(t.prestige + 1, 5, 100); ppl.forEach(w => w.morale = clamp(w.morale + 1, 0, 100)); } }
+  // a company with tag teams but no tag belts: the teams still notice how they're used
+  if (G.titles.some(t => t.tag)) return; const H = tagHealth(); if (!H || H.shows < 4 || !rankedTeams().length) return;
+  const ms = [...new Set(rankedTeams().slice(0, 6).flatMap(liveMembers))];
+  if (H.score < 35) ms.forEach(w => w.morale = clamp(w.morale - 1, 0, 100)); else if (H.score >= 70) ms.forEach(w => w.morale = clamp(w.morale + 1, 0, 100));
 }
 // weekly: one partner getting a big singles push can leave the other feeling left behind
 function tagJealousy() {
@@ -4426,18 +4458,7 @@ function teamsView() {
     <div class="tiny muted" style="margin-top:6px">A reunion keeps their old record. After months apart, the crowd gives them a big welcome back.</div>` : ''}`;
 }
 // Office → Teams: how the tag division is treated, and who is next in line for each team title
-function tagHealthCard() {
-  const H = tagHealth(); if (!H) return '';
-  const tts = G.titles.filter(t => t.tag);
-  const pic = tts.map(t => { const next = contTeams(t, 3), shot = new Set(shotsFor(t).flatMap(s => s.ids));
-    return `<div style="margin-top:10px"><div class="small"><b>${esc(t.name)}</b> · ${t.holder.length ? `Champions: ${esc(sideLabel(t.holder))}` : 'Vacant'}</div>
-      ${next.length ? next.map((tm, i) => `<div class="th-row"><span>${i + 1}. ${esc(tm.name)} <span class="tiny muted">${teamRec(tm)}</span></span>${tm.members.some(id => shot.has(id)) ? '<span class="tag gold">#1 contenders</span>' : i === 0 ? `<button class="btn sm" data-act="tagContend" data-id="${t.id}:${tm.id}">Make #1 contenders</button>` : ''}</div>`).join('') : '<div class="tiny muted">No teams ready to challenge.</div>'}</div>`; }).join('');
-  return `<div class="card tag-health"><div class="row"><b class="sp">Tag division health</b><b class="bd-grade" title="Grade">${H.grade}</b></div>
-    <div class="th-bar" role="img" aria-label="Tag division health ${H.score} out of 100"><i style="width:${H.score}%"></i></div>
-    ${H.rows.map(([l, v, ok]) => `<div class="th-row"><span class="muted">${esc(l)}</span><b class="${ok ? 'good' : 'bad'}">${esc(v)}</b></div>`).join('')}
-    <div class="tiny muted" style="margin-top:6px">${H.shows < 4 ? 'Run a few more shows to grade it. Defend the tag belts, give teams real time and put them higher on the card.' : H.score >= 70 ? 'Your tag teams feel like a big deal. Their belts gain prestige and the teams are happier.' : H.score < 35 ? 'Your tag teams feel like an afterthought. Their belts lose prestige and the teams get unhappy. Defend the belts, give them time and put them higher on the card.' : 'Defend the tag belts often, give teams real time and put them higher on the card. A tag main event counts the most.'}</div>
-    ${pic}</div>`;
-}
+function tagHealthCard() { return healthCard(null) + G.titles.filter(t => t.tag).map(healthCard).join(''); }
 
 function brandsView() {
   const sh = SHOWS();
@@ -11982,7 +12003,7 @@ function viewOffice() {
   ${t === 'fa' ? faView(fa) : ''}
   ${t === 'titles' ? `<div class="seg-ctl" style="margin:0 0 10px" role="group" aria-label="Belts or trophies"><button class="${UI.ttab === 'prizes' ? '' : 'on'}" aria-pressed="${UI.ttab !== 'prizes'}" data-act="tTab" data-id="belts">${ic('crown')} Belts <span class="cnt">${G.titles.length}</span></button><button class="${UI.ttab === 'prizes' ? 'on' : ''}" aria-pressed="${UI.ttab === 'prizes'}" data-act="tTab" data-id="prizes">${ic('trophy')} Awards &amp; Prizes <span class="cnt">${(G.prizes || []).length}</span></button></div>` : ''}
   ${t === 'titles' && UI.ttab === 'prizes' ? prizesView() : ''}
-  ${t === 'titles' && UI.ttab !== 'prizes' ? `<div class="list">${G.titles.map(ti => `<button class="item" data-act="editTitle" data-id="${ti.id}">${titleArt(ti, 'belt-sm')}<div class="main"><div class="t">${esc(ti.name)}</div><div class="d">${ti.holder.length ? nmList(ti.holder) : 'Vacant'} · ${tierName(ti)} · ${esc(titleDiv(ti))} · ${tkindName(ti).toLowerCase()}${titleEvery(ti) ? ` · every ${titleEvery(ti)} wk` : ''}${ti.holder.length ? ` · ${ti.defenses || 0} defenses` : ''}</div>${ti.tag ? '' : `<div class="contend">${contenders(ti, 3).map((w, i) => `<span><b>#${i + 1}</b> ${esc(w.name)} <span class="muted">${recStr(w)}</span></span>`).join('')}</div>`}</div></button>`).join('')}</div>
+  ${t === 'titles' && UI.ttab !== 'prizes' ? `<div class="list">${G.titles.map(ti => `<button class="item" data-act="editTitle" data-id="${ti.id}">${titleArt(ti, 'belt-sm')}<div class="main"><div class="t">${esc(ti.name)}</div><div class="d">${ti.holder.length ? nmList(ti.holder) : 'Vacant'} · ${tierName(ti)} · ${esc(titleDiv(ti))} · ${tkindName(ti).toLowerCase()}${titleEvery(ti) ? ` · every ${titleEvery(ti)} wk` : ''}${ti.holder.length ? ` · ${ti.defenses || 0} defenses` : ''}</div>${ti.tag ? '' : `<div class="contend">${contenders(ti, 3).map((w, i) => `<span><b>#${i + 1}</b> ${esc(w.name)} <span class="muted">${recStr(w)}</span></span>`).join('')}</div>`}</div></button>${(H => H ? `<button class="th-link" data-act="titleHealth" data-id="${ti.id}"><span>Division health</span><b class="bd-grade">${H.grade}</b><span class="th-mini"><i style="width:${H.score}%"></i></span></button>` : '')(divHealth(ti))}`).join('')}</div>
   <div class="tiny muted" style="margin-top:8px">Tap a title to set its division, pick contenders or see its history. The #1 contender makes the best title match.</div>
   ${(G.tourneys || []).length ? `<div class="sec">Tournaments</div><div class="list">${G.tourneys.slice().reverse().map(T => `<button class="item" data-act="openTourney" data-id="${T.id}"><div class="main"><div class="t">🏆 ${esc(T.name)}</div><div class="d">${T.done ? `Won by <b>${esc(nameOf(T.won))}</b> · week ${T.done}` : `${roundName(T, T.rounds.length - 1)} · ${T.ents.length} wrestlers`}</div></div></button>`).join('')}</div>` : ''}
   <button class="btn block" style="margin-top:12px" data-act="beltPhotos">📷 Import belt photos</button>
@@ -12163,6 +12184,7 @@ function renderModal() {
     case 'ripMem': return modalRipMem(m);
     case 'editTeam': return modalEditTeam(m);
     case 'splitTeam': return modalSplitTeam(m);
+    case 'titleHealth': { const t = G.titles.find(x => x.id === m.id); return t ? modal('Division health', healthCard(t), `<button class="btn" data-act="closeModal">Close</button>`) : ''; }
     case 'editFaction': return modalEditFaction(m);
     case 'editTourney': return modalEditTourney(m);
     case 'tourney': return modalTourney(m);
@@ -14930,9 +14952,11 @@ const A = {
   splitBy(id) { if (UI.modal) { UI.modal.by = id; render(); } },
   reunite(id) { const ex = exTeams().find(x => x.id === id); if (!ex) return; const t = reuniteTeam(ex); if (!t) return toast('Not enough of them are free to team up again.');
     news(`👥 ${t.name} are back together!`, 'story'); commit(`${t.name} reunited.${t.reun.gap >= 6 ? ' The crowd will give them a big welcome back.' : ''}`); },
-  tagContend(v) { const [tid, mid] = String(v).split(':'), t = G.titles.find(x => x.id === tid), tm = TM(mid); if (!t || !tm) return;
-    const s = giveShot(tm.members.slice(0, tsz(t)), t, 'event'); if (!s) return;
-    news(`🎟️ ${tm.name} are the new #1 contenders for the ${t.name}, ${shotWhen(s)}.`, 'title'); commit(`${tm.name} get their shot ${shotWhen(s)}.`); },
+  titleContend(v) { const [tid, mid] = String(v).split(':'), t = G.titles.find(x => x.id === tid); if (!t) return;
+    const tm = t.tag && TM(mid), w = !t.tag && W(mid), ids = tm ? tm.members.slice(0, tsz(t)) : w ? [w.id] : []; if (!ids.length) return;
+    const s = giveShot(ids, t, 'event'); if (!s) return; const who = tm ? tm.name : w.name;
+    news(`🎟️ ${who} ${tm ? 'are' : 'is'} the new #1 contender${tm ? 's' : ''} for the ${t.name}, ${shotWhen(s)}.`, 'title'); commit(`${who} get${tm ? '' : 's'} a title shot ${shotWhen(s)}.`); },
+  titleHealth(id) { if (G.titles.some(t => t.id === id)) openModal({ type: 'titleHealth', id }); },
   editFaction(id) { const f = id && FC(id); openModal({ type: 'editFaction', isNew: !f, draft: f ? JSON.parse(JSON.stringify(f)) : { id: uid(), name: '', members: [], tms: [], leader: null, w: 0, l: 0, d: 0 } }); },
   fTeam(id) { const d = UI.modal.draft, t = TM(id); if (!t) return;
     if (d.tms.includes(id)) { d.tms = d.tms.filter(x => x !== id); d.members = d.members.filter(x => !t.members.includes(x) || d.tms.some(o => TM(o)?.members.includes(x))); }
@@ -22554,7 +22578,7 @@ const MUSIC = (() => {
 document.addEventListener('visibilitychange', () => MUSIC.sync());
 
 // ---------- crash safety ----------
-const VERSION = '1.9.167';
+const VERSION = '1.9.168';
 const SUBREDDIT = 'https://www.reddit.com/r/BookItSim/'; // the player community on Reddit
 const subBtn = (cls = 'btn block') => `<a class="${cls}" href="${SUBREDDIT}" target="_blank" rel="noopener noreferrer" data-act="subreddit">${ic('message')} Join r/BookItSim on Reddit</a>`;
 const WHATS_NEW = [
