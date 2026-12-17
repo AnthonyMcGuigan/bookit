@@ -7812,6 +7812,10 @@ function crowdLine(r) {
 // ---- backstage moments: a surprise between shows, you pick what happens ----
 // the one name a tight spot shows: the wrestler's own short name if set (Moxley), else their last word
 const lastName = w => !w ? '' : (typeof w.short === 'string' && w.short.trim()) || String(w.name || '').split(' ').pop();
+// a short name that shares no word with the ring name (some TEW mods hold a real name there): Roster tools offers to clear them
+const nameWords = v => String(v || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/[^a-z0-9]+/).filter(Boolean);
+const shortOff = w => { const s = typeof w?.short === 'string' && w.short.trim(); if (!s) return false; const n = new Set(nameWords(w.name)); return !nameWords(s).some(x => n.has(x)); };
+const shortOffAll = () => G ? [...G.wrestlers, ...(G.rivalPromos || []).flatMap(r => r.roster || [])].filter(shortOff) : [];
 const shortOf = id => W(id) ? lastName(W(id)) : String(nameOf(id) || '').split(' ').pop();
 const healthy = () => ringers().filter(w => !w.injury && !w.away);
 // an indie's last special (within 8 weeks): its record, and who worked it that's still around and healthy
@@ -15924,6 +15928,9 @@ Rex Calloway, face, Showman, 80, 74, 88, 90</pre>
     body += `<div class="card" style="margin-top:12px"><div class="small"><b>Total Extreme Wrestling mod</b> <span class="tag warn">TEST</span></div>
       <div class="tiny muted" style="margin:4px 0 8px">Test feature. Turns a TEW mod's database (.mdb or .db) into a BookIt roster, with photos if you have the mod's pictures. It may not read every mod correctly yet. Your files stay on this device.</div>
       <button class="btn block" data-act="tewOpen">${ic('upload')} Open a TEW mod</button></div>`;
+    { const off = shortOffAll(); if (off.length) body += `<div class="card" style="margin-top:12px"><div class="small"><b>Short names</b></div>
+      <div class="tiny muted" style="margin:4px 0 8px">${off.length} wrestler${off.length > 1 ? 's have a short name' : ' has a short name'} that isn't part of their ring name (like ${esc(off.slice(0, 2).map(w => `${w.short} for ${w.name}`).join(', '))}). Match results use short names, so clearing them shows the ring name instead.</div>
+      <button class="btn block" data-act="shortFix">Use ring names for ${off.length}</button></div>`; }
     return modal('Roster tools', body, `<button class="btn" data-act="rtFile">📄 Open a file</button><button class="btn pri" data-act="rtParse">Next</button>`);
   }
   return modal('Roster tools', body);
@@ -17852,6 +17859,7 @@ const CREATOR_ACTIONS = {
     inp.onchange = () => { const f = inp.files[0]; if (f) tewRead(f); };
     inp.click();
   },
+  shortFix() { const off = shortOffAll(); if (!off.length) return; confirmBox(`Clear ${off.length} short name${off.length > 1 ? 's' : ''}?`, `Match results and commentary use the last word of the ring name instead (${off[0].name} reads as ${String(off[0].name).split(' ').pop()}). Set a new short name any time in a wrestler's editor.`, 'Clear them', () => { for (const w of off) delete w.short; commit(`${off.length} short name${off.length > 1 ? 's' : ''} cleared.`); }); },
   tewPw() { const m = tewHost(); if (m?.tew?.f) tewRead(m.tew.f, document.getElementById('tewPw')?.value || ''); },
   tewBack() { const m = tewHost(); if (!m) return; m.tew = null; TEWA = null; TEWPICS = null; render(); },
   tewPics() {
@@ -22595,7 +22603,7 @@ const MUSIC = (() => {
 document.addEventListener('visibilitychange', () => MUSIC.sync());
 
 // ---------- crash safety ----------
-const VERSION = '1.9.169';
+const VERSION = '1.9.170';
 const SUBREDDIT = 'https://www.reddit.com/r/BookItSim/'; // the player community on Reddit
 const subBtn = (cls = 'btn block') => `<a class="${cls}" href="${SUBREDDIT}" target="_blank" rel="noopener noreferrer" data-act="subreddit">${ic('message')} Join r/BookItSim on Reddit</a>`;
 const WHATS_NEW = [
