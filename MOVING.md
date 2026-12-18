@@ -55,7 +55,12 @@ Nothing about moving shows while `MOVE.to` is empty.
 8. **Everything else that links to the old address**: privacy policy URL in the store
    listings, r/BookItSim sidebar, Stripe product pages, `android/README.md`,
    `supabase/SUPPORTER.md`.
-9. **Keep the old address up** for months. Its notice keeps sending players over.
+9. **Search and link previews**: the `<head>` of `index.html` names the old address in
+   `canonical`, `og:url`, `og:image`, `twitter:image` and the JSON-LD block, and
+   `sitemap.xml` lists it too. Change them all to the new domain (in both copies of the
+   site) so search engines and link previews follow the game. Community share links
+   (`?c=...`) are built from the address the player is on, so they move by themselves.
+10. **Keep the old address up** for months. Its notice keeps sending players over.
    The CSP doesn't need changing: it only allows `'self'` and the Supabase project.
 
 ## Where it lives in the code
