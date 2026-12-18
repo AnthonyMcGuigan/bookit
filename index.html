@@ -1806,6 +1806,22 @@ html[data-style="broadcast"] .top-logo { border-radius: 0 !important; clip-path:
 .fs-opt[data-fs="poster"] b { font-family: "BK Alfa Slab One", Georgia, serif; font-size: 17px; }
 .fs-opt[data-fs="broadcast"] b { font-family: "BK Saira Extra Condensed", sans-serif; font-weight: 900; font-style: italic; font-size: 21px; }
 html[data-style="pixel"] .fs-opt { box-shadow: none !important; }
+
+/* the deep world: world history and career timelines, owner cards */
+.wh-tl { position: relative; padding-left: 16px; }
+.wh-tl::before { content: ''; position: absolute; left: 5px; top: 8px; bottom: 8px; width: 2px; background: var(--line); }
+.wh-tl .e { position: relative; padding: 6px 0; font-size: 14px; line-height: 1.4; }
+.wh-tl .e::before { content: ''; position: absolute; left: -15px; top: 12px; width: 8px; height: 8px; background: var(--dim); }
+.wh-tl .e.g::before { background: var(--gold, var(--accent)); } .wh-tl .e.r::before { background: var(--bad); } .wh-tl .e.o::before { background: var(--good); } .wh-tl .e.a::before { background: var(--accent); }
+.wh-tl .e.me { font-weight: 650; }
+.wh-tl .y { font-family: var(--f-cond); font-weight: 800; color: var(--dim); font-size: 12.5px; letter-spacing: .05em; margin-right: 6px; white-space: nowrap; }
+.wh-ch { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; font-size: 13.5px; }
+.wh-ch > span:nth-child(even) { text-align: right; }
+.mrow { display: flex; align-items: center; gap: 8px; font-size: 13.5px; margin: 6px 0; }
+.mrow .l { width: 84px; color: var(--dim); } .mrow .bar { flex: 1; height: 8px; } .mrow .bar i { display: block; height: 100%; } .mrow b { width: 30px; text-align: right; }
+.own-ic { width: 44px; height: 44px; display: grid; place-items: center; background: var(--card2); border: 1px solid var(--line); border-radius: 10px; flex: none; }
+.own-ic svg.i { width: 22px; height: 22px; }
+.rv-w { display: flex; gap: 10px; align-items: center; flex: 1; min-width: 0; background: none; border: 0; padding: 0; color: inherit; text-align: left; font: inherit; cursor: pointer; }
 </style>
 </head>
 <body>
@@ -3742,7 +3758,7 @@ function ensureReigns(t) {
 function crown(t, ids) {
   const rs = ensureReigns(t), cur = rs[rs.length - 1];
   if (cur && !cur.to) { cur.to = Math.max(cur.from, G.week); cur.d = t.defenses || 0; }
-  if (ids.length) rs.push({ rh: ids.slice(), nm: ids.map(nameOf).join(' & '), from: G.week, to: 0, d: 0 });
+  if (ids.length) { rs.push({ rh: ids.slice(), nm: ids.map(nameOf).join(' & '), from: G.week, to: 0, d: 0 }); ctTitle(ids.map(W), t, G.promo.name, !t.tag && titleTier(t) === 'main', 1); }
   if (rs.length > 80) rs.splice(0, rs.length - 80);
 }
 const reignLen = r => Math.max(1, (r.to || G.week) - r.from);
@@ -3991,7 +4007,7 @@ function tSeg(T, r, i) {
 // The company being booked lives in G as always. The player's other companies wait in G.cos as snapshots
 // holding their own roster, titles, stories, money and history. Free agents, retired legends, AI rivals,
 // settings and the calendar are shared. Every company runs one show a week; the week moves on after the last one.
-const SHARED_KEYS = new Set(['v', 'created', 'week', 'settings', 'wrestlers', 'rivalPromos', 'rivals', 'wlog', 'dirt', 'wseed', 'wseedN', 'cos', 'savedAt', 'customMatch']);
+const SHARED_KEYS = new Set(['v', 'created', 'week', 'settings', 'wrestlers', 'rivalPromos', 'rivals', 'wlog', 'dirt', 'wseed', 'wseedN', 'cos', 'savedAt', 'customMatch', 'wh', 'wy', 'whPast', 'press']);
 const MAX_COS = 10;
 // most shows one week can hold: every company's weekly shows plus a big event each
 const MAX_UNITS = () => MAX_COS * 5 + 2;
@@ -4819,9 +4835,12 @@ function yearEnd(world = true) {
     for (const r of G.rivalPromos) setRivalChamp(r);
   }
   hofYear(yr);
+  if (world) { whYearEnd(yr); try { ownYear(yr); pressAwards(yr); } catch (e) { console.warn('world year', e); } }
   G.popAt = Object.fromEntries(G.wrestlers.map(w => [w.id, Math.round(w.pop)]));
 }
 function retire(w, how) {
+  ctAdd(w, 'ret', { c: w.contract ? G.promo.name : '' }); w.ce = '#r';
+  if (Math.max(+w.pop || 0, +w.rpop || 0) >= 55) whAdd(`🎤 ${w.name} retired${w.contract ? ` from ${G.promo.name}` : ''} at ${w.age}.`, 'retire', w.contract ? { me: 1 } : {});
   if (w.contract) leaveCompany(w, 'retired');
   w.contract = null; w.retired = G.week; w.rpop = Math.round(w.pop); delete w.courted; delete w.farewell; delete w.cb;
   G.retAsk = (G.retAsk || []).filter(id => id !== w.id);
@@ -4980,7 +4999,7 @@ function hofInduct(ids, by, special) {
     if (inHof(id)) continue; const w = W(id), x = !w && hofNomW(id); if (!w && !x) continue;
     const reigns = w ? reignsOfW(id).length : 0;
     (G.hof ||= []).push({ id, nm: w ? w.name : x.nm, yr, wk: G.week, co: w ? G.promo.name : x.co || '', rec: w ? `${recStr(w)}${reigns ? ` · ${reigns} title reign${reigns > 1 ? 's' : ''}` : ''}` : x.rec || '', by, sc: Math.round(hofScore(w || x)) });
-    if (w) { w.hof = yr; addPop(w, 3); w.morale = clamp(w.morale + 10, 0, 100); }
+    if (w) { w.hof = yr; addPop(w, 3); w.morale = clamp(w.morale + 10, 0, 100); ctAdd(w, 'hof', { c: G.promo.name }); }
     added.push(id);
   }
   if (!special && G.hofNom) G.hofNom.done = 1;
@@ -4988,6 +5007,7 @@ function hofInduct(ids, by, special) {
   if (!added.length) return [];
   const nms = added.map(id => hofList().find(e => e.id === id)?.nm || nameOf(id)), cw = farewellWk(1);
   G.hofCer = { wk: cw, ids: [...(G.hofCer?.ids || []), ...added], nms: [...(G.hofCer?.nms || []), ...nms] };
+  whAdd(`👑 ${G.promo.name} inducted ${nms.join(', ')} into its Hall of Fame.`, 'hof', { me: 1 });
   news(`👑 ${special ? 'A special Hall of Fame induction' : `The ${yrName(yr)} Hall of Fame class`}: ${nms.join(', ')}. The ceremony is at ${bigWk(cw) ? bigName(cw) : 'the show'} in week ${cw}.`, 'office');
   return added;
 }
@@ -6115,7 +6135,7 @@ function endOfWeek(card, world = true) {
     if (wl === TALKS_OPEN) news(`📝 ${w.name} has ${TALKS_OPEN} weeks left and is open to talks. Renew in the Office.`, 'contract');
     if (wl === 4) news(`📝 ${w.name}'s contract ends in 4 weeks.${w.courted ? ` ${w.courted} is circling.` : ''}`, 'contract');
     // the last 8 weeks: rival promotions call the bigger names
-    if (wl > 0 && wl <= 8 && !w.courted && relLv(w).k !== 'loyal' && Math.random() < 0.04 + w.pop / 900 + (PER() && w.pers === 'money' ? 0.04 : 0)) {
+    if (wl > 0 && wl <= 8 && !w.courted && relLv(w).k !== 'loyal' && Math.random() < 0.04 + w.pop / 900 + (PER() && w.pers === 'money' ? 0.04 : 0) + worldHeat() / 2500) {
       w.courted = courtFor(w);
       news(`🗞️ ${w.courted} is talking to ${w.name}, whose deal ends in ${wl} weeks. ${pn(w).Their} price just went up.`, 'contract');
     }
@@ -6152,7 +6172,8 @@ function endOfWeek(card, world = true) {
   if (Array.isArray(G.phone)) G.phone = G.phone.filter(m => G.week - (m.wk || 0) <= 6 || msgOpen(m));
   thinRosterWeek();
   redWeek();
-  if (world) dirtWeek();
+  superWeek();
+  if (world) { careerTrack(); dirtWeek(); }
 }
 
 // ---------- a thin roster: the assistant says so once, and again if it gets thinner ----------
@@ -6295,7 +6316,7 @@ function dirtRumours() {
   c.sort((a, b) => b.wt - a.wt);
   const picked = c.slice(0, 3);
   if (!picked.some(x => !x.yes)) { const f = c.find(x => !x.yes); if (f && Math.random() < .5) picked[Math.min(2, picked.length)] = f; }
-  return picked.filter(Boolean).map(x => ({ t: x.t, s: dirtSrc(x.yes >= 1 || (x.yes && Math.random() < x.yes)) }));
+  return picked.filter(Boolean).map(x => { const ok = x.yes >= 1 || (x.yes && Math.random() < x.yes), s = dirtSrc(ok); return { t: x.t, s, o: rumOutlet(s), ok: ok ? 1 : 0 }; });
 }
 // one opinion a week about your company
 function dirtTake() {
@@ -6341,8 +6362,542 @@ function dirtWeek() {
     iss.world = dirtWorld(); iss.rum = dirtRumours();
     const tk = dirtTake(); if (tk) iss.take = tk;
     if (G.week % 4 === 0) iss.pr = dirtRanks(D.list.find(x => x.pr));
+    try { if (mine[0]) iss.press = pressReviews(mine[0].h); pressWeek(iss, shows); const aw = G.press?.aw?.[0]; if (aw && G.week % 52 === 0 && aw.yr === whYear(G.week)) iss.aw = aw; } catch (e) { console.warn('press', e); }
     D.list.unshift(iss); if (D.list.length > DIRT_KEEP) D.list.length = DIRT_KEEP;
   } catch (e) { console.warn('dirt sheet', e); }
+}
+
+// ---------- the deep world: history for the whole wrestling world, careers that follow wrestlers everywhere,
+// AI company owners with goals and eras, how each company feels about you, and a press corps ----------
+// World history (G.wh, G.wy, G.whPast) and the press (G.press) are world data, shared by every company you run.
+// Owners live on the AI companies (r.own, r.home, r.era, r.eras, r.goal, r.rel). Careers live on wrestlers (w.ct, w.ce).
+const WH_MAX = 700, CT_MAX = 24;
+// weeks 1-52 are year 1; week 0 and before are the years before the story started (year 0, -1 ...)
+const whYear = wk => wk > 0 ? Math.ceil(wk / 52) : Math.floor((wk - 1) / 52) + 1;
+const whYrName = y => y >= 1 ? yrName(y) : yr0() ? String(yr0() + y - 1) : `Year −${1 - y}`;
+const whWkIn = wk => ((wk - 1) % 52 + 52) % 52 + 1;
+const WH_KEEP = new Set(['era', 'open', 'close', 'press', 'own']);
+const WH_IC = { title: 'crown', move: 'pen', hurt: 'medical', biz: 'briefcase', show: 'tv', story: 'flame', open: 'flag', close: 'door', era: 'sparkles', own: 'briefcase', press: 'news', retire: 'mic', hof: 'trophy', paid: 'megaphone', bf: 'alert' };
+const WH_DOT = { title: 'g', hof: 'g', press: 'g', close: 'r', bf: 'r', hurt: 'r', open: 'o', move: 'o', era: 'a', own: 'a' };
+const whPlain = t => String(t || '').replace(EMO_RE, '').trim();
+function whAdd(t, k, x = {}) {
+  if (!G || !t) return;
+  const L = Array.isArray(G.wh) ? G.wh : (G.wh = []), wk = x.wk ?? G.week, txt = String(t).slice(0, 240);
+  if (L.some(e => e.wk === wk && e.t === txt)) return;
+  const e = { wk, t: txt, k: k || uhKind({ t: txt }) }; if (x.r) e.r = x.r; if (x.me) e.me = 1;
+  let i = 0; while (i < L.length && L[i].wk > wk) i++;
+  L.splice(i, 0, e);
+  if (L.length > WH_MAX) { for (let j = L.length - 1; j >= 0 && L.length > WH_MAX; j--) if (!WH_KEEP.has(L[j].k)) L.splice(j, 1); if (L.length > WH_MAX) L.length = WH_MAX; }
+}
+const myCoNames = () => new Set([G.promo?.name, ...(G.cos || []).map(c => c.promo?.name)].filter(Boolean));
+
+// ----- careers: every company a wrestler has worked for, their titles anywhere, retirement and the Hall of Fame -----
+const CT_K = {
+  start: ['flag', 'With {c} when the story starts'], deb: ['sparkles', 'Debuted at {c}'], sign: ['pen', 'Signed with {c}'], jump: ['swap', 'Left {f} for {c}'],
+  left: ['door', 'Left {c}'], cut: ['door', 'Released by {c}'], title: ['crown', 'Won the {t}'], ret: ['mic', 'Retired'], back: ['refresh', 'Came out of retirement'], hof: ['trophy', 'Inducted into the Hall of Fame']
+};
+const ctText = e => CT_K[e.k][1].replace('{c}', e.c || 'the indies').replace('{f}', e.f || 'the indies').replace('{t}', e.t || 'a title');
+function ctAdd(w, k, o = {}) {
+  if (!w || !CT_K[k] || !G) return;
+  const L = Array.isArray(w.ct) ? w.ct : (w.ct = []);
+  const e = { w: o.wk ?? G.week, k }; if (o.c) e.c = String(o.c).slice(0, 40); if (o.f) e.f = String(o.f).slice(0, 40); if (o.t) e.t = String(o.t).slice(0, 60);
+  if (L.some(x => x.k === k && x.w === e.w && x.c === e.c && x.t === e.t)) return;
+  let i = L.length; while (i > 0 && L[i - 1].w > e.w) i--;
+  L.splice(i, 0, e);
+  if (L.length > CT_MAX) { const j = L.findIndex((x, n) => n > 0 && x.k !== 'title' && x.k !== 'hof'); L.splice(j > 0 ? j : 1, 1); }
+}
+// a title changed hands anywhere: it goes on each champion's career, and a top title goes in the world history
+function ctTitle(ws, t, co, top, me) {
+  ws = ws.filter(Boolean); if (!ws.length || !G) return;
+  for (const w of ws) ctAdd(w, 'title', { t: t.name, c: co });
+  if (top && G.week > 1) whAdd(`🏆 ${ws.map(w => w.name).join(' & ')} won the ${t.name}${me ? ` at ${co}` : ''}.`, 'title', me ? { me: 1 } : {});
+}
+// once a week: where is everyone now? A move since last week goes on their career.
+function careerTrack() {
+  if (!G) return;
+  const mine = myCoNames();
+  const mark = (w, c, rid) => {
+    if (!w) return;
+    if (w.retired) { if (w.ce !== '#r') { if (w.ce !== undefined && !(w.ct || []).some(e => e.k === 'ret' && G.week - e.w < 4)) ctAdd(w, 'ret', { c: w.ce }); w.ce = '#r'; delete w.ceR; } return; }
+    const was = w.ce, wr = w.ceR || '';
+    if (was === c) return;
+    w.ce = c; if (rid) w.ceR = rid; else delete w.ceR;
+    if (was === undefined) { if (c) ctAdd(w, G.week <= 1 ? 'start' : 'sign', { c }); return; }
+    if (was === '#r') { ctAdd(w, 'back'); if (c) ctAdd(w, 'sign', { c }); return; }
+    if (was && c) ctAdd(w, 'jump', { c, f: was });
+    else if (c) ctAdd(w, 'sign', { c });
+    else ctAdd(w, w.cutWk && G.week - w.cutWk <= 1 ? 'cut' : 'left', { c: was });
+    // an AI company notices when you take one of its people
+    if (wr && !rid && mine.has(c)) { const r = RV(wr); if (r) { relHit(r, r.truce > G.week ? 30 : 12, -2, `You signed ${w.name} away from them${r.truce > G.week ? ' during your truce' : ''}`); if (r.truce > G.week) { delete r.truce; news(`😠 ${r.own?.nm || r.name} says you broke the truce by signing ${w.name}.`, 'office'); } } }
+  };
+  for (const w of G.wrestlers) mark(w, w.contract ? G.promo.name : '', '');
+  for (const c of G.cos || []) for (const w of c.roster || []) mark(w, w.contract ? c.promo?.name || '' : '', '');
+  for (const r of G.rivalPromos || []) for (const w of r.roster) mark(w, r.name, r.id);
+}
+function ctBlock(w) {
+  const L = Array.isArray(w.ct) ? w.ct.filter(e => CT_K[e.k]) : []; if (!L.length) return '';
+  const all = UI.ctAll === w.id, show = all ? L : L.slice(-8);
+  const cos = new Set(L.map(e => e.c).filter(Boolean)).size, deb = L.find(e => e.k === 'deb' || e.k === 'start');
+  const yrs = deb && deb.w <= 0 ? whYear(G.week) - whYear(deb.w) : 0;
+  const dot = e => e.k === 'title' || e.k === 'hof' ? 'g' : e.k === 'left' || e.k === 'cut' || e.k === 'ret' ? 'r' : e.k === 'sign' || e.k === 'jump' || e.k === 'deb' ? 'o' : '';
+  return `<div class="sec">${ic('user')} Career</div><div class="card"><div class="tiny muted" style="margin-bottom:4px">${yrs > 0 ? `${yrs} year${yrs === 1 ? '' : 's'} in · ` : ''}${cos} compan${cos === 1 ? 'y' : 'ies'} · record everywhere ${recStr(w)}</div>
+    <div class="wh-tl">${show.map(e => `<div class="e ${dot(e)}"><span class="y">${e.w > 0 ? `WK ${e.w}` : esc(whYrName(whYear(e.w)))}</span>${esc(ctText(e))}${e.k === 'title' && e.c ? ` <span class="tiny muted">${esc(e.c)}</span>` : ''}</div>`).join('')}</div>
+    ${L.length > 8 && !all ? `<button class="link small" data-act="ctAll" data-id="${w.id}">Show the whole career (${L.length})</button>` : ''}</div>`;
+}
+// an AI company's wrestler: a small sheet with their career (they have no full profile)
+function modalWCareer(m) {
+  const w = rivalW(m.id) || W(m.id); if (!w) return modal('Career', '<div class="empty">Nobody by that name any more.</div>');
+  const r = w.rival && RV(w.rival), st = ageStage(w);
+  const body = `<div class="row" style="gap:10px;align-items:center;margin-bottom:8px">${av(w)}<div class="sp"><b>${esc(w.name)}</b><div class="small muted">${esc(String(w.age || ''))} · ${esc(w.style)} · ${r ? esc(r.name) : w.retired ? 'Retired' : w.contract ? esc(G.promo.name) : 'Indie star'}</div></div><span class="tag ${st.k === 'rising' ? 'good' : st.k === 'prime' ? 'gold' : ''}">${esc(st.n)}</span></div>
+    <div class="row small"><span class="sp muted">Popularity</span><b>${Math.round(w.pop)}</b></div><div class="row small"><span class="sp muted">Record</span><b>${recStr(w)}</b></div>
+    ${ctBlock(w) || '<div class="empty">Nothing on record yet. Careers fill in as the weeks go by.</div>'}`;
+  return modal(esc(w.name), body, r ? `<button class="btn" data-act="openRival" data-id="${r.id}">Back to ${esc(r.short || r.name)}</button>` : '');
+}
+
+// ----- the world's year: champions of every company at year end -----
+function whYearEnd(yr) {
+  try {
+    const ch = [];
+    for (const c of [G, ...(G.cos || [])]) {
+      const t = (c.titles || []).find(t => !t.tag && titleTier(t) === 'main' && t.holder?.length) || (c.titles || []).find(t => !t.tag && t.holder?.length);
+      const pool = c === G ? G.wrestlers : c.roster || [], nm = t ? t.holder.map(id => pool.find(w => w.id === id)?.name).filter(Boolean).join(' & ') : '';
+      ch.push([c.promo?.name || 'Your company', nm || 'Vacant', 1]);
+    }
+    for (const r of G.rivalPromos || []) ch.push([r.name, rW(r, r.champId)?.name || 'Vacant', 0]);
+    const all = [{ n: G.promo.name, f: G.fans }, ...(G.cos || []).map(c => ({ n: c.promo?.name, f: +c.fans || 0 })), ...(G.rivalPromos || []).map(r => ({ n: r.name, f: r.fans }))].sort((a, b) => b.f - a.f);
+    G.wy = (Array.isArray(G.wy) ? G.wy : []).filter(x => x.yr !== yr);
+    G.wy.push({ yr, ch: ch.slice(0, 12), top: all[0]?.n || '' }); G.wy.sort((a, b) => a.yr - b.yr); if (G.wy.length > 60) G.wy.splice(0, G.wy.length - 60);
+    if (all[0]) whAdd(`📈 ${all[0].n} ended ${whYrName(yr)} as the biggest company in wrestling.`, 'biz', { wk: G.week, ...(myCoNames().has(all[0].n) ? { me: 1 } : {}) });
+  } catch (e) { console.warn('world year', e); }
+}
+
+// ----- a past for the world: 5 to 40 years of companies, champions and careers before week 1 -----
+const PAST_WHY = ['out of money', 'after its owner walked away', 'after losing its TV deal', 'after its biggest stars left', 'when the building it ran out of was sold'];
+function whPast(yrs) {
+  if (!G || G.whPast) return 0;
+  ensureRivals(); yrs = clamp(Math.round(+yrs) || 15, 5, 40);
+  const now = 0, wkAgo = y => -Math.round(y * 52) + rint(1, 50);
+  const cos = [], names = new Set([...myCoNames(), ...G.rivalPromos.map(r => r.name)]);
+  for (const r of G.rivalPromos) {
+    ownEnsure(r);
+    const age = tierIx(r) >= 2 ? rint(Math.ceil(yrs * .5), yrs) : rint(1, Math.max(2, Math.ceil(yrs * .6)));
+    const from = Math.min(-26, wkAgo(age)); r.since0 = from;
+    cos.push({ nm: r.name, sh: r.short, from, to: 1, r, tn: (r.titles.find(t => !t.mid && !t.div && rN(t) === 1) || r.titles[0])?.name || `${r.short} World Championship` });
+    whAdd(`🏟️ ${r.name} opened its doors in ${r.home || 'town'}${r.own?.nm ? `, started by ${r.own.nm}` : ''}.`, 'open', { wk: from, r: r.id });
+    // an older company has had more than one owner, and more than one era
+    if (age >= 6 && Math.random() < .6) {
+      const at = rint(from + 104, -26), old = Object.keys(RPHIL).filter(k => k !== r.phil), ph = pick(old), prev = ownName();
+      r.eras = [{ nm: eraName(r, ph), from, to: at }, ...(r.eras || [])].slice(0, 8);
+      r.era = { nm: r.era?.nm || eraName(r), from: at, ph: r.phil };
+      if (r.own) r.own.since = at;
+      whAdd(`✨ ${r.name}'s ${r.eras[0].nm} begins under ${prev}.`, 'era', { wk: from + 1, r: r.id });
+      whAdd(`💼 ${prev} sold ${r.name} to ${r.own?.nm || 'new owners'}. ${r.era.nm} begins.`, 'own', { wk: at, r: r.id });
+    } else if (r.own) { r.own.since = from; r.era = { ...(r.era || {}), from }; }
+  }
+  // companies that came and went before the story started
+  for (let i = 0, n = clamp(Math.round(yrs / 6), 1, 6); i < n; i++) {
+    const from = wkAgo(rint(2, yrs)), to = Math.min(-8, from + rint(2, 9) * 52);
+    if (to <= from + 40) continue;
+    let nm = rivalName(); for (let k = 0; names.has(nm) && k < 20; k++) nm = rivalName(); if (names.has(nm)) continue; names.add(nm);
+    cos.push({ nm, sh: abbr(nm), from, to, tn: `${abbr(nm)} World Championship` });
+    whAdd(`🏟️ ${nm} opened its doors.`, 'open', { wk: from });
+    whAdd(`🏚️ ${nm} closed its doors ${pick(PAST_WHY)}.`, 'close', { wk: to });
+  }
+  // everyone's debut, from their age today
+  const people = [...G.wrestlers.filter(w => !isNW(w)), ...G.rivalPromos.flatMap(r => r.roster)];
+  const deb = new Map();
+  for (const w of people) { const d = -Math.round((+w.age || 25) - rint(18, 23)) * 52 + rint(1, 50); if (d < 0) deb.set(w, Math.max(d, -yrs * 52 - 520)); }
+  // made-up legends who held the belts long ago and are gone now
+  const legs = Array.from({ length: Math.round(yrs * 1.2) + 3 }, () => { const s = rint(-yrs * 52 - 260, -104); return { name: randomName(), s, e: s + rint(4, 14) * 52, n: 0 }; });
+  const stints = new Map(), yrsCh = {};
+  for (const c of cos) {
+    let wk = c.from + rint(0, 8), last = null; const end = Math.min(c.to, 0), reigns = [];
+    const curC = c.r && rW(c.r, c.r.champId);
+    while (wk < end) {
+      const nextWk = wk + rint(20, 70), isLast = c.r && nextWk >= end;
+      let who = isLast && curC ? curC : null;
+      if (!who) {
+        const pool = people.filter(w => deb.has(w) && deb.get(w) <= wk - 104 && w !== last), lp = legs.filter(l => l.s <= wk && l.e >= wk && l !== last);
+        const usePeople = pool.length && (Math.random() < (wk > -6 * 52 ? .75 : .35) || !lp.length);
+        if (usePeople) { const ws = pool.sort((a, b) => b.pop - a.pop).slice(0, 12); who = ws[Math.floor(Math.pow(Math.random(), 1.6) * ws.length)]; }
+        else if (lp.length) who = pick(lp);
+      }
+      if (who) { reigns.push({ who, wk }); last = who; if (!who.id) who.n++; else { if (!stints.has(who)) stints.set(who, []); stints.get(who).push({ c: c.nm, wk, t: c.tn }); } }
+      wk = nextWk;
+    }
+    // champions at the end of each past year
+    for (let y = whYear(Math.max(c.from, -yrs * 52 + 1)); y <= 0; y++) { const ye = y * 52; if (ye < c.from || ye > c.to) continue; const h = reigns.filter(x => x.wk <= ye).at(-1); if (h) (yrsCh[y] ||= []).push([c.nm, h.who.name, 0]); }
+    if (c.r) { const t = c.r.titles.find(x => x.name === c.tn); if (t) t.past = [...reigns.slice(-14, curC ? -1 : undefined).map(x => x.who.name), ...(t.past || [])].slice(0, 20); }
+    for (const x of reigns.filter(x => x.wk >= -yrs * 52)) whAdd(`🏆 ${x.who.name} won the ${c.tn}.`, 'title', { wk: x.wk });
+  }
+  G.wy = [...Object.entries(yrsCh).map(([y, ch]) => ({ yr: +y, ch, top: '' })), ...(Array.isArray(G.wy) ? G.wy : [])].sort((a, b) => a.yr - b.yr).slice(-60);
+  // careers: debut, the companies they held gold for, and where they are now
+  const openAt = wk => cos.filter(c => c.from <= wk && c.to > wk);
+  for (const w of people) {
+    const d = deb.get(w); if (d == null || (w.ct || []).some(e => e.w <= 0)) continue;
+    const st = (stints.get(w) || []).sort((a, b) => a.wk - b.wk), first = st[0];
+    const dc = first && Math.random() < .35 ? first.c : Math.random() < .5 ? '' : pick(openAt(d).filter(c => !c.r || tierIx(c.r) <= 1))?.nm || '';
+    ctAdd(w, 'deb', { c: dc, wk: d });
+    let at = dc;
+    for (const s of st) { if (s.c !== at) { ctAdd(w, at ? 'jump' : 'sign', { c: s.c, f: at, wk: Math.max(d + 1, s.wk - rint(6, 40)) }); at = s.c; } ctAdd(w, 'title', { t: s.t, c: s.c, wk: s.wk }); }
+    const now = w.rival ? RV(w.rival)?.name : '';
+    if (now && now !== at) { const lastWk = Math.max(d + 1, ...st.map(s => s.wk + 4)); if (lastWk < -1) ctAdd(w, at ? 'jump' : 'sign', { c: now, f: at, wk: rint(lastWk, -1) }); }
+  }
+  // the greatest of the made-up legends are already in the Hall of Fame
+  const greats = legs.filter(l => l.n >= 2).sort((a, b) => b.n - a.n).slice(0, Math.min(6, Math.round(yrs / 5)));
+  for (const l of greats) { (G.hof ||= []).push({ id: uid(), nm: l.name, yr: 0, wk: 0, co: '', rec: `${l.n} world title reigns`, by: 'past', sc: 0 }); }
+  if (greats.length) whAdd(`👑 Already in the Hall of Fame: ${greats.map(l => l.name).join(', ')}.`, 'hof', { wk: 0 });
+  whAdd(`🏟️ ${G.promo.name} opened its doors.`, 'open', { wk: 1, me: 1 });
+  G.whPast = yrs;
+  return yrs;
+}
+
+// ----- owners: every AI company has someone in charge, with a personality, a goal, a home town and an era -----
+const OWN_TY = {
+  showman: { n: 'Showman', d: 'Loves big characters and bigger moments.', ph: ['ent', 'hard'], hos: 25, spend: 1, ic: 'mic' },
+  promoter: { n: 'Old-school promoter', d: 'Has run shows for decades. Respects the business and hates being shown up.', ph: ['vets', 'work'], hos: 20, spend: .9, ic: 'calendar' },
+  money: { n: 'Money mark', d: 'Rich and impatient. Spends big to win.', ph: ['vets', 'ent'], hos: 30, spend: 1.6, ic: 'coin' },
+  suit: { n: 'TV executive', d: 'Thinks in ratings. Polite, careful and ruthless about numbers.', ph: ['ent', 'vets'], hos: 15, spend: 1.1, ic: 'tv' },
+  vet: { n: 'Wrestler turned owner', d: 'Built it from the ring up. Loyal to wrestlers and proud of the work.', ph: ['work', 'stars'], hos: 20, spend: .8, ic: 'wrestle' },
+  fan: { n: 'Lifelong fan', d: 'Started it out of love and takes chances on new names.', ph: ['stars', 'hard', 'work'], hos: 10, spend: .7, ic: 'heart' }
+};
+const OWN_FIRST = ['Vic', 'Marla', 'Gene', 'Rita', 'Sal', 'Dolores', 'Frankie', 'Tess', 'Harvey', 'Lou', 'Bea', 'Duncan', 'Priya', 'Omar', 'Jun', 'Carmen', 'Walt', 'Ines', 'Mick', 'Nadia', 'Rory', 'Celeste', 'Augie', 'Yolanda', 'Hal', 'Simone'];
+const OWN_LAST = ['Marlowe', 'Kessler', 'Duarte', 'Haddad', 'Brennan', 'Okafor', 'Lindqvist', 'Moretti', 'Castellano', 'Pryce', 'Ashby', 'Whitlock', 'Delgado', 'Sorensen', 'Achebe', 'Fairbanks', 'Quill', 'Navarro', 'Holloway', 'Szabo', 'Grieve', 'Calloway'];
+const ownName = () => `${pick(OWN_FIRST)} ${pick(OWN_LAST)}`;
+const ownTy = r => OWN_TY[r?.own?.ty] || OWN_TY.promoter;
+const ERA_NAMES = {
+  stars: ['The New Blood era', 'The Youth Movement', 'The Next Generation era'], vets: ['The Star Power era', 'The Big Names era', 'The Golden era'],
+  work: ['The Workrate Years', 'The Wrestling First era', 'The Mat Classics era'], ent: ['The {h} Nights era', 'The Spectacle era', 'The Prime Time era'],
+  hard: ['The Blood and Glass era', 'The Extreme era', 'The Barbed Wire Years']
+};
+const eraName = (r, ph) => pick(ERA_NAMES[ph || r.phil] || ERA_NAMES.vets).replace('{h}', r.home || 'Neon');
+function ownEnsure(r) {
+  if (!r || r.id === 'fa' || r.id === 'lg') return r;
+  if (!r.home) { const w = String(r.name || '').split(/\s+/); r.home = RIV_PLACES.find(p => String(r.name).startsWith(p)) || (w.length > 1 && /^[A-Z]/.test(w[0]) && !/^(The|New)$/.test(w[0]) ? w[0] : pick(RIV_PLACES)); }
+  if (!r.own || !OWN_TY[r.own.ty]) {
+    const fit = Object.keys(OWN_TY).filter(k => OWN_TY[k].ph.includes(r.phil)), ty = Math.random() < .75 && fit.length ? pick(fit) : pick(Object.keys(OWN_TY));
+    r.own = { nm: ownName(), ty, since: Math.min(G?.week || 1, r.born || 1) - rint(0, 400), age: rint(38, 71) };
+  }
+  if (!r.era || !r.era.nm) r.era = { nm: eraName(r), from: r.own.since, ph: r.phil };
+  if (!r.rel || typeof r.rel !== 'object') r.rel = { res: rint(35, 60), hos: clamp(ownTy(r).hos + rint(-5, 10), 0, 100), why: [] };
+  if (!Array.isArray(r.rel.why)) r.rel.why = [];
+  if (!r.goal) ownGoal(r);
+  return r;
+}
+// what the owner wants most, with a deadline (the end of a year)
+function ownGoal(r) {
+  const yr = whYear(G?.week || 1), ti = tierIx(r), mine = G ? signed().filter(w => !w.retired && w.pop >= 55 && inRing(w)).sort((a, b) => b.pop - a.pop).slice(0, 3) : [];
+  const opts = [];
+  if (ti >= 2) opts.push({ k: 'top', by: yr + rint(2, 4) });
+  if (ti < TIERS.length - 1) opts.push({ k: 'grow', by: yr + rint(1, 3), t: ti + 1 });
+  if (mine.length && r.own?.ty !== 'fan') { const w = pick(mine); opts.push({ k: 'sign', id: w.id, nm: w.name, by: yr + 2 }); }
+  opts.push({ k: 'gold', by: yr + rint(1, 3) });
+  r.goal = pick(opts) || { k: 'grow', by: yr + 2, t: ti + 1 };
+  return r.goal;
+}
+function goalText(r) {
+  const g = r.goal; if (!g) return '';
+  const by = whYrName(g.by);
+  return g.k === 'top' ? `to be the biggest company in wrestling by the end of ${by}` : g.k === 'grow' ? `to become a ${(TIERS[clamp(g.t, 0, TIERS.length - 1)]?.[0] || 'bigger').toLowerCase()} promotion by the end of ${by}`
+    : g.k === 'sign' ? `to sign ${g.nm} by the end of ${by}` : `to make a homegrown star their world champion by the end of ${by}`;
+}
+function goalMet(r) {
+  const g = r.goal; if (!g) return false;
+  if (g.k === 'top') return (G.rivalPromos || []).every(x => x === r || x.fans <= r.fans) && r.fans > G.fans && (G.cos || []).every(c => (+c.fans || 0) < r.fans);
+  if (g.k === 'grow') return tierIx(r) >= g.t;
+  if (g.k === 'sign') return r.roster.some(w => w.id === g.id);
+  const c = rW(r, r.champId); return !!c && +c.age <= 28 && (c.ct || []).filter(e => e.c && e.c !== r.name && (e.k === 'sign' || e.k === 'jump')).length === 0;
+}
+// how a company feels about you: respect (how seriously they take you) and hostility (how much they want to beat you)
+function relHit(r, dh, dr, why) {
+  ownEnsure(r); const R = r.rel;
+  R.hos = clamp(Math.round((R.hos + dh) * 10) / 10, 0, 100); R.res = clamp(Math.round((R.res + dr) * 10) / 10, 0, 100);
+  if (why) { R.why.unshift({ wk: G.week, t: String(why).slice(0, 120), d: Math.round(dh) }); if (R.why.length > 6) R.why.length = 6; }
+}
+function stance(r) {
+  const R = r?.rel || { hos: 20, res: 50 };
+  return R.hos >= 75 ? { k: 'war', n: 'War', c: 'bad', d: 'They want to put you out of business.' } : R.hos >= 55 ? { k: 'cold', n: 'Cold war', c: 'bad', d: 'They raid your roster and run against your big nights.' }
+    : R.hos >= 35 ? { k: 'riv', n: 'Rivals', c: 'warn', d: 'Competitive, but nothing personal yet.' } : R.res >= 60 ? { k: 'ally', n: 'Allies', c: 'good', d: 'They respect you. Supershows and deals are on the table.' } : { k: 'ok', n: 'Friendly', c: 'good', d: 'No bad blood.' };
+}
+const worldHeat = () => Math.max(0, ...(G.rivalPromos || []).map(r => r.rel?.hos || 0));
+// once a week for each AI company: feelings drift, the owner checks on the goal, and head-to-head nights are remembered
+function ownWeek(r) {
+  ownEnsure(r);
+  const R = r.rel, T = ownTy(r), last = G.history.at(-1), mineWk = last && last.wk === G.week ? last : null;
+  R.hos = clamp(R.hos + (T.hos - R.hos) * .02, 0, 100);
+  const tgt = clamp(50 + ((+G.promo.prestige || 40) - r.prestige) * .6 + (mineWk ? (mineWk.rating - (r.last || 55)) * .3 : 0) + (G.fans > r.fans ? 8 : -4), 5, 95);
+  R.res = clamp(R.res + (tgt - R.res) * .03, 0, 100);
+  if (r.counter === G.week && mineWk) {
+    if (mineWk.rating > (r.last || 0)) relHit(r, 8, 6, `Your ${mineWk.name} beat their loaded show in week ${G.week}`);
+    else relHit(r, 3, -4, `Their loaded show beat your ${mineWk.name} in week ${G.week}`);
+  }
+  if (goalMet(r)) {
+    const t = goalText(r).replace(/ by the end of .*$/, '');
+    whAdd(`🎯 ${r.own.nm} got what ${r.name} wanted: ${t.replace(/^to /, '')}.`, 'biz', { r: r.id });
+    ownGoal(r);
+  }
+}
+// the end of a year: missed goals, and owners who sell up, retire or get pushed out. A new owner can mean a new style.
+function ownYear(yr) {
+  for (const r of (G.rivalPromos || []).slice()) {
+    ownEnsure(r); if (r.safe && r.manual) continue;
+    const missed = r.goal && r.goal.by <= yr && !goalMet(r);
+    if (missed) wnews(`📉 ${r.own.nm} did not get what ${pick(['they wanted', 'they promised', 'they were after'])} at ${r.name}: ${goalText(r).replace(/^to /, '').replace(/ by the end of .*$/, '')}.`, r, false);
+    r.own.age = (+r.own.age || 50) + 1;
+    const odds = .04 + (missed ? .08 : 0) + (r.red > 4 ? .1 : 0) + (r.own.age >= 72 ? .12 : 0) + (r.own.ty === 'money' && missed ? .08 : 0);
+    if (Math.random() < odds) ownChange(r, missed ? 'missed' : r.red > 4 ? 'broke' : r.own.age >= 72 ? 'old' : 'sold');
+    else if (missed || !r.goal) ownGoal(r);
+  }
+}
+function ownChange(r, why) {
+  const old = r.own, nm = ownName(), ty = pick(Object.keys(OWN_TY).filter(k => k !== old?.ty));
+  const how = why === 'old' ? `${old.nm} retired and handed ${r.name} to ${nm}` : why === 'broke' ? `${old.nm} sold a struggling ${r.name} to ${nm}` : why === 'missed' ? `${old.nm} is out at ${r.name} after missing the target. ${nm} takes over` : `${old.nm} sold ${r.name} to ${nm}`;
+  r.own = { nm, ty, since: G.week, age: rint(36, 64) };
+  const ph = Math.random() < .6 ? pick(OWN_TY[ty].ph) : r.phil, oldEra = r.era;
+  r.eras = [{ nm: oldEra?.nm || 'Its first era', from: oldEra?.from ?? r.born ?? 1, to: G.week }, ...(Array.isArray(r.eras) ? r.eras : [])].slice(0, 8);
+  if (ph !== r.phil) r.phil = ph;
+  r.era = { nm: eraName(r, ph), from: G.week, ph };
+  // a new owner starts fresh with you, and wants something new
+  r.rel = { res: rint(35, 60), hos: clamp(OWN_TY[ty].hos + rint(-5, 10), 0, 100), why: [] };
+  ownGoal(r);
+  wnews(`💼 ${how}. ${oldEra?.nm ? `${oldEra.nm} is over. ` : ''}${r.era.nm} begins, with ${/^[aeiou]/i.test(RPHIL[r.phil].n) ? 'an' : 'a'} ${RPHIL[r.phil].n.toLowerCase()} style.`, r, true);
+  whAdd(`✨ ${r.era.nm} begins at ${r.name}.`, 'era', { r: r.id });
+}
+// you, on the phone with an owner: smooth things over, talk trash, or pitch a supershow
+const OWN_CALL_GAP = 6;
+const ownCallOk = r => G.week - (r.callWk || -99) >= OWN_CALL_GAP;
+const superOk = r => (r.rel?.res || 0) >= 60 && (r.rel?.hos || 0) < 40 && !G.sshow && nextBig() > G.week && r.roster.length >= 4;
+const calmCost = r => MON() ? Math.round((8000 + r.fans * .3) / 1000) * 1000 : 0;
+function ownCall(r, what) {
+  ownEnsure(r); if (!ownCallOk(r)) return 'You spoke to them recently. Give it a few weeks.';
+  const o = r.own; r.callWk = G.week;
+  if (what === 'calm') {
+    const c = calmCost(r); if (MON() && G.money < c) { r.callWk = -99; return `You need ${money(c)} for the dinner and the gesture.`; }
+    if (MON()) G.money -= c;
+    relHit(r, -15, 3, 'You took the owner to dinner and smoothed things over');
+    return `${o.nm} accepted the olive branch. Things are calmer with ${r.name}.`;
+  }
+  if (what === 'trash') {
+    relHit(r, 15, -2, 'You trashed them in the press');
+    G.fans += Math.round(G.fans * .006); for (const w of signed().slice(0, 40)) w.morale = clamp(w.morale + 2, 0, 100);
+    if (G.press) pressLike('bw', 4);
+    whAdd(`🎤 The booker of ${G.promo.name} went after ${r.name} in public. ${o.nm} did not take it well.`, 'story', { me: 1, r: r.id });
+    return `The fans loved it and the locker room is fired up. ${o.nm} is furious.`;
+  }
+  if (what === 'super') {
+    if (!superOk(r)) { r.callWk = -99; return `${o.nm} isn't ready for that. They need more respect for you and less bad blood.`; }
+    const wk = nextBig(); G.sshow = { wk, r: r.id, nm: r.name };
+    relHit(r, -10, 4, `You agreed a supershow at your ${bigName(wk)}`);
+    news(`🤝 Supershow: ${r.name} is bringing its stars to your ${bigName(wk)} in week ${wk}. Expect a bigger crowd.`, 'office');
+    whAdd(`🤝 ${G.promo.name} and ${r.name} announced a supershow for ${bigName(wk)}.`, 'biz', { me: 1, r: r.id });
+    return `Done. ${r.name} comes to your ${bigName(wk)} in week ${wk}.`;
+  }
+  return '';
+}
+// a supershow's night: a bigger crowd and gate, new fans for both companies
+function superWeek() {
+  const s = G.sshow; if (!s || s.wk > G.week) return;
+  delete G.sshow;
+  const r = RV(s.r), h = G.history.at(-1);
+  if (!r || !h || h.wk !== s.wk) return;
+  const gain = Math.round(G.fans * .02), cash = MON() ? Math.round((h.attendance || G.fans * .05) * 12 / 100) * 100 : 0;
+  G.fans += gain; r.fans += Math.round(r.fans * .015); if (MON()) G.money += cash;
+  relHit(r, -6, 6, `The supershow at your ${h.name} ${h.rating >= 70 ? 'was a hit' : 'went ahead'}`);
+  news(`🤝 The supershow with ${r.name} drew ${gain.toLocaleString()} new fans${cash ? ` and an extra ${money(cash)} at the gate` : ''}.`, 'office');
+  whAdd(`🤝 ${G.promo.name} and ${r.name} ran a supershow at ${h.name}. It rated ${h.rating}.`, 'show', { me: 1, r: r.id });
+}
+
+// ----- the press corps: four outlets, each with its own writer, taste and track record -----
+// like: how the outlet feels about you (0-100). hit/tot: rumours they ran that turned out true.
+const PRESS = {
+  tb: { n: DIRT_NAME, kind: 'Insider newsletter', who: 'Dana Kole', cares: 'Reviews the whole show', like0: 55, reach: 1 },
+  pd: { n: 'Pinfall Daily', kind: 'Mainstream sports site', who: 'Marcus Reed', cares: 'Big stars and big events', like0: 50, reach: 1.8 },
+  ht: { n: 'The Hot Tag Pod', kind: 'Fan podcast', who: 'Jo and Benny', cares: 'Great wrestling first', like0: 55, reach: .6 },
+  bw: { n: 'Botch Watch', kind: 'Hot-take blog', who: 'Nobody knows who', cares: 'Mistakes and drama', like0: 40, reach: .8 }
+};
+const PRESS_SAY = {
+  tb: [[80, ['A must-see show.', 'Top marks from us.']], [65, ['A good, solid show.', 'Worth your time.']], [50, ['Fine, nothing more.', 'A middle-of-the-road week.']], [0, ['A rough night.', 'Skip it.']]],
+  pd: [[80, ['Big stars, big night. Even casual fans noticed.', 'This is the kind of show that gets talked about on sports radio.']], [65, ['Enough star power to keep casual fans watching.', 'A decent night for the brand.']], [50, ['Not enough star power to move the needle.', 'Casual fans changed the channel.']], [0, ['Nobody outside the bubble will remember this.', 'A non-event.']]],
+  ht: [[80, ['The in-ring work was off the charts. Go watch the matches.', 'Wrestling heaven. We could talk about the matches for an hour.']], [65, ['Good wrestling, a couple of matches worth going back to.', 'Solid work in the ring.']], [50, ['The wrestling never got going.', 'Too much talking, not enough wrestling.']], [0, ['Painful to sit through as a wrestling fan.', 'We stopped the pod twice to complain.']]],
+  bw: [[80, ['Fine, it was good. We hate saying it.', 'Annoyingly good. We looked hard for a botch.']], [62, ['Watchable, if you squint.', 'Not a disaster, which is news for this company.']], [45, ['Another mess. We have screenshots.', 'Who is booking this, and can they be stopped?']], [0, ['An all-time stinker. Our comment section has never been happier.', 'A car crash. We could not look away.']]]
+};
+function pressInit() {
+  const P = G.press && typeof G.press === 'object' ? G.press : (G.press = {});
+  P.o = P.o && typeof P.o === 'object' ? P.o : {};
+  for (const k of Object.keys(PRESS)) { const o = P.o[k] && typeof P.o[k] === 'object' ? P.o[k] : (P.o[k] = {}); o.lk = clamp(+o.lk || PRESS[k].like0, 0, 100); o.hit = Math.max(0, +o.hit || 0); o.tot = Math.max(o.hit, +o.tot || 0); }
+  P.yr = P.yr && typeof P.yr === 'object' && !Array.isArray(P.yr) ? P.yr : {};
+  P.aw = Array.isArray(P.aw) ? P.aw : [];
+  return P;
+}
+const pressLike = (k, d) => { const P = pressInit(); if (P.o[k]) P.o[k].lk = clamp(P.o[k].lk + d, 0, 100); };
+const pressCred = k => { const o = pressInit().o[k]; return Math.round(40 + 55 * (o.hit + 2) / (o.tot + 4)); };
+const pressMood = lk => lk >= 70 ? ['good', 'Likes you'] : lk >= 52 ? ['good', 'Fair'] : lk >= 38 ? ['', 'Neutral'] : ['bad', 'Hates you'];
+// an outlet's score for one of your shows: same show, four different takes
+function pressScore(k, h) {
+  const P = pressInit(), lk = P.o[k].lk, res = h.results || [];
+  const mt = res.filter(x => x.seg?.kind === 'match'), stars = res.length ? avg(res.slice(-3).flatMap(x => segPeople(x.seg)).map(id => W(id)?.pop || 40)) : 40;
+  const low = res.some(x => x.rating < 42), base = h.rating || 50;
+  const s = k === 'tb' ? base : k === 'pd' ? base * .55 + stars * .4 + (h.big ? 7 : 0) + 2 : k === 'ht' ? (mt.length ? avg(mt.map(x => x.rating)) : base - 5) + 2 : base - 7 - (low ? 7 : 0);
+  return clamp(Math.round(s + (lk - 50) / 8), 1, 99);
+}
+function pressReviews(h) {
+  if (!h) return [];
+  return Object.keys(PRESS).map(k => { const s = pressScore(k, h); return { o: k, s, t: pick(PRESS_SAY[k].find(([m]) => s >= m)[1]) }; });
+}
+// rumours each go out under one outlet's name, and the sheet keeps score of who gets it right
+const rumOutlet = s => s === 'solid' ? 'tb' : s === 'hear' ? pick(['tb', 'pd', 'ht']) : pick(['bw', 'bw', 'ht']);
+// once a week, after the issue is written: reviews move fans a little, the year's tallies grow, and likes drift home
+function pressWeek(iss, shows) {
+  const P = pressInit();
+  for (const x of iss.rum || []) if (PRESS[x.o]) { P.o[x.o].tot++; if (x.ok) P.o[x.o].hit++; }
+  if (iss.press?.length) {
+    const w = sum(iss.press.map(p => (p.s - 60) * PRESS[p.o].reach)) / sum(iss.press.map(p => PRESS[p.o].reach));
+    G.fans = Math.max(1000, G.fans + Math.round(G.fans * w * .00004));
+  }
+  for (const x of shows) { const a = P.yr[x.co] = Array.isArray(P.yr[x.co]) ? P.yr[x.co] : [0, 0]; a[0] += +x.rating || 0; a[1]++; }
+  // the best match anywhere this year
+  const cands = [];
+  for (const x of shows) {
+    if (x.me) for (const r of x.h.results || []) { if (r.seg?.kind === 'match') cands.push({ l: whPlain(vsLine(r.seg)), r: r.rating, co: x.co }); }
+    else for (const s of x.r.card?.segs || []) cands.push({ l: `${s.an} vs ${s.bn}`, r: s.rating, co: x.co });
+  }
+  const best = cands.sort((a, b) => b.r - a.r)[0];
+  if (best && (!P.mb || best.r > P.mb.r)) P.mb = { l: String(best.l).slice(0, 90), r: Math.round(best.r), co: best.co, wk: G.week };
+  for (const k of Object.keys(PRESS)) P.o[k].lk = clamp(P.o[k].lk + (PRESS[k].like0 - P.o[k].lk) * .01, 0, 100);
+}
+// the year's Press Awards: every company, voted on by the four outlets
+function pressAwards(yr) {
+  const P = pressInit(), list = [];
+  try {
+    const top = dirtRanks(null)[0]; if (top) list.push(['Wrestler of the Year', top.n, top.co]);
+    if (P.mb) list.push(['Match of the Year', P.mb.l, P.mb.co]);
+    const cos = Object.entries(P.yr).filter(([, a]) => a[1] >= 8).map(([co, a]) => [co, a[0] / a[1]]).sort((a, b) => b[1] - a[1]);
+    if (cos[0]) list.push(['Promotion of the Year', cos[0][0], `${Math.round(cos[0][1])} average`]);
+    if (cos.length >= 3) list.push(['Worst Booking', cos.at(-1)[0], `${Math.round(cos.at(-1)[1])} average`]);
+    if (!list.length) return;
+    P.aw.unshift({ yr, list }); if (P.aw.length > 30) P.aw.length = 30;
+    const mine = myCoNames(), pot = cos[0] && mine.has(cos[0][0]), worst = cos.length >= 3 && mine.has(cos.at(-1)[0]);
+    if (pot) { G.promo.prestige = clamp((+G.promo.prestige || 40) + 2, 1, 100); G.fans += Math.round(G.fans * .02); }
+    news(`🗞️ The ${whYrName(yr)} Press Awards: ${list.map(x => `${x[0]}, ${x[1]}`).join('. ')}.${pot ? ' A big win for you: more prestige and new fans.' : worst ? ' Ouch. That one stings.' : ''}`, 'office');
+    whAdd(`🗞️ ${whYrName(yr)} Press Awards: ${list.slice(0, 3).map(x => `${x[0]}, ${x[1]}`).join('. ')}.`, 'press', pot ? { me: 1 } : {});
+    for (const r of G.rivalPromos || []) if (cos[0]?.[0] === r.name) r.prestige = clamp(r.prestige + 2, 1, 100);
+  } finally { P.yr = {}; delete P.mb; }
+}
+// an outlet wants a quote about one of this week's rumours about you
+function pressAskFind() {
+  const P = pressInit(); if (G.week - (+P.askWk || -99) < 7 || G.week < 4) return null;
+  const iss = G.dirt?.list?.[0]; if (!iss || iss.wk < G.week - 1) return null;
+  const mine = signed().filter(w => !w.retired);
+  for (const r of shuffle((iss.rum || []).slice())) {
+    const w = mine.find(w => String(r.t).includes(w.name)); if (!w) continue;
+    const o = PRESS[r.o] && r.o !== 'bw' ? r.o : pick(['tb', 'pd', 'ht']);
+    return { o, a: w.id, t: String(r.t).slice(0, 200), ok: r.ok ? 1 : 0, out: /release|exit|leav|deal|meeting|unhappy|miserable|wants out|free agency/i.test(r.t) ? 1 : 0 };
+  }
+  return null;
+}
+function pressAnswer(i, d) {
+  const P = pressInit(), O = PRESS[d.o], w = W(d.a), nm = w ? w.name : 'that';
+  P.askWk = G.week;
+  if (i === 0) {
+    pressLike(d.o, 10); if (d.ok) P.o[d.o].hit++;
+    if (w && d.out && d.ok && w.contract && w.contract.weeks <= 16 && !w.courted && Math.random() < .45) { w.courted = courtFor(w); return `${O.who} ran your answer. ${O.n} trusts you more, but now everyone knows, and ${w.courted} is calling ${w.name}.`; }
+    return `${O.who} ran your answer word for word. ${O.n} trusts you more.`;
+  }
+  if (i === 1) { pressLike(d.o, -2); return `"No comment." ${O.n} ran the rumour anyway.`; }
+  const risk = clamp(.18 + (pressCred('bw') - 50) / 200, .1, .4);
+  if (Math.random() < risk) {
+    for (const k of Object.keys(PRESS)) pressLike(k, k === 'bw' ? 6 : -12);
+    G.fans = Math.max(1000, G.fans - Math.round(G.fans * .01));
+    news(`💥 Botch Watch caught you planting a story about ${nm} with ${O.n}. Every outlet is wary of you now.`, 'office');
+    whAdd(`💥 ${G.promo.name} was caught planting a story with ${O.n}.`, 'press', { me: 1 });
+    return `It backfired. Botch Watch found out you planted it, and now every outlet is wary of you.`;
+  }
+  pressLike(d.o, 4); G.fans += Math.round(G.fans * .005); if (w) w.morale = clamp(w.morale + 4, 0, 100);
+  return `${O.n} ran your version. The fans bought it, and ${nm === 'that' ? 'the story went away' : `${nm} liked how you handled it`}.`;
+}
+
+// ----- screens -----
+// Record book → World history: one year at a time, every company
+function whView(m) {
+  const L = Array.isArray(G.wh) ? G.wh : [], cur = whYear(G.week);
+  const ys = [...new Set([cur, ...L.map(e => whYear(e.wk)), ...(G.wy || []).map(x => x.yr)])].filter(y => y <= cur).sort((a, b) => b - a);
+  const yr = ys.includes(+m.wy) ? +m.wy : cur, rows = L.filter(e => whYear(e.wk) === yr);
+  const chips = `<div class="filters" role="group" aria-label="Pick a year">${ys.map(y => `<button class="${y === yr ? 'on' : ''}" aria-pressed="${y === yr}" data-act="whYr" data-id="${y}">${esc(whYrName(y))}</button>`).join('')}</div>`;
+  const tl = rows.length ? `<div class="card"><div class="wh-tl">${rows.slice(0, 80).map(e => `<div class="e ${WH_DOT[e.k] || ''}${e.me ? ' me' : ''}"><span class="y">WK ${whWkIn(e.wk)}</span>${esc(whPlain(e.t))}</div>`).join('')}</div></div>`
+    : `<div class="empty">${yr === cur ? 'Nothing big has happened yet this year. Title changes, openings, closings, big moves and new eras land here.' : 'Nothing on record for that year.'}</div>`;
+  // champions: right now for this year, at the end of the year for past ones
+  const snap = (G.wy || []).find(x => x.yr === yr), live = yr === cur;
+  const champs = live ? [...[G, ...(G.cos || [])].map(c => { const pool = c === G ? G.wrestlers : c.roster || [], t = (c.titles || []).find(t => !t.tag && titleTier(t) === 'main' && t.holder?.length) || (c.titles || []).find(t => !t.tag && t.holder?.length); return [c.promo?.name, t ? t.holder.map(id => pool.find(w => w.id === id)?.name).filter(Boolean).join(' & ') || 'Vacant' : 'Vacant', 1]; }), ...(G.rivalPromos || []).map(r => [r.name, rW(r, r.champId)?.name || 'Vacant', 0])] : snap?.ch || [];
+  const chCard = champs.length ? `<div class="card"><div class="tiny muted" style="margin-bottom:6px">${live ? 'World champions right now' : `World champions at the end of ${esc(whYrName(yr))}`}</div><div class="wh-ch">${champs.map(c => `<span>${c[2] ? `<b>${esc(c[1])}</b>` : esc(c[1])}</span><span class="muted">${esc(c[0])}</span>`).join('')}</div>${snap?.top && !live ? `<div class="tiny muted" style="margin-top:6px">Biggest company: ${esc(snap.top)}</div>` : ''}</div>` : '';
+  const aw = (G.press?.aw || []).find(a => a.yr === yr);
+  const awCard = aw ? `<div class="sec">${ic('trophy')} ${esc(whYrName(yr))} Press Awards</div><div class="card"><div class="wh-ch">${aw.list.map(x => `<span>${esc(x[0])}</span><span class="muted">${esc(x[1])}${x[2] ? ` · ${esc(x[2])}` : ''}</span>`).join('')}</div></div>` : '';
+  const past = !G.whPast ? `<div class="card"><div class="small"><b>${ic('book')} Give this world a past</b></div><div class="tiny muted" style="margin:4px 0 8px">Make up the years before week 1: companies that opened and closed, past owners and eras, every company's old champions, and careers for everyone on the scene. Legends from long ago go into the Hall of Fame. It can't be undone.</div><div class="row" style="gap:6px">${[10, 20, 30].map(n => `<button class="btn sm" data-act="whPast" data-id="${n}">${n} years</button>`).join('')}</div></div>` : '';
+  return `${chips}${past}${tl}${chCard}${awCard}<div class="tiny muted" style="margin-top:6px">Every company's big moments are kept here for good: title changes, openings and closings, owners and eras, the biggest signings and the Press Awards.</div>`;
+}
+// an AI company's owner, its era and how it feels about you (in its company sheet)
+function ownCard(r) {
+  ownEnsure(r);
+  const o = r.own, T = ownTy(r), R = r.rel, S = stance(r), sup = superOk(r), ok = ownCallOk(r);
+  const bar = (l, v, c) => `<div class="mrow"><span class="l">${l}</span><span class="bar"><i style="width:${Math.round(v)}%;background:var(--${c})"></i></span><b>${Math.round(v)}</b></div>`;
+  return `<div class="sec">${ic('briefcase')} Who runs it</div><div class="card">
+    <div class="row" style="gap:10px;align-items:center"><span class="own-ic">${ic(T.ic)}</span><div class="sp"><b>${esc(o.nm)}</b>, owner<div class="small muted">${esc(T.n)} · ${esc(r.home)} · since ${o.since > 0 ? `week ${o.since}` : esc(whYrName(whYear(o.since)))}</div></div></div>
+    <div class="tiny muted" style="margin:6px 0">${esc(T.d)}</div>
+    <div class="chips" style="margin-bottom:6px"><span class="tag gold">${esc(r.era?.nm || 'Its first era')}</span>${r.truce > G.week ? `<span class="tag good">Truce until week ${r.truce}</span>` : ''}</div>
+    ${r.goal ? `<div class="small">${ic('target')} <b>Wants</b> ${esc(goalText(r))}.</div>` : ''}
+    ${(r.eras || []).length ? `<div class="tiny muted" style="margin-top:6px">Before: ${r.eras.slice(0, 4).map(e => esc(e.nm)).join(' · ')}</div>` : ''}</div>
+  <div class="sec">${ic('swap')} How they feel about you</div><div class="card">
+    ${bar('Respect', R.res, 'good')}${bar('Hostility', R.hos, 'bad')}
+    <div style="margin:6px 0"><span class="tag ${S.c}">${S.n}</span> <span class="tiny muted">${S.d}</span></div>
+    ${R.why.slice(0, 4).map(x => `<div class="small" style="color:var(--${x.d > 0 ? 'bad' : 'good'})">${ic(x.d > 0 ? 'down' : 'trend')} ${esc(x.t)} <span class="tiny muted">wk ${x.wk}</span></div>`).join('')}
+    <div class="row" style="gap:6px;margin-top:10px;flex-wrap:wrap">
+      <button class="btn sm" data-act="ownCall" data-id="${r.id}:calm" ${ok ? '' : 'disabled'}>${ic('coffee')} Smooth things over${MON() ? ` · ${money(calmCost(r))}` : ''}</button>
+      <button class="btn sm" data-act="ownCall" data-id="${r.id}:trash" ${ok ? '' : 'disabled'}>${ic('megaphone')} Trash them</button>
+      <button class="btn sm" data-act="ownCall" data-id="${r.id}:super" ${ok && sup ? '' : 'disabled'}>${ic('star')} Pitch a supershow</button></div>
+    <div class="tiny muted" style="margin-top:6px">${ok ? (sup ? `A supershow brings their stars to your ${esc(bigName(nextBig()))}.` : 'A supershow needs respect of 60 or more and hostility under 40.') : `You spoke to ${esc(o.nm.split(' ')[0])} recently. Try again in ${OWN_CALL_GAP - (G.week - r.callWk)} week${OWN_CALL_GAP - (G.week - r.callWk) === 1 ? '' : 's'}.`}</div></div>`;
+}
+// Dirt sheet: the four outlets on your show, then the press room (who they are, how they feel, how often they're right)
+function pressBlock(x) {
+  const P = pressInit();
+  const rv = (x.press || []).length ? `<div class="sec">${ic('news')} What the press said</div><div class="card dirt-list">${x.press.map(p => `<div class="dirt-row"><b class="dirt-n" style="min-width:30px">${+p.s}</b><span class="sp"><b>${esc(PRESS[p.o]?.n || '')}</b><span class="tiny muted" style="display:block">${esc(p.t)}</span></span></div>`).join('')}</div>` : '';
+  const room = `<div class="sec">${ic('mic')} The press room</div><div class="list">${Object.entries(PRESS).map(([k, O]) => { const o = P.o[k], md = pressMood(o.lk); return `<div class="item"><span class="tag gold" style="min-width:34px;justify-content:center" title="How much fans trust them">${pressCred(k)}</span><div class="main"><div class="t">${esc(O.n)}</div><div class="d">${esc(O.kind)} · ${esc(O.who)} · ${esc(O.cares)}${o.tot ? ` · right on ${o.hit} of ${o.tot} rumours` : ''}</div></div><span class="tag ${md[0]}">${md[1]}</span></div>`; }).join('')}</div>
+    <div class="tiny muted" style="margin:6px 2px 0">The number is how much fans trust each outlet. It goes up when their rumours come true. Answer their questions honestly and they warm to you. Pinfall Daily reaches the most fans.</div>`;
+  const aw = x.aw ? `<div class="sec">${ic('trophy')} ${esc(whYrName(x.aw.yr))} Press Awards</div><div class="card"><div class="wh-ch">${x.aw.list.map(a => `<span>${esc(a[0])}</span><span class="muted">${esc(a[1])}${a[2] ? ` · ${esc(a[2])}` : ''}</span>`).join('')}</div></div>` : '';
+  return { rv, room, aw };
+}
+
+// loading a save, backup or shared world: keep the deep world's data the right shape
+function deepScrub(g) {
+  const str = (v, n) => typeof v === 'string' ? v.slice(0, n) : '';
+  const int = v => Math.round(+v) || 0;
+  if (g.wh !== undefined) g.wh = (Array.isArray(g.wh) ? g.wh : []).filter(e => e && typeof e.t === 'string' && e.t).slice(0, WH_MAX).map(e => ({ wk: int(e.wk), t: str(e.t, 240), k: str(e.k, 10) || 'biz', ...(typeof e.r === 'string' ? { r: e.r.slice(0, 40) } : {}), ...(e.me ? { me: 1 } : {}) }));
+  if (g.wy !== undefined) g.wy = (Array.isArray(g.wy) ? g.wy : []).filter(x => x && Array.isArray(x.ch)).slice(-60).map(x => ({ yr: int(x.yr), ch: x.ch.filter(Array.isArray).slice(0, 14).map(c => [str(c[0], 40), str(c[1], 90), c[2] ? 1 : 0]), top: str(x.top, 40) }));
+  if (g.whPast !== undefined) { g.whPast = clamp(int(g.whPast), 0, 40); if (!g.whPast) delete g.whPast; }
+  if (g.press !== undefined) {
+    const P = g.press && typeof g.press === 'object' && !Array.isArray(g.press) ? g.press : {}, o = {};
+    for (const k of Object.keys(PRESS)) { const x = P.o?.[k] || {}; o[k] = { lk: clamp(+x.lk || PRESS[k].like0, 0, 100), hit: Math.max(0, int(x.hit)), tot: Math.max(0, int(x.tot)) }; o[k].tot = Math.max(o[k].tot, o[k].hit); }
+    const yr = {}; if (P.yr && typeof P.yr === 'object') for (const [k, v] of Object.entries(P.yr).slice(0, 30)) if (Array.isArray(v)) yr[str(k, 40)] = [+v[0] || 0, int(v[1])];
+    g.press = { o, yr, aw: (Array.isArray(P.aw) ? P.aw : []).filter(a => a && Array.isArray(a.list)).slice(0, 30).map(a => ({ yr: int(a.yr), list: a.list.filter(Array.isArray).slice(0, 6).map(x => [str(x[0], 40), str(x[1], 90), str(x[2], 40)]) })),
+      ...(P.mb && typeof P.mb === 'object' ? { mb: { l: str(P.mb.l, 90), r: +P.mb.r || 0, co: str(P.mb.co, 40), wk: int(P.mb.wk) } } : {}), ...(P.askWk != null ? { askWk: int(P.askWk) } : {}) };
+  }
+  if (g.sshow !== undefined) { const x = g.sshow; if (x && typeof x === 'object' && typeof x.r === 'string') g.sshow = { wk: int(x.wk), r: x.r.slice(0, 40), nm: str(x.nm, 40) }; else delete g.sshow; }
+  const fixCt = w => { if (w.ct === undefined) return; w.ct = (Array.isArray(w.ct) ? w.ct : []).filter(e => e && CT_K[e.k]).slice(-CT_MAX).map(e => ({ w: int(e.w), k: e.k, ...(e.c ? { c: str(e.c, 40) } : {}), ...(e.f ? { f: str(e.f, 40) } : {}), ...(e.t ? { t: str(e.t, 60) } : {}) })); if (w.ce !== undefined && typeof w.ce !== 'string') delete w.ce; };
+  for (const w of Array.isArray(g.wrestlers) ? g.wrestlers : []) if (w && typeof w === 'object') fixCt(w);
+  for (const c of Array.isArray(g.cos) ? g.cos : []) for (const w of Array.isArray(c?.roster) ? c.roster : []) if (w && typeof w === 'object') fixCt(w);
+  for (const r of Array.isArray(g.rivalPromos) ? g.rivalPromos : []) {
+    if (!r || typeof r !== 'object') continue;
+    for (const w of Array.isArray(r.roster) ? r.roster : []) if (w && typeof w === 'object') fixCt(w);
+    ownScrub(r);
+  }
+}
+function ownScrub(r) {
+  const str = (v, n) => typeof v === 'string' ? v.slice(0, n) : '', int = v => Math.round(+v) || 0;
+  if (r.own !== undefined) { const o = r.own; if (o && typeof o === 'object' && OWN_TY[o.ty]) r.own = { nm: str(o.nm, 40) || ownName(), ty: o.ty, since: int(o.since), age: clamp(int(o.age) || 50, 25, 95) }; else delete r.own; }
+  if (r.home !== undefined) { r.home = str(r.home, 30); if (!r.home) delete r.home; }
+  if (r.era !== undefined) { const e = r.era; if (e && typeof e === 'object' && typeof e.nm === 'string') r.era = { nm: e.nm.slice(0, 50), from: int(e.from), ph: RPHIL[e.ph] ? e.ph : r.phil }; else delete r.era; }
+  if (r.eras !== undefined) r.eras = (Array.isArray(r.eras) ? r.eras : []).filter(e => e && typeof e.nm === 'string').slice(0, 8).map(e => ({ nm: e.nm.slice(0, 50), from: int(e.from), to: int(e.to) }));
+  if (r.goal !== undefined) { const x = r.goal; if (x && ['top', 'grow', 'sign', 'gold'].includes(x.k)) r.goal = { k: x.k, by: int(x.by), ...(x.k === 'grow' ? { t: clamp(int(x.t), 0, TIERS.length - 1) } : {}), ...(x.k === 'sign' ? { id: str(x.id, 40), nm: str(x.nm, 40) } : {}) }; else delete r.goal; }
+  if (r.rel !== undefined) { const x = r.rel; if (x && typeof x === 'object') r.rel = { res: clamp(+x.res || 0, 0, 100), hos: clamp(+x.hos || 0, 0, 100), why: (Array.isArray(x.why) ? x.why : []).filter(y => y && typeof y.t === 'string').slice(0, 6).map(y => ({ wk: int(y.wk), t: y.t.slice(0, 120), d: int(y.d) })) }; else delete r.rel; }
+  for (const k of ['truce', 'callWk', 'evWk', 'since0']) if (r[k] !== undefined) { r[k] = int(r[k]); }
 }
 
 // ---------- the living world: rival promotions that book real shows, build stars, sign talent, grow, shrink, open and fold ----------
@@ -6404,6 +6959,7 @@ function wnews(text, r, loud, x) {
   G.wlog ||= []; G.wlog.unshift({ wk: G.week, t: text, ...(r ? { r: r.id } : {}), ...(x || {}) }); if (G.wlog.length > 80) G.wlog.length = 80;
   if (r) { r.log ||= []; r.log.unshift({ wk: G.week, t: text }); if (r.log.length > 14) r.log.length = 14; }
   if (loud) news(text, 'office');
+  if (loud && !x?.paid && !x?.bf) whAdd(text, /^🏟️|^🚪/u.test(text) ? 'open' : /^🏚️/u.test(text) ? 'close' : /^💼/u.test(text) ? 'own' : /^🎤 .*retired/u.test(text) ? 'retire' : null, r ? { r: r.id } : {}); // the big ones go in the world's history for good
 }
 // ---------- universe headlines: kinds, extra news from the AI world, and headlines you pay for ----------
 // Every world news line has a kind for its colour and filter. Old lines get one from their icon.
@@ -6544,6 +7100,8 @@ function crownR(r, t, w, why) {
   if (t.reigns.length > 20) t.reigns.splice(0, t.reigns.length - 20);
   if (!t.mid && !t.div && rN(t) === 1) r.champId = ws[0]?.id || null;
   if (ws.length && why && !(first && G.week <= 1)) wnews(`🏆 ${r.name}: ${nm} ${why} the ${t.name}.`, r, !first && !t.mid && r.fans >= 15000);
+  if (ws.length) ctTitle(ws, t, r.name, false);
+  if (ws.length && why && !t.mid && rN(t) === 1 && G.week > 1) whAdd(`🏆 ${r.name}: ${nm} ${why} the ${t.name}.`, 'title', { r: r.id }); // every company's top champions, big or small
 }
 // a team title goes to the best free wrestlers who fit it; team belts never share holders with another team belt
 function rTeamPick(r, t, used, n = rN(t)) {
@@ -6586,6 +7144,7 @@ function ensureRivals() {
     syncRivals();
   }
   for (const r of G.rivalPromos) if (r.lv !== 2) { liven(r); setRivalChamp(r); }
+  for (const r of G.rivalPromos) if (!r.own || !r.rel) ownEnsure(r);
   if (!G.wseed) { G.wseed = 1; if (G.week <= 2) seedWorld(); }
 }
 // a new game's world: besides the two rivals, a bigger national company to chase and a scrappy indie
@@ -6625,8 +7184,8 @@ function canSignR(r, w) {
 // a rival promotion that would come calling for one of your wrestlers
 function courtFor(w) {
   ensureRivals();
-  const rs = G.rivalPromos.filter(r => w.pop <= r.prestige + 32 && r.roster.length < 34);
-  const r = rs.map(r => [r, wantR(r, w) + (r.money > 0 ? 10 : -20) + rnd(0, 15)]).sort((a, b) => b[1] - a[1])[0]?.[0];
+  const rs = G.rivalPromos.filter(r => w.pop <= r.prestige + 32 && r.roster.length < 34 && !(r.truce > G.week && w.contract));
+  const r = rs.map(r => [r, wantR(r, w) + (r.money > 0 ? 10 : -20) + rnd(0, 15) + (w.contract ? (r.rel?.hos || 0) * .25 : 0) + (r.goal?.k === 'sign' && r.goal.id === w.id ? 40 : 0)]).sort((a, b) => b[1] - a[1])[0]?.[0];
   return r ? r.name : (G.rivals?.length ? pick(G.rivals) : 'A rival promotion');
 }
 // the promotion a wrestler leaves for: named one if it exists, otherwise the one that wants them most
@@ -6880,6 +7439,7 @@ function rivalWeek(world = true) {
     r.hist = [...(r.hist || []).slice(-11), r.last];
     const best0 = Math.max(0, ...(r.hist || []).slice(0, -1));
     rivalBooks(r, big);
+    try { ownWeek(r); } catch (e) { console.warn('owner', e); }
     uhRival(r, big, best0);
     r.prestige = clamp(r.prestige + (r.last - r.prestige) * 0.03, 1, 100);
     if (r.counter && r.counter < G.week) delete r.counter;
@@ -6891,7 +7451,7 @@ function rivalWeek(world = true) {
   if (world && n < MAX_RIV && Math.random() < (n < 2 ? 0.1 : n < 4 ? 0.035 : n < 6 ? 0.01 : 0.004)) openRival();
   // counter-programming: the biggest rival loads up a show against your next big event
   if (world && bigWk(G.week + 2) && !G.rivalPromos.some(r => r.counter === G.week + 2) && Math.random() < 0.5) {
-    const r = G.rivalPromos.filter(r => r.roster.length >= 6).sort((a, b) => b.prestige - a.prestige)[0];
+    const r = G.rivalPromos.filter(r => r.roster.length >= 6 && !(r.truce > G.week)).sort((a, b) => (b.prestige + (b.rel?.hos || 0) * .5) - (a.prestige + (a.rel?.hos || 0) * .5))[0];
     if (r) { r.counter = G.week + 2; news(`📺 ${r.name} is running a loaded ${r.show} against ${bigName(G.week + 2)} in 2 weeks. If they beat you that night, they take twice the fans.`, 'office'); }
   }
   if (world) uhWeek();
@@ -7841,6 +8401,64 @@ const healthy = () => ringers().filter(w => !w.injury && !w.away);
 const indieLast = () => { if (!indieCo()) return null; const h = G.history[G.history.length - 1]; return h && G.week - h.wk <= 8 ? h : null; };
 const indieCrew = () => { const h = indieLast(); return h ? [...new Set(h.results.flatMap(r => segPeople(r.seg)))].map(W).filter(w => w && inRing(w) && !w.injury && !w.away) : []; };
 const EVENTS = {
+  // ---- the deep world: rival owners on the phone, and the press wanting a quote ----
+  pressAsk: {
+    when() { return pressAskFind(); },
+    title: '🎤 Press request',
+    text: d => vary(d, `${PRESS[d.o].who} from ${PRESS[d.o].n} wants a quote about this: "${d.t}"`, `${PRESS[d.o].n} is running a story and wants your side of it: "${d.t}"`, `${PRESS[d.o].who} called. ${PRESS[d.o].n} heard this and wants a comment: "${d.t}"`),
+    choices: d => [['Give the real answer', `${PRESS[d.o].n} trusts you more.${d.out ? ' Other companies may hear about it too' : ''}`], ['No comment', 'Safe. The rumour keeps going'], ['Plant a story', 'Spin it your way. If it gets caught, every outlet turns on you']],
+    pick(i, d) { return pressAnswer(i, d); }
+  },
+  ownTruce: {
+    when() { const r = (G.rivalPromos || []).filter(r => r.own && (r.rel?.hos || 0) >= 55 && !(r.truce > G.week) && G.week - (r.evWk || -99) >= 10).sort((a, b) => b.rel.hos - a.rel.hos)[0]; return r ? { r: r.id, nm: r.own.nm, co: r.name } : null; },
+    title: '📞 A rival owner is calling',
+    text: d => vary(d, `${d.nm}, who runs ${d.co}, is on the line: "Stop taking my people and I'll stop running against your big nights. Six months of peace. Deal?"`, `${d.nm} from ${d.co} wants a truce: no raids, no loaded shows against your big events, for six months.`, `"This war is costing us both," says ${d.nm} of ${d.co}. "Six months. You leave my roster alone, I leave your big nights alone."`),
+    choices: d => [['Deal', `Bad blood cools. For 26 weeks ${d.co} won't run loaded shows against you or chase your stars. Sign one of theirs and it's off`], ['Not a chance', 'They get angrier and come after your next big event']],
+    pick(i, d) {
+      const r = RV(d.r); if (!r) return 'They hung up.'; r.evWk = G.week;
+      if (i === 0) { r.truce = G.week + 26; if (r.counter > G.week) delete r.counter; relHit(r, -20, 3, 'You agreed a six-month truce'); whAdd(`🤝 ${G.promo.name} and ${r.name} agreed a six-month truce.`, 'biz', { me: 1, r: r.id }); return `Truce agreed with ${d.co} until week ${r.truce}.`; }
+      relHit(r, 10, 3, 'You turned down their truce');
+      const nb = nextBig(); if (nb > G.week && !(G.rivalPromos || []).some(x => x.counter === nb)) { r.counter = nb; news(`📺 ${r.name} is running a loaded ${r.show} against ${bigName(nb)} in week ${nb}. If they beat you that night, they take twice the fans.`, 'office'); }
+      return `${d.nm} hung up. ${d.co} is coming after your ${bigName(nb)}.`;
+    }
+  },
+  ownBuy: {
+    when() {
+      if (!MON() || !CON()) return null;
+      const r = shuffle((G.rivalPromos || []).filter(r => r.own && (r.rel?.res || 0) >= 50 && (r.rel?.hos || 0) < 45 && r.money > 200000 && G.week - (r.evWk || -99) >= 12))[0]; if (!r) return null;
+      const held = new Set((G.titles || []).flatMap(t => t.holder)), w = shuffle(signed().filter(w => !w.retired && !w.loan && !held.has(w.id) && inRing(w) && w.pop >= 35 && w.pop <= 62 && w.contract.weeks > 6 && canSignR(r, w)))[0];
+      return w ? { r: r.id, nm: r.own.nm, co: r.name, a: w.id, fee: Math.max(10000, Math.round(asking(w) * rnd(14, 22) / 1000) * 1000) } : null;
+    },
+    title: '📞 An offer for one of your wrestlers',
+    text: d => vary(d, `${d.nm} from ${d.co} wants to buy out ${nameOf(d.a)}'s contract for ${money(d.fee)}.`, `${d.co} likes ${nameOf(d.a)}. ${d.nm} is offering ${money(d.fee)} to take over the contract.`, `${d.nm} called with a straight offer: ${money(d.fee)} for ${nameOf(d.a)}, today.`),
+    choices: d => [['Sell', `+${money(d.fee)}. ${nameOf(d.a)} joins ${d.co}, and they like you more`], ['Keep them', 'Nothing changes'], ['Ask for more', 'Half the time they pay 40% more. Otherwise they walk away annoyed']],
+    pick(i, d) {
+      const r = RV(d.r), w = W(d.a); if (!r || !w?.contract) return 'The deal fell through.'; r.evWk = G.week;
+      if (i === 1) return `You kept ${w.name}.`;
+      let fee = d.fee;
+      if (i === 2) { if (Math.random() < .5) { relHit(r, 6, 0, 'You haggled and they walked away'); return `${d.nm} walked away. No deal.`; } fee = Math.round(fee * 1.4 / 1000) * 1000; }
+      leaveCompany(w, `sold to ${r.name}`); goRival(w, r.name); G.money += fee;
+      relHit(r, -8, 6, `You sold them ${w.name}`);
+      return `${w.name} is off to ${r.name}. +${money(fee)}.`;
+    }
+  },
+  ownThreat: {
+    when() {
+      const r = shuffle((G.rivalPromos || []).filter(r => r.own && (r.rel?.hos || 0) >= 40 && G.week - (r.evWk || -99) >= 10))[0]; if (!r) return null;
+      const w = signed().filter(w => !w.retired && inRing(w) && w.pop >= 50).sort((a, b) => b.pop - a.pop)[0];
+      return w ? { r: r.id, nm: r.own.nm, co: r.name, a: w.id } : null;
+    },
+    title: '🎙️ A rival owner is talking about you',
+    text: d => vary(d, `${d.nm}, who runs ${d.co}, said on a podcast: "${G.promo.name} is a joke. I'm coming for ${nameOf(d.a)} next."`, `${d.nm} of ${d.co} told reporters that ${nameOf(d.a)} "deserves a real company" and will be wearing their colours soon.`, `"Everyone knows ${nameOf(d.a)} is wasted over there," ${d.nm} of ${d.co} said this week.`),
+    choices: d => [['Fire back in public', 'Your locker room loves it. They get angrier'], ['Ignore it', `Quiet, but ${d.co} will chase ${nameOf(d.a)} harder`], ['Lock up the star', CON() ? `Add a year to ${nameOf(d.a)}'s deal at a 10% raise` : `${nameOf(d.a)} feels wanted`]],
+    pick(i, d) {
+      const r = RV(d.r), w = W(d.a); if (!r) return 'It blew over.'; r.evWk = G.week;
+      if (i === 0) { relHit(r, 12, -1, 'You fired back at them in public'); for (const x of signed().slice(0, 40)) x.morale = clamp(x.morale + 2, 0, 100); pressLike('bw', 3); return `The locker room loved it. ${d.nm} did not.`; }
+      if (i === 1) { if (w) r.goal = { k: 'sign', id: w.id, nm: w.name, by: whYear(G.week) + 1 }; relHit(r, 3, 2, 'You ignored their trash talk'); return `You let it go. ${d.co} has its eyes on ${nameOf(d.a)}.`; }
+      if (w?.contract) { if (CON()) { w.contract.weeks += 52; w.contract.salary = Math.round(w.contract.salary * 1.1 / 100) * 100; } w.morale = clamp(w.morale + 10, 0, 100); }
+      return `${nameOf(d.a)} is locked up${CON() ? ' for another year' : ''} and happy about it.`;
+    }
+  },
   // ---- company level unlocks ----
   sponsor: {
     when() {
@@ -8343,6 +8961,8 @@ function rollEvent() {
   G.event = null;
   { const se = storyEvent(); if (se) return setEvent(se[0], se[1]); } // Story Mode's written events come first, when one is due
   { const ce = careerEvent(); if (ce) return setEvent(ce[0], ce[1]); } // then a retirement announcement or the Hall of Fame class
+  // the wider world: a press request about a rumour, or a rival owner on the phone, now and then
+  if (G.week >= 4) for (const [k, p] of [['pressAsk', .22], ['ownTruce', .25], ['ownThreat', .1], ['ownBuy', .1]]) { if (k !== 'pressAsk' && G.week - (G.ownEvWk || -99) < 8) continue; if (Math.random() < p && !lessSkip('ev', k)) { let d = null; try { d = EVENTS[k].when(); } catch (e) { } if (d) { if (k !== 'pressAsk') G.ownEvWk = G.week; return setEvent(k, d); } } }
   // an indie lives on buzz: viral clips and word of mouth come up far more often (on a special's week, when the player is there)
   if (indieCo() && bigWk(G.week)) for (const k of shuffle(['viralSeg', 'viral', 'indieBuzz'])) if (Math.random() < .5 && !lessSkip('ev', k)) { const d = EVENTS[k].when(); if (d) return setEvent(k, d); }
   if (G.week < 2 || Math.random() > .55) return;
@@ -11803,8 +12423,8 @@ function rivalsView() {
   return `${SANDBOX() ? `<div class="alert good" style="margin-bottom:10px"><span class="ic">🛠️</span><div class="small"><b>Sandbox is on.</b> Edit any company, its titles and roster, build wrestlers and move anyone anywhere. Open a company and tap <b>Take over</b> to run it yourself. Then share the world: players who start in it play normally. Switch it off in Menu → Settings.</div></div>` : ''}<div class="card" style="margin-bottom:10px"><div class="sec" style="margin-top:0">🌍 The wrestling world</div>
     <div class="row tiny muted" style="padding-bottom:4px"><span class="sp">Company</span><span style="width:64px;text-align:right">Fans</span><span style="width:44px;text-align:right">Show</span></div>
     ${all.map((x, i) => `<div class="row small" style="padding:3px 0"><span class="sp clip">${i + 1}. ${x.me ? `<b>${esc(x.name)} (you)</b>` : esc(x.name)} <span class="tag">${x.tier}</span></span><span style="width:64px;text-align:right">${kfmt(x.fans)}</span><b style="width:44px;text-align:right">${x.r || '–'}</b></div>`).join('')}
-    <div class="sec">Universe headlines</div>${wl.length ? `<div>${wl.map(uhRow).join('')}</div>` : '<div class="tiny muted">Nothing yet. Run a few shows and the rest of the world will make news.</div>'}<div class="grid2" style="margin-top:8px"><button class="btn sm" data-act="worldNews">All headlines</button><button class="btn sm" data-act="buzz" data-id="star" ${buzzLeft() > 0 ? '' : 'disabled'}>📢 Buy a headline</button></div></div>
-  <div class="list">${rs.map(r => { const c = rivalW(r.champId), ph = philOf(r); return `<button class="item" data-act="openRival" data-id="${r.id}">${rivAv(r)}<div class="main"><div class="t">${esc(r.name)} <span class="tag">${tierOf(r)}</span></div><div class="d">${ph.ic} ${ph.n} · ${r.roster.length} wrestlers · ${kfmt(r.fans)} fans${c ? ' · champ ' + esc(c.name) : ''}</div></div></button>`; }).join('') || '<div class="empty">No rival promotions right now.</div>'}</div>
+    <div class="sec">Universe headlines</div>${wl.length ? `<div>${wl.map(uhRow).join('')}</div>` : '<div class="tiny muted">Nothing yet. Run a few shows and the rest of the world will make news.</div>'}<button class="btn sm block" style="margin-top:8px" data-act="worldHist">${ic('globe')} World history</button><div class="grid2" style="margin-top:8px"><button class="btn sm" data-act="worldNews">All headlines</button><button class="btn sm" data-act="buzz" data-id="star" ${buzzLeft() > 0 ? '' : 'disabled'}>📢 Buy a headline</button></div></div>
+  <div class="list">${rs.map(r => { const c = rivalW(r.champId), ph = philOf(r); return `<button class="item" data-act="openRival" data-id="${r.id}">${rivAv(r)}<div class="main"><div class="t">${esc(r.name)} <span class="tag">${tierOf(r)}</span></div><div class="d">${ph.ic} ${ph.n} · ${r.roster.length} wrestlers · ${kfmt(r.fans)} fans${c ? ' · champ ' + esc(c.name) : ''}</div>${r.own ? `<div class="d">Run by ${esc(r.own.nm)} · ${esc(r.era?.nm || '')}</div>` : ''}</div>${r.rel ? `<span class="tag ${stance(r).c}">${stance(r).n}</span>` : ''}</button>`; }).join('') || '<div class="empty">No rival promotions right now.</div>'}</div>
   <div class="grid2" style="margin-top:12px"><button class="btn" data-act="newRival">+ Create a rival</button><button class="btn" data-act="community">From Community</button></div>
   <button class="btn block" style="margin-top:8px" data-act="shareWorld">🌍 Share this world</button>
   <div class="tiny muted" style="margin-top:8px">Rival companies book their own shows, build stars, sign indie stars, raid each other and can grow, shrink or close. New companies open over time. To add one from Community or a share code, pick "Make it a rival promotion" when you import.</div>`;
@@ -11821,6 +12441,7 @@ function modalRival(m) {
       ${MON() ? `<div class="row small"><span class="sp muted">Payroll</span><b>${money(payrollR(r))}/wk</b></div>` : ''}
       <div class="row small"><span class="sp muted">Next big show</span><b>${esc(ppvName(r, nb))} · week ${nb}</b></div>
       ${needs.length ? `<div class="row small"><span class="sp muted">Looking for</span><b style="text-align:right">${needs.slice(0, 3).map(n => esc(n.l)).join(', ')}</b></div>` : ''}</div>
+    ${ownCard(r)}
     ${SANDBOX() ? `<div class="card" style="margin-bottom:10px"><div class="row" style="gap:10px"><div class="sp small"><b>🔁 Run ${esc(r.name)} yourself</b><div class="tiny muted">${(G.cos || []).length + 1 < MAX_COS ? 'It becomes one of your companies, with its roster, titles, teams and history.' : `You already run ${MAX_COS} companies, the most a world can have.`}</div></div><button class="btn sm pri" data-act="takeRival" data-id="${r.id}" ${(G.cos || []).length + 1 < MAX_COS ? '' : 'disabled'}>Take over</button></div></div>` : ''}
     ${r.hist?.length ? `<div class="small" style="margin-bottom:6px">Recent shows: ${r.hist.slice(-6).map(x => `<b>${x}</b>`).join(' · ')}</div>` : ''}
     ${r.counter && r.counter >= G.week ? `<div class="alert warn"><span class="ic">📺</span><div class="small">Loaded show against <b>${esc(bigName(r.counter))}</b> in week ${r.counter}. Beat them that night or lose twice the fans.</div></div>` : ''}
@@ -11830,7 +12451,7 @@ function modalRival(m) {
     ${r.card?.segs?.length ? `<div class="sec">${esc(r.card.name || 'Last show')}${r.card.big ? ' (big event)' : r.card.sup ? ' (loaded)' : ''} · week ${r.card.wk}</div><div class="card" style="padding:4px 12px">${r.card.segs.map((x, i, a) => `<div class="row small" style="padding:6px 0;${i ? 'border-top:1px solid var(--line)' : ''}"><span class="sp">${i === a.length - 1 ? '<b>Main event</b> · ' : ''}${x.title ? `🏆 ${x.tn ? esc(x.tn) + ' · ' : ''}` : x.f ? '🔥 ' : ''}<b>${esc(x.won === x.a ? x.an : x.bn)}</b> beat ${esc(x.won === x.a ? x.bn : x.an)}</span><span class="muted">${starStr(x.rating)}</span></div>`).join('')}</div>` : ''}
     ${r.log?.length ? `<div class="sec">Recent moves</div>${r.log.slice(0, 6).map(x => `<div class="small" style="padding:2px 0">${esc(x.t)} <span class="tiny muted">wk ${x.wk}</span></div>`).join('')}` : ''}
     <div class="sec">Roster (${r.roster.length})</div>
-    <div class="list">${r.roster.slice().sort((a, b) => b.pop - a.pop).map(w => { const t = tOf(w); return `<div class="item">${av(w)}<div class="main"><div class="t"><span class="n-${w.align === 'heel' ? 'heel' : 'face'}">${esc(w.name)}</span>${t ? ` <span class="tag gold">${esc(t.short)} champ</span>` : ''}${pushB(r, w) ? ' <span class="tag">⭐ Push</span>' : ''}${w.injury ? ' <span class="tag">🚑 Hurt</span>' : ''}</div><div class="d">${esc(w.style)} · Pop ${Math.round(w.pop)} · OVR ${overall(w)} · ${lenLabel(Math.max(1, w.rWeeks || 1))} left</div></div><button class="btn sm" data-act="poach" data-id="${w.id}">${SANDBOX() ? 'Take' : 'Sign'}</button></div>`; }).join('') || '<div class="empty">Nobody signed yet.</div>'}</div>`;
+    <div class="list">${r.roster.slice().sort((a, b) => b.pop - a.pop).map(w => { const t = tOf(w); return `<div class="item"><button class="rv-w" data-act="wCareer" data-id="${w.id}" aria-label="${esc(w.name)}'s career">${av(w)}<div class="main"><div class="t"><span class="n-${w.align === 'heel' ? 'heel' : 'face'}">${esc(w.name)}</span>${t ? ` <span class="tag gold">${esc(t.short)} champ</span>` : ''}${pushB(r, w) ? ' <span class="tag">⭐ Push</span>' : ''}${w.injury ? ' <span class="tag">🚑 Hurt</span>' : ''}</div><div class="d">${esc(w.style)} · Pop ${Math.round(w.pop)} · OVR ${overall(w)} · ${lenLabel(Math.max(1, w.rWeeks || 1))} left</div></div></button><button class="btn sm" data-act="poach" data-id="${w.id}">${SANDBOX() ? 'Take' : 'Sign'}</button></div>`; }).join('') || '<div class="empty">Nobody signed yet.</div>'}</div>`;
   return modal(esc(r.name), body, `<button class="btn" data-act="rivalCode" data-id="${r.id}">Share code</button>${SANDBOX() ? `<button class="btn" data-act="rivRoster" data-id="${r.id}">👥 Roster</button>` : ''}<button class="btn pri" data-act="editRival" data-id="${r.id}">Edit</button>`);
 }
 const uhText = x => String(x.t).replace(EMO_RE, '').trim();
@@ -12095,16 +12716,18 @@ function dirtView() {
   const revs = x.revs || [], lead = revs[0];
   const stars = r => `<span class="dirt-stars">${starStr(+r || 0)}</span> <span class="tiny muted">${+r || 0}</span>`;
   const rev = (v, big) => `<div class="${big ? 'dirt-lead' : 'card dirt-rev'}"><div class="dirt-k">${v.me ? 'Review · ' : ''}${esc(v.co)}${v.big ? ' · Big event' : ''}</div><div class="dirt-h">${esc(v.h)}</div><div class="small" style="margin-bottom:4px">${stars(v.r)}</div><div class="dirt-b">${esc(v.b)}</div></div>`;
+  const pb = pressBlock(x);
   const mv = m => m === 'new' ? '<span class="dirt-mv new">NEW</span>' : m > 0 ? `<span class="dirt-mv up">▲${m}</span>` : m < 0 ? `<span class="dirt-mv dn">▼${-m}</span>` : '<span class="dirt-mv">–</span>';
   return `<div class="card dirt">${mast(`Issue ${+x.no} · Week ${+x.wk}`)}
     <div class="row dirt-nav"><button class="btn sm" data-act="dirtIx" data-id="${i + 1}" ${i + 1 >= L.length ? 'disabled' : ''} aria-label="Older issue">‹ Older</button><span class="sp tiny muted" style="text-align:center">${i ? `${i} issue${i > 1 ? 's' : ''} back` : 'Latest issue'}</span><button class="btn sm" data-act="dirtIx" data-id="${i - 1}" ${i ? '' : 'disabled'} aria-label="Newer issue">Newer ›</button></div>
     ${lead ? rev(lead, 1) : `<div class="dirt-lead"><div class="dirt-k">Quiet week</div><div class="dirt-h">No shows to review this week</div></div>`}</div>
-  ${revs.slice(1).map(v => rev(v)).join('')}
+  ${pb.rv}${revs.slice(1).map(v => rev(v)).join('')}
   ${x.table?.length > 1 ? `<div class="sec">📊 The ratings race</div><div class="card dirt-list">${x.table.map((t, j) => `<div class="dirt-row${t.me ? ' me' : ''}"><b class="dirt-n">${j + 1}</b><span class="sp"><b>${esc(t.n)}</b>${t.big ? ' <span class="tag gold">Big</span>' : ''}<span class="tiny muted" style="display:block">${esc(t.co)}${t.me ? ' (you)' : ''}</span></span><span style="text-align:right">${stars(t.r)}</span></div>`).join('')}</div>` : ''}
   ${x.world?.length ? `<div class="sec">🌍 Confirmed this week</div><div class="card dirt-list">${x.world.map(t => /^💥/u.test(t) ? `<div class="dirt-row bfl"><span class="sp"><span class="bf-tag">BACKFIRED</span>${esc(t)}</span></div>` : `<div class="dirt-row"><span class="sp">${esc(t)}</span></div>`).join('')}</div>` : ''}
-  ${x.rum?.length ? `<div class="sec">👂 The rumour mill</div><div class="card dirt-list">${x.rum.map(r => `<div class="dirt-row dirt-rum"><span class="sp">${esc(r.t)}<span style="display:block;margin-top:4px">${dirtSrcTag(r.s)}</span></span></div>`).join('')}</div>` : ''}
+  ${x.rum?.length ? `<div class="sec">👂 The rumour mill</div><div class="card dirt-list">${x.rum.map(r => `<div class="dirt-row dirt-rum"><span class="sp">${esc(r.t)}<span style="display:block;margin-top:4px">${dirtSrcTag(r.s)}${PRESS[r.o] ? ` <span class="tiny muted">via ${esc(PRESS[r.o].n)}</span>` : ''}</span></span></div>`).join('')}</div>` : ''}
   ${x.take ? `<div class="sec">🎙️ Hot take</div><div class="card dirt-take"><div class="dirt-h" style="font-size:20px">${esc(x.take.h)}</div><div class="dirt-b">${esc(x.take.b)}</div></div>` : ''}
   ${x.pr?.length ? `<div class="sec">👑 Power rankings</div><div class="card dirt-list">${x.pr.map((p, j) => `<div class="dirt-row${p.me ? ' me' : ''}"><b class="dirt-n">${j + 1}</b><span class="sp"><b>${esc(p.n)}</b><span class="tiny muted" style="display:block">${esc(p.co)}</span></span>${mv(p.mv)}</div>`).join('')}</div>` : ''}
+  ${pb.aw}${pb.room}
   <div class="tiny muted" style="margin:10px 2px 0">A new issue comes out after every week of shows. Rumours are rumours: the source tag says how much the sheet trusts them, and it can be wrong.</div>`;
 }
 
@@ -12239,6 +12862,7 @@ function renderModal() {
       <button class="btn pri block" data-act="pasteSave" style="margin-top:8px">Load pasted save</button>`);
     case 'fitPay': return modalFitPay(m);
     case 'rival': return modalRival(m);
+    case 'wCareer': return modalWCareer(m);
     case 'editRival': return modalEditRival(m);
     case 'worldNews': return modalWorldNews(m);
     case 'buzz': return modalBuzz(m);
@@ -13084,7 +13708,7 @@ function modalWrestler(m) {
    ${w.retired ? '' : medBlock(w)}
    ${w.contract ? relBlock(w) + bondBlock(w) + personaBlock(w) : ''}${nxBlock(w)}${indieBlock(w)}${datesBlock(w)}
    ${(() => { const st = STATS(w), ranks = G.titles.filter(t => !t.tag).map(t => [t, contenders(t, 10).findIndex(x => x.id === w.id)]).filter(x => x[1] >= 0);
-     return cmBlock(w) + `<div class="sec">Career stats</div><div class="grid3 cstats"><div><b>${st.m}</b><span>matches</span></div><div><b>${st.m ? Math.round(st.sum / st.m) : '–'}</b><span>avg rating</span></div><div><b>${st.best || '–'}</b><span>best match</span></div><div><b>${st.tw}</b><span>title wins</span></div><div><b>${st.def}</b><span>defenses</span></div><div><b>${st.motn}</b><span>match of the night</span></div></div>
+     return ctBlock(w) + cmBlock(w) + `<div class="sec">Career stats</div><div class="grid3 cstats"><div><b>${st.m}</b><span>matches</span></div><div><b>${st.m ? Math.round(st.sum / st.m) : '–'}</b><span>avg rating</span></div><div><b>${st.best || '–'}</b><span>best match</span></div><div><b>${st.tw}</b><span>title wins</span></div><div><b>${st.def}</b><span>defenses</span></div><div><b>${st.motn}</b><span>match of the night</span></div></div>
      ${ranks.length ? `<div class="small" style="margin-top:6px">${ranks.map(([t, i]) => `🏆 <b>#${i + 1}</b> contender for the ${esc(t.short)} title`).join('<br>')}</div>` : ''}${shotsOf(w.id).length ? `<div class="small" style="margin-top:6px">${shotsOf(w.id).map(x => esc(shotLine(x))).join('<br>')}</div>` : ''}`; })()}
    ${h2hBlock(w)}
    ${(() => { const fcs = factionsOfW(w.id); return fcs.length ? `<div class="sec">Faction</div><div class="list">${fcs.map(f => `<button class="item" data-act="editFaction" data-id="${f.id}"><div class="main"><div class="t">👑 ${esc(f.name)}${f.leader === w.id ? ' <span class="tag gold">Leader</span>' : ''}</div><div class="d">${f.members.length} members · ${teamRec(f)}</div></div></button>`).join('')}</div>` : ''; })()}
@@ -13469,6 +14093,7 @@ function rbLeaders() {
 }
 const rbRow = (w, i, val, act = 'openW') => `<button class="item rk" data-act="${act}" data-id="${w.id}"><span class="rk-n">${i + 1}</span>${av(w, 32)}<div class="main"><div class="t">${esc(w.name)}${w.rip ? ` <span class="tag rip">${ic('candle')}</span>` : w.retired ? ' <span class="tag">Legend</span>' : !w.contract ? ' <span class="tag">Gone</span>' : ''}</div></div><b class="small">${esc(val)}</b></button>`;
 const RB_CH = [
+  ['world', 'globe', 'World history', () => { const n = (G.wh || []).length; return n ? `${n} moments from every company${G.whPast ? ` · ${G.whPast} years before you` : ''}` : 'Every company, every year'; }],
   ['titles', 'crown', 'Title histories', () => `${G.titles.length} title${G.titles.length === 1 ? '' : 's'} · ${G.titles.reduce((a, t) => a + ensureReigns(t).length, 0)} reigns`],
   ['leaders', 'trophy', 'All-time records', () => { const l = rbLeaders()[0][2][0]; return l ? `Most wins: ${l[0].name} (${l[1]})` : 'Records start with your first match'; }],
   ['h2h', 'swap', 'Head to head', () => { const n = Object.keys(RB().h2h).length; return n ? `${n} matchups on record` : 'Every one-on-one and tag record'; }],
@@ -13533,7 +14158,7 @@ function modalRecords(m) {
       <div class="list">${RB_CH.map(([k, icn, lbl, sub]) => `<button class="item rb-ch" data-act="recTab" data-id="${k}"><span class="rb-ic">${ic(icn)}</span><div class="main"><div class="t">${lbl}</div><div class="d clip">${esc(sub())}</div></div></button>`).join('')}</div>`;
     return modal('Record book', body);
   }
-  const ch = RB_CH.find(c => c[0] === tab), V = { titles: rbTitles, leaders: rbLeadersView, h2h: rbH2HView, matches: rbMatchesView, shows: rbShowsView, awards: rbAwardsView, legends: rbLegendsView, rip: () => ripList().length ? ripRoster() : '<div class="empty">Nobody has passed away. You can mark a wrestler In Memoriam from their card.</div>', hof: hofPage }[tab];
+  const ch = RB_CH.find(c => c[0] === tab), V = { world: whView, titles: rbTitles, leaders: rbLeadersView, h2h: rbH2HView, matches: rbMatchesView, shows: rbShowsView, awards: rbAwardsView, legends: rbLegendsView, rip: () => ripList().length ? ripRoster() : '<div class="empty">Nobody has passed away. You can mark a wrestler In Memoriam from their card.</div>', hof: hofPage }[tab];
   return modal(ch[2], `<button class="link rb-back" data-act="recTab" data-id="home">‹ Record book</button>${V(m)}`);
 }
 // the wrestler profile's head to head: the people they've met most
@@ -14392,6 +15017,12 @@ const A = {
   segEdge(i) { UI.modal.draft.edge = +i; render(); },
   segMem(k) { const d = UI.modal?.draft; if (!d) return; if (k === 'auto') delete d.mem; else d.mem = String(k).slice(0, 60); render(); },
   cmAll(id) { UI.cmAll = id; render(); },
+  ctAll(id) { UI.ctAll = id; render(); },
+  whYr(y) { UI.modal.wy = +y; render(); },
+  whPast(n) { confirmBox('Give this world a past?', `This makes up ${+n} years of history before week 1: old companies, owners, eras, champions and careers. It can't be undone.`, 'Make it up', () => { const y = whPast(+n); save(); toast(y ? `${y} years of history written` : 'This world already has a past'); UI.modal = { type: 'records', tab: 'world' }; render(); }); },
+  wCareer(id) { openModal({ type: 'wCareer', id }); },
+  ownCall(v) { const [id, what] = String(v).split(':'), r = RV(id); if (!r) return; const msg = ownCall(r, what); save(); toast(msg); render(); },
+  worldHist() { openModal({ type: 'records', tab: 'world' }); },
   negRem(k) { const m = UI.modal, w = m && W(m.id); if (!w || m.rem) return; const x = cmOf(w).find(y => cmKey(y) === k); if (!x) return;
     m.rem = k; m.remSay = remindSay(w, x); if (remindPct(w, x) < 0) { remember(w, -2, 'You threw a bad night back in my face'); w.morale = clamp(w.morale - 2, 0, 100); } render(); },
   segSpan(k) { const d = UI.modal.draft; if (k === 'n' || !Object.hasOwn(SEG_LENS, k)) delete d.span; else d.span = k; render(); },
@@ -16506,6 +17137,7 @@ function worldCo(r) {
   c.facs = grp(r.facs, 2).slice(0, WORLD_FACS).map(f => ({ id: f.id, name: f.name, members: f.members.filter(id => ids.has(id)), leader: ids.has(f.leader) ? f.leader : null }));
   if (r.tset) c.tset = 1;
   if (r.prizes?.length) c.prizes = worldPrizes(r.prizes, ids);
+  ownEnsure(r); if (r.own) c.own = { ...r.own }; if (r.home) c.home = r.home; if (r.era) c.era = { ...r.era }; if (r.eras?.length) c.eras = r.eras.map(e => ({ ...e }));
   c.titles = r.titles.slice(0, WORLD_TITLES).map(t => ({ id: t.id, name: t.name, short: t.short, ...(rN(t) > 1 ? { n: rN(t) } : {}), ...(+t.pres ? { pres: t.pres } : {}), ...titleRules(t), ...(t.belt ? { belt: t.belt } : {}), ...(safePhoto(t.photo) ? { photo: t.photo } : {}), div: t.div || '', mid: !!t.mid, holder: t.holder.slice(0, rN(t)), since: 1, d: 0, past: [...(t.past || []), ...t.reigns.filter(x => !t.holder.length || x !== t.reigns.at(-1)).map(x => x.nm)].slice(-10), reigns: t.holder.length && t.reigns.at(-1) ? [{ nm: t.reigns.at(-1).nm, from: 1, to: 0, d: 0 }] : [] }));
   return c;
 }
@@ -16550,7 +17182,7 @@ function makeWorld(withMine) {
   // the world's history comes along: the biggest retired legends (still retired) and the Hall of Fame by name
   const leg = G.wrestlers.filter(w => w.retired && !isNW(w) && (Math.max(w.pop, +w.rpop || 0) >= 50 || w.hof || w.rip)).sort((a, b) => !!b.hof - !!a.hof || b.pop - a.pop).slice(0, 20).map(worldW);
   const hof = hofList().slice(-60).map(e => ({ id: e.id, nm: e.nm, co: e.co || G.promo.name, rec: e.rec || '' }));
-  return { wv: WORLD_V, cos, fa, every: st.bigEvery, mode: st.bigMode, cal: { day: bigDayOf(st), wkd: bigWkdOf(st), home: goHomeOn(st) }, ...(yr0() ? { yr0: yr0() } : {}), ...(wk0() ? { wk0: wk0() } : {}), ...(leg.length ? { leg } : {}), ...(hof.length ? { hof } : {}) };
+  return { wv: WORLD_V, cos, fa, every: st.bigEvery, mode: st.bigMode, cal: { day: bigDayOf(st), wkd: bigWkdOf(st), home: goHomeOn(st) }, ...(yr0() ? { yr0: yr0() } : {}), ...(wk0() ? { wk0: wk0() } : {}), ...(leg.length ? { leg } : {}), ...(hof.length ? { hof } : {}), ...(G.wh?.length ? { wh: G.wh.slice(0, 250).map(e => ({ wk: e.wk, t: e.t, k: e.k })) } : {}), ...(G.wy?.length ? { wy: G.wy.slice(-30) } : {}), ...(G.whPast ? { whPast: G.whPast } : {}) };
 }
 function worldSummary(wd) {
   return { cos: wd.cos.slice(0, 10).map(c => [String(c.name).slice(0, 40), tierOf(c), c.roster.length, String(c.roster.find(w => w.id === c.titles?.find(t => !t.mid && !t.div)?.holder[0])?.name || '').slice(0, 40)]), fa: wd.fa.length, n: sum(wd.cos.map(c => c.roster.length)) + wd.fa.length };
@@ -16600,12 +17232,17 @@ function cleanWorld(raw) {
     if (!r.sigs.length) delete r.sigs;
     if (r.house && typeof r.house === 'object') r.house = { n: clamp(Math.floor(+r.house.n) || 0, 0, HS_MAX), crew: Object.hasOwn(HS_CREW, r.house.crew) ? r.house.crew : 'dev' }; else delete r.house;
     if (Array.isArray(r.prizes) && r.prizes.length) r.prizes = worldPrizes(r.prizes, onR); else delete r.prizes;
+    for (const k of ['rel', 'goal', 'truce', 'callWk', 'evWk']) delete r[k];
+    if (r.own) r.own.nm = maskRude(r.own.nm); if (r.home) r.home = maskRude(r.home); if (r.era) r.era.nm = maskRude(r.era.nm); (r.eras || []).forEach(e => { e.nm = maskRude(e.nm); });
     return r;
   });
   if (!cos.length) throw 0;
   const cal = raw.cal && typeof raw.cal === 'object' ? { day: bigDayOf({ bigDay: raw.cal.day }), wkd: bigWkdOf({ bigWkd: raw.cal.wkd }), home: raw.cal.home !== false } : null;
   const leg = legs.slice(0, 20).map(fixW); leg.forEach(w => { for (const k of ['rival', 'rWeeks', 'rSal', 'rIndie', 'rDates', 'bi', 'both']) delete w[k]; if (w.hof != null) w.hof = 0; });
-  return { cos, fa: free.slice(0, 80).map(fixW), every: [3, 4, 5, 6, 8].includes(+raw.every) ? +raw.every : 4, ...(cal ? { cal } : {}), ...(+raw.yr0 >= 1900 && +raw.yr0 <= 2200 ? { yr0: Math.round(+raw.yr0) } : {}), ...(+raw.wk0 > 0 && +raw.wk0 < 53 ? { wk0: Math.round(+raw.wk0) } : {}), ...(leg.length ? { leg } : {}), ...(hofW.length ? { hof: hofW } : {}) };
+  const hist = { wh: raw.wh, wy: raw.wy, whPast: raw.whPast }; try { deepScrub(hist); } catch (e) { hist.wh = []; }
+  for (const e of hist.wh || []) e.t = maskRude(e.t);
+  const whKeep = { ...(hist.wh?.length ? { wh: hist.wh.slice(0, 250) } : {}), ...(hist.wy?.length ? { wy: hist.wy.map(y => ({ ...y, top: maskRude(y.top), ch: y.ch.map(c => [maskRude(c[0]), maskRude(c[1]), 0]) })) } : {}), ...(hist.whPast ? { whPast: hist.whPast } : {}) };
+  return { ...whKeep, cos, fa: free.slice(0, 80).map(fixW), every: [3, 4, 5, 6, 8].includes(+raw.every) ? +raw.every : 4, ...(cal ? { cal } : {}), ...(+raw.yr0 >= 1900 && +raw.yr0 <= 2200 ? { yr0: Math.round(+raw.yr0) } : {}), ...(+raw.wk0 > 0 && +raw.wk0 < 53 ? { wk0: Math.round(+raw.wk0) } : {}), ...(leg.length ? { leg } : {}), ...(hofW.length ? { hof: hofW } : {}) };
 }
 // ---------- Story Mode: the BookIt Universe ----------
 // Six companies in one hand-made world. Every wrestler, belt and past champion is original.
@@ -17138,6 +17775,9 @@ function applyWorld(z) {
   // the world's retired legends and its Hall of Fame (from before your time)
   for (const w of wd.leg || []) if (!G.wrestlers.some(x => x.name === w.name || x.id === w.id)) G.wrestlers.push({ ...w, contract: null, retired: 1 });
   G.hof = (wd.hof || []).map(e => ({ ...e, yr: 0, wk: 1, by: 'world' }));
+  // the world's history comes along, as everything that happened before this player's week 1
+  if (wd.wh?.length) { const off = Math.max(...wd.wh.map(e => e.wk), 0); G.wh = wd.wh.map(e => ({ wk: e.wk - off, t: e.t, k: e.k })); G.whPast = wd.whPast || Math.max(1, Math.ceil(off / 52)); }
+  if (wd.wy?.length) { const top = Math.max(...wd.wy.map(y => y.yr)); G.wy = wd.wy.map(y => ({ ...y, yr: y.yr - top })); }
   for (const e of G.hof) { const w = W(e.id); if (w && w.retired) w.hof = 0.5; else if (!w) e.id = uid(); }
   // brand places only matter to the company taken over (worldBrands puts them on its shows); AI companies book everyone
   for (const w of [...cos.flatMap(c => c.roster), ...G.wrestlers.filter(w => !w.contract)]) { delete w.bi; delete w.both; }
@@ -17262,6 +17902,7 @@ function scrubGame(raw) {
     .map(c => { fixCo(c); c.roster = (Array.isArray(c.roster) ? c.roster : []).filter(w => w && w.id && w.name).slice(0, CO_ROSTER_MAX); c.coId ||= uid(); return c; });
   if (!g.cos.length) delete g.cos; else g.coId ||= uid();
   for (const k of ['news', 'todos', 'bigEvents', 'rivals']) if (!Array.isArray(g[k])) delete g[k];
+  try { deepScrub(g); } catch (e) { console.warn('deep world data', e); }
   if (g.dirt !== undefined) { const D = g.dirt; if (!D || typeof D !== 'object' || !Array.isArray(D.list)) delete g.dirt; else { D.list = D.list.filter(x => x && typeof x === 'object' && !Array.isArray(x) && +x.no > 0).slice(0, DIRT_KEEP); D.n = Math.max(+D.n || 0, ...D.list.map(x => +x.no)); D.seen = +D.seen || 0; } }
   if (g.rivalPromos !== undefined) g.rivalPromos = (Array.isArray(g.rivalPromos) ? g.rivalPromos : []).filter(r => r && r.id).slice(0, RIV_CAP).map(r => ({ ...r, name: r.name || 'Rival', short: r.short || 'RIV', show: r.show || 'Weekly Show', hist: Array.isArray(r.hist) ? r.hist.slice(-12) : [],
     roster: (Array.isArray(r.roster) ? r.roster : []).filter(w => w && w.id && w.name).slice(0, CO_ROSTER_MAX).map(w => ({ ...w, contract: null, align: w.align === 'heel' ? 'heel' : 'face', style: STYLES.includes(w.style) ? w.style : 'Brawler', pop: clamp(+w.pop || 30, 0, 100), ring: clamp(+w.ring || 40, 0, 100), mic: clamp(+w.mic || 40, 0, 100), cha: clamp(+w.cha || 40, 0, 100), stam: clamp(+w.stam || 50, 0, 100) })) }));
@@ -22713,7 +23354,7 @@ const MUSIC = (() => {
 document.addEventListener('visibilitychange', () => MUSIC.sync());
 
 // ---------- crash safety ----------
-const VERSION = '1.9.171';
+const VERSION = '1.9.172';
 const SUBREDDIT = 'https://www.reddit.com/r/BookItSim/'; // the player community on Reddit
 const subBtn = (cls = 'btn block') => `<a class="${cls}" href="${SUBREDDIT}" target="_blank" rel="noopener noreferrer" data-act="subreddit">${ic('message')} Join r/BookItSim on Reddit</a>`;
 const WHATS_NEW = [
