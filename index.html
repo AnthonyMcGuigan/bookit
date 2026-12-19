@@ -899,6 +899,9 @@ img.av.px { image-rendering: pixelated; image-rendering: crisp-edges; }
 .sup-hero p { margin: 0; color: var(--muted); font-size: 14px; }
 .sup-star { width: 58px; height: 58px; margin: 0 auto; border-radius: 50%; display: grid; place-items: center; font-size: 28px; background: radial-gradient(circle at 35% 30%, #fff3b0, #ffd24a 55%, #c98512); box-shadow: 0 8px 24px rgba(255, 200, 60, .25); }
 .sup-star .i { width: 30px; height: 30px; color: #6b4a00; }
+.pro-tag { display: inline-flex; align-items: center; gap: 3px; vertical-align: middle; font-size: 11px; color: var(--gold, #f2c94c); border-color: currentColor; } .pro-tag .i { width: 11px; height: 11px; }
+.pro-soon { margin: 0 0 10px; border-color: var(--gold, #f2c94c); } .pro-soon .ic { color: var(--gold, #f2c94c); flex: none; }
+.flair.fb-badge { color: var(--gold, #f2c94c); }
 .sup-free, .sup-tip { margin-bottom: 4px; } .sup-free .ic { color: var(--good); flex: none; } .sup-free b { font-size: 14px; }
 .sup-perk .ic .i { width: 18px; height: 18px; } .sup-perk:last-child:nth-child(odd) { grid-column: 1 / -1; }
 .sup-star.spin { animation: supSpin 1.4s linear infinite; } @keyframes supSpin { to { transform: rotate(360deg); } }
@@ -2546,6 +2549,7 @@ function save() {
   try { indieBook(); } catch (e) { /* never block a save */ }
   if (saveStale) { saveBar(); return false; }
   G.savedAt = Date.now();
+  if (!meta.founder) try { proFounder(); } catch (e) {} // a first game before BookIt Pro starts: a Founding Booker
   let raw = ''; try { raw = packJSON(G); } catch (e) {}
   if (!raw) return saveDone(false);
   // a save that didn't fit the small storage last time and is no smaller now skips the try (each failed try copies megabytes)
@@ -6912,7 +6916,7 @@ const RIV_KINDS = ['Pro Wrestling', 'Wrestling Alliance', 'Championship Wrestlin
 const MAX_RIV = 7;
 const RV = id => (G.rivalPromos || []).find(r => r.id === id);
 // sandbox: the booker can edit and move anyone in the world, for building a world to play or share
-const SANDBOX = () => !!G?.settings?.sandbox;
+const SANDBOX = () => !!G?.settings?.sandbox && proOk(); // Sandbox is part of BookIt Pro
 // name, fans needed, roster size they aim for, how popular their top star should be, how much they pay
 const TIERS = [['Indie', 0, 10, 50, 0.35], ['Regional', 15000, 14, 60, 0.55], ['National', 45000, 20, 70, 0.8], ['Global', 120000, 28, 80, 1]];
 const tierIx = r => { let i = 0; TIERS.forEach((t, k) => { if ((r.fans || 0) >= t[1]) i = k; }); return i; };
@@ -7772,7 +7776,7 @@ function pageWatch() { // called after every render
   els.forEach(el => PG_OBS.observe(el));
 }
 function bkHead(pg, list) {
-  if (!bkOn(pg)) return list.length > 1 ? `<div class="row" style="margin:-4px 0 8px;justify-content:flex-end"><button class="btn sm" data-act="bkStart" data-id="${pg}">${ic('checkc')} Select several</button></div>` : '';
+  if (!bkOn(pg)) return list.length > 1 ? `<div class="row" style="margin:-4px 0 8px;justify-content:flex-end"><button class="btn sm" data-act="bkStart" data-id="${pg}">${ic('checkc')} Select several${proTag()}</button></div>` : '';
   const all = list.length && list.every(w => UI.bk.sel[w.id]);
   return `<div class="row bk-head"><button class="btn sm" data-act="bkAll" data-id="${pg}">${all ? 'Unselect shown' : `Select all shown (${list.length})`}</button>${bkWs().length ? '<button class="btn sm" data-act="bkClear">Clear</button>' : ''}<span class="sp"></span><button class="btn sm pri" data-act="bkDone">Done</button></div>`;
 }
@@ -11926,7 +11930,7 @@ function homeMe() {
 const homeAv = (me, cls = '') => `<span class="hm-av ${cls}" aria-hidden="true"${me.color ? ` style="background:${me.color}"` : ''}>${me.name ? esc(me.name[0].toUpperCase()) : ic('user')}</span>`;
 const homeRow = (act, icon, t, d, o = {}) => { const tag = o.href ? 'a' : 'button'; return `<${tag} class="hm-row ${o.gold ? 'gold' : ''}" data-act="${act}"${o.href ? ` href="${esc(o.href)}" target="_blank" rel="noopener noreferrer"` : ''}${o.id != null ? ` data-id="${esc(o.id)}"` : ''}><span class="hm-ic">${ic(icon)}</span><span class="hm-m"><b>${t}</b>${d ? `<span>${d}</span>` : ''}</span>${o.n ? `<span class="hm-n">${o.n}</span>` : ''}<span class="hm-ch" aria-hidden="true">›</span></${tag}>`; };
 const homeBar = (pct, lbl) => `<span class="hm-bar" role="progressbar" aria-label="${lbl}" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${pct}%"></i></span>`;
-const supShown = () => sbOn() && (!PLAY || isSup());
+const supShown = () => sbOn() && (!PLAY || hasPro());
 function viewStart() {
   setTimeout(commInit);
   const t = HOME_TABS.some(x => x[0] === UI.homeTab) ? UI.homeTab : 'play', me = homeMe();
@@ -11941,6 +11945,7 @@ function homePlay(me) {
   return `<div class="hero">${logoSVG()}<h1>Book<em>It</em></h1><div class="hero-sub">Wrestling Booking Sim</div>${top ? '' : '<p class="hero-pitch">Run your own wrestling promotion. Draft a roster, book the shows, build the feuds, crown the champions.</p>'}</div>
   <button class="hm-who" data-act="homeTab" data-id="${me.name || me.signed ? 'career' : 'acct'}" aria-label="${me.name ? esc(me.name) + ', ' : ''}booker level ${me.L}, ${me.rank}">${homeAv(me)}<b>${me.name ? esc(me.name) : 'Booker'}</b><span class="hm-lv">LV ${me.L}</span>${homeBar(me.pct, 'Progress to the next level')}${me.sup ? `<span class="hm-star">${ic('star')}</span>` : ''}</button>
   ${top ? `<button class="hs-cont" data-act="loadSlot" data-id="${top.n}"><span class="hs-k">Continue</span><span class="hs-ct">${esc(top.info.name)}</span><span class="hs-cd">Week ${top.info.week} · saved ${when(top)}</span><span class="hs-arrow">›</span></button>` : ''}
+  ${proNotice()}
   <div class="hm-list">
     ${mvRow()}
     ${homeRow('story', 'book', 'Story Mode', `The BookIt Universe: six companies and ${nStory} original wrestlers. Take one over.`, { gold: true })}
@@ -11992,7 +11997,7 @@ function homeAcct(me) {
   return `<div class="hm-prof">${homeAv(me, 'big')}<div class="sp"><h1>${me.name ? esc(me.name) : me.signed ? 'Your account' : 'Guest booker'}</h1>${me.email ? `<div class="hm-mail">${esc(me.email)}</div>` : ''}<div class="hm-st ${me.signed ? 'ok' : ''}">${status}</div>${me.sup ? `<span class="flair sup-badge">${ic('star')} Supporter</span>` : ''}</div></div>
   ${sb && !me.signed ? `<button class="btn pri block hm-sign" data-act="cloud">${ic('user')} Sign in or create an account</button><div class="tiny muted" style="margin:6px 2px 0">Back up your games to the cloud and play them on any phone.</div>` : ''}
   <div class="hm-list" style="margin-top:14px">
-    ${supShown() ? homeRow('support', 'star', me.sup ? 'You\'re a BookIt Supporter' : 'Become a BookIt Supporter', me.sup ? 'Thank you! See your plan and perks.' : 'The game is free. Supporter pays for cloud saves and Community space', { gold: !me.sup }) : ''}
+    ${supShown() ? homeRow('support', hasPro() ? 'star' : 'lock', hasPro() ? (isFounder() ? 'You\'re a Founding Booker' : 'You have BookIt Pro') : 'BookIt Pro', hasPro() ? 'Everything is unlocked. See your Pro perks.' : 'More companies, all of Story Mode, Sandbox and big imports. One payment.', { gold: !hasPro() }) : ''}
     ${sb ? homeRow('cloud', 'globe', 'Cloud saves', me.signed ? 'Upload or load your games on any phone' : 'Sign in to keep your games safe') : ''}
     ${homeRow('homeProfile', 'pen', 'Community profile', 'Name, bio, colour, flair and belt symbol')}
     ${homeRow('settings', 'grid', 'Settings', 'Look, sound, motion and privacy')}
@@ -12819,6 +12824,7 @@ function renderModal() {
     case 'prize': return modalPrize(m);
     case 'creator': return modalCreator(m);
     case 'support': return modalSupport(m);
+    case 'pro': return modalPro(m);
     case 'report': return modal('Report', `<p style="margin-top:0" class="small">What's wrong with it? Only the owner sees reports. It's hidden for you right away.</p>
       <div class="list">${REPORT_WHY.map(([k, l]) => `<button class="pick ${m.why === k ? 'sel' : ''}" data-act="repWhy" data-id="${k}"><span class="ck">${m.why === k ? '✓' : ''}</span><div><b>${l}</b></div></button>`).join('')}</div>
       <label class="f" style="margin-top:10px"><span>Anything to add? (optional)</span><input type="text" data-in="repNote" maxlength="200" value="${esc(m.note || '')}"></label>
@@ -12980,7 +12986,7 @@ const ST_SECS = [
     ['see less random events backstage moments', lessSettings()]] },
   { id: 'calrules', save: 1, ic: 'calendar', t: 'Calendar rules', sum: () => `${DAYS[bigDay()]} big events${G.settings.bigMode === 'month' ? ' · ' + { first: 'first', mid: 'middle', last: 'last' }[bigWkdOf(G.settings)] + ' weekend' : ''} · Go-home shows ${onOff(goHomeOn())}`, note: 'These change your schedule. They can\'t change a week that has already started airing.', items: calRuleItems },
   { id: 'sandbox', save: 1, ic: 'pen', t: 'Sandbox', sum: () => `${SANDBOX() ? 'On: edit and move anyone' : 'Off'}${RIP_ON() ? '' : ' · No sudden passings'}`, keys: ['sandbox', 'deaths'], items: () => [
-    ['sandbox edit move anyone world build', `<label class="todo"><input type="checkbox" data-in="sandbox" ${SANDBOX() ? 'checked' : ''}><span>Sandbox: edit and move anyone in the world<br><span class="tiny muted">For building a world to play or share. Office → Companies.</span></span></label>`],
+    ['sandbox edit move anyone world build', `<label class="todo"><input type="checkbox" data-in="sandbox" ${SANDBOX() ? 'checked' : ''}><span>Sandbox: edit and move anyone in the world${proTag()}<br><span class="tiny muted">For building a world to play or share. Office → Companies.</span></span></label>`],
     ['sudden death passing passed away in memoriam rare', `<label class="todo"><input type="checkbox" data-in="deaths" ${RIP_ON() ? 'checked' : ''}><span>Wrestlers can pass away suddenly<br><span class="tiny muted">Extremely rare. The locker room grieves until a memorial show. Turn off and it never happens. You can always mark someone In Memoriam from their card.</span></span></label>`],
     ...(MON() && SANDBOX() ? [['bank balance money set', `<label class="f" style="margin-top:12px"><span>Set bank balance</span><div class="row"><input type="number" id="setMoney" value="${Math.round(G.money)}" step="10000"><button class="btn" data-act="setMoney">Set</button></div></label><div class="tiny" style="color:var(--warn);margin:-4px 0 12px">Changing your bank balance can throw off the game's balance. Money stops being a challenge.</div>`]] : [])] },
   { id: 'look', ic: 'grid', t: 'Look', sum: () => `${{ dark: 'Dark', light: 'Light', auto: 'Match my device' }[meta.theme === 'light' || meta.theme === 'auto' ? meta.theme : 'dark']} · ${FONT_STYLES.find(f => f[0] === fontStyle())[1]} · ${{ s: 'Small', m: 'Normal', l: 'Large', xl: 'Huge' }[meta.text] || 'Normal'} text · ${facesOn() ? 'Pixel faces' + (bodiesOn() ? ' + bodies' : '') : 'Initials'}`, items: () => [
@@ -13108,12 +13114,73 @@ async function supCheck() {
     SUP = x ? { status: String(x.status || ''), plan: String(x.plan || ''), end: Date.parse(x.period_end) || 0, uid: id } : null;
     try { SUP ? localStorage.setItem(SUP_KEY, JSON.stringify(SUP)) : localStorage.removeItem(SUP_KEY); } catch (e) {}
   } catch (e) {}
+  if (meta.founder && !isSup() && meta.founderAcct !== id) { await proClaim(); if (meta.founderAcct === id) return supCheck(); }
+}
+// ---- BookIt Pro: one payment unlocks the whole game (Anthony's pick, 2026-12-18) ----
+// Free is a complete game for running one promotion. Pro adds scale and control: more companies in one world, all of
+// Story Mode, Sandbox, big imports and bulk editing, plus the server perks Supporter had (cloud slots 4-6, more
+// Community space). Anyone who has a Supporter plan has Pro.
+// PRO_START: the day Pro begins, as 'YYYY-MM-DD'. Empty means Pro isn't announced yet: nothing is locked, and every
+// player who has a save becomes a Founding Booker. Set it about two weeks ahead when you announce Pro (Anthony picked
+// two weeks). Everyone who plays before that day keeps Pro free for life. Put the same date in app_config (setup.sql).
+const PRO_START = '';
+const PRO_PRICE = '$7.99', PRO_FULL = '$9.99'; // founders price for the first 3 months, then the full price. Keep the Stripe link and App Store price the same.
+const PRO_IMPORT = 60; // free imports bring in up to this many wrestlers at once
+const PRO_T0 = (() => { const m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(PRO_START); return m ? new Date(+m[1], +m[2] - 1, +m[3]).getTime() : 0; })();
+// Pro only locks anything where it can be bought: never in the Google Play app until Play Billing is added
+const proSells = () => sbOn() && !PLAY && (!IOS || !!RC_IOS_KEY);
+const proLive = () => !!PRO_T0 && Date.now() >= PRO_T0 && proSells();
+const proSoon = () => !!PRO_T0 && Date.now() < PRO_T0;
+const isFounder = () => !!meta.founder || (SUP?.plan === 'founder' && isSup());
+const hasPro = () => isSup() || !!meta.founder; // owns Pro: bought it, a Supporter, or a Founding Booker
+const proOk = () => !proLive() || hasPro(); // is everything unlocked right now
+const proDate = () => PRO_T0 ? new Date(PRO_T0).toLocaleDateString(undefined, { month: 'long', day: 'numeric' }) : '';
+// what each lock says, shown on the upgrade sheet
+const PRO_WHY = {
+  cos: ['layers', 'Run more companies', 'Free runs one company. Pro runs up to 10 companies in one world.'],
+  take: ['layers', 'Take over a rival', 'Running an AI company yourself is part of Pro.'],
+  story: ['book', 'All of Story Mode', 'Free plays Iron Coast and its first season. Pro opens all six companies and every season after.'],
+  sandbox: ['pen', 'Sandbox', 'Edit and move anyone in the world, and build worlds to share, with Pro.'],
+  import: ['upload', 'Big imports', `Free imports bring in up to ${PRO_IMPORT} wrestlers at once. Pro imports rosters of any size.`],
+  bulk: ['checkc', 'Bulk editing', 'Select several wrestlers and change them all at once with Pro.'],
+};
+const PRO_PERKS = [['layers', 'Up to 10 companies in one world', 'Run a whole territory map, or every brand of a giant.'], ['book', 'All of Story Mode', 'All six BookIt Universe companies and every season.'], ['pen', 'Sandbox', 'Edit any company, title and roster, take over rivals, and build worlds to share.'], ['upload', 'Big imports and bulk editing', 'Import rosters of any size and edit many wrestlers at once.'], ['globe', 'More cloud and Community space', '6 cloud saves (3 free), 10 shared worlds (3 free), bigger uploads and 10 photo slots.'], ['star', 'Pro badge', 'A badge next to your name in Community.']];
+const PRO_FREE = 'Running your own promotion with no time limit: every booking feature, live shows, big events, Deep sim, the full Workshop, Story Mode\'s first season, saves on your device, and everything in Community to download.';
+// Founding Bookers: anyone who has a save before Pro starts keeps Pro free for life. This device remembers it, and a
+// signed-in player's account is marked too (rpc claim_founder), so it follows them to other devices and the apps.
+function proFounder() {
+  if (PRO_T0 && Date.now() >= PRO_T0) { if (meta.founder) proClaim(); return; }
+  if (!meta.founder) { let played = !!G; try { played ||= [1, 2, 3].some(n => slotInfo(n)); } catch (e) {} if (!played) return; meta.founder = Date.now(); try { ls.set(META, JSON.stringify(meta)); } catch (e) {} }
+  proClaim();
+}
+async function proClaim() {
+  if (!meta.founder || !sbOn()) return;
+  sbSess ||= sbLoad(); const id = sbSess?.user?.id; if (!id || meta.founderAcct === id) return;
+  try { await sbFetch('/rest/v1/rpc/claim_founder', { method: 'POST', body: '{}' }); meta.founderAcct = id; try { ls.set(META, JSON.stringify(meta)); } catch (e) {} } catch (e) {}
+}
+// a locked feature: true when it's open, otherwise the Pro sheet explains what Pro adds
+function proGate(why) {
+  if (proOk()) return true;
+  UI.modal = { type: 'pro', why }; render(); return false;
+}
+const proTag = () => proOk() ? '' : ` <span class="tag pro-tag">${ic('lock')} Pro</span>`;
+function modalPro(m) {
+  const w = PRO_WHY[m.why];
+  const body = `${w ? `<div class="sup-hero"><div class="sup-star" aria-hidden="true">${ic(w[0])}</div><h3>${w[1]}</h3><p>${w[2]}</p></div>` : ''}
+    <div class="sec">BookIt Pro adds</div><div class="sup-perks">${PRO_PERKS.map(([k, t, d]) => `<div class="sup-perk"><span class="ic" aria-hidden="true">${ic(k)}</span><div><b>${t}</b><span>${d}</span></div></div>`).join('')}</div>
+    <div class="tiny muted" style="text-align:center;margin-top:10px">One payment, ${PRO_PRICE}${PRO_PRICE !== PRO_FULL ? ` (founders price, then ${PRO_FULL})` : ''}. No subscription.</div>`;
+  return modal('BookIt Pro', body, `<button class="btn" data-act="closeModal">Not now</button><button class="btn pri" data-act="proGet">Get Pro</button>`);
+}
+// home and Shows screen: Pro is coming, and players who play before then are Founding Bookers
+function proNotice() {
+  if (!proSoon()) return '';
+  return `<div class="card pro-soon"><div class="row" style="gap:10px;align-items:flex-start"><span class="ic" aria-hidden="true">${ic('crown')}</span><div class="sp"><b>${meta.founder ? 'You\'re a Founding Booker' : 'Become a Founding Booker'}</b><div class="small muted">BookIt Pro starts ${proDate()}. ${meta.founder ? 'You played before then, so Pro is yours free for life.' : 'Start a company before then and Pro is yours free for life.'}${sbOn() && !sbSess?.user?.email ? ' Add your email in Community → Profile so it follows you to every device.' : ''}</div></div></div></div>`;
 }
 // back from Stripe: the webhook can take a few seconds, so look a few times
 async function supReturn() {
   if (!/[?&]supporter=done\b/.test(location.search)) return;
   try { history.replaceState(history.state, '', location.pathname + location.hash); } catch (e) {}
-  return supAwait('Thank you! You\'re a BookIt Supporter. ⭐', 'Payment received. Your perks can take a minute. Check back here shortly.');
+  return supAwait('Thank you! BookIt Pro is unlocked.', 'Payment received. Pro can take a minute to unlock. Check back here shortly.');
 }
 // back from the sign-in email with a plan picked: reopen the Supporter page, ready for checkout
 async function supResume() {
@@ -13123,10 +13190,6 @@ async function supResume() {
   try { localStorage.removeItem('bookit.supIntent'); } catch (e) {}
   UI.modal = { type: 'support', plan: SUP_PLANS[x.plan] ? x.plan : 'year' }; render();
 }
-// Anthony's rule: Supporter only covers what costs money to run, which is server space and bandwidth.
-// Everything that runs on the player's own device stays free. The badge is a thank-you and costs nothing.
-const SUP_PERKS = [['upload', '3 more cloud save slots', 'Cloud saves live on our servers. Everyone gets 3 free, Supporters get 6.'], ['globe', 'More Community space', 'Up to 10 shared worlds (3 free), room for bigger photo-heavy worlds, and 10 photo slots (5 free).'], ['star', 'Supporter badge', 'A gold badge next to your name in Community. Just a thank-you.']];
-const SUP_FREE = 'The whole game, every booking feature, all the editors, Story Mode, saves on your device, and browsing and downloading anything in Community.';
 const CLOUD_SLOTS = [1, 2, 3, 4, 5, 6], CLOUD_FREE = 3;
 const cloudErr = e => e?.code === 'full' ? FULL_MSG : e?.code === 'big' ? 'This save is too big for the cloud. Download a backup instead (Menu → Backup & transfer): files have no size limit.' : e?.code === 'permission-denied' ? 'Cloud saves are not set up yet. Try again later.' : 'Could not reach the cloud. Check your connection.';
 // a cloud save can be up to 380 KB once packed. Warn while there's still room, not only when it no longer fits.
@@ -13181,7 +13244,7 @@ function modalCloud(m) {
   const u = sbSess?.user, L = m.list;
   const sup = isSup();
   const rows = CLOUD_SLOTS.map(n => { const x = L?.[n], sm = x?.sum || {};
-    if (n > CLOUD_FREE && !sup && !x) return PLAY ? '' : `<div class="item"><div class="av" style="background:var(--card2);color:var(--muted)">${n}</div><div class="main"><div class="t">Supporter slot</div><div class="d">Cloud saves use server space, so slots 4 to 6 come with BookIt Supporter.</div></div><button class="btn sm" data-act="support">See Supporter</button></div>`;
+    if (n > CLOUD_FREE && !sup && !x) return PLAY ? '' : `<div class="item"><div class="av" style="background:var(--card2);color:var(--muted)">${n}</div><div class="main"><div class="t">Pro slot</div><div class="d">Slots 4 to 6 come with BookIt Pro.</div></div><button class="btn sm" data-act="support">See Pro</button></div>`;
     return `<div class="item"><div class="av" style="background:${n === meta.slot ? 'var(--accent)' : 'var(--card2)'};color:${n === meta.slot ? 'var(--accent-ink)' : 'var(--ink)'}">${n}</div><div class="main"><div class="t">${x ? esc(Array.isArray(sm.cos) && sm.cos.length > 1 ? andList(sm.cos.map(String)) : String(sm.promo || 'Saved game')) : 'Empty'}</div><div class="d">${x ? `${Array.isArray(sm.cos) && sm.cos.length > 1 ? `${sm.cos.length} companies · booking ${esc(String(sm.promo || ''))} · ` : ''}Week ${+sm.week || '?'} · ${x.at ? new Date(x.at).toLocaleString() : ''}` : L ? '—' : 'Loading…'}</div></div>
       <div class="row" style="gap:6px;flex-wrap:wrap;justify-content:flex-end">${x ? `<button class="btn sm" data-act="cloudGet" data-id="${n}">Load</button>` : ''}${G && (n <= CLOUD_FREE || sup) ? `<button class="btn sm" data-act="cloudUp" data-id="${n}">Upload</button>` : ''}${x ? `<button class="btn sm bad" data-act="cloudDel" data-id="${n}" aria-label="Delete cloud slot ${n}">🗑</button>` : ''}</div></div>`; }).join('');
   const body = `<p class="small muted" style="margin-top:0">Keep your games online, and load them on another phone or computer. Only you can see your cloud saves.</p>
@@ -15276,7 +15339,7 @@ const A = {
     commit(); },
   brandRoster(id) { UI.modal = null; UI.tab = 'roster'; UI.rosterF = 'b:' + id; render(); pageTop(); },
   coSwitch(id) { if (!G.cos?.some(c => c.coId === id)) return; switchCo(id); UI.modal = null; UI.tab = 'book'; UI.selWeek = G.week; UI.calMonth = UI.calWkv = null; save(); render(); pageTop(); toast(`Now booking ${G.promo.name}.`); },
-  coAdd() { if ((G.cos || []).length + 1 >= MAX_COS) return toast(`A world can have up to ${MAX_COS} companies.`); confirmBox('Start another company?', `It joins this world and shares indie stars, rival promotions and the calendar with ${G.promo.name}. Every company you run puts on a show each week.${(G.cos || []).length + 1 >= 4 ? ` That will be ${(G.cos || []).length + 2} companies, so weeks get long. Auto-book the rest (after your show) or set shows to Auto-book. Big worlds can also outgrow cloud saves, so keep a backup file.` : ''}`, 'Start it', () => { UI.modal = null; wizStart(true); }); },
+  coAdd() { if ((G.cos || []).length + 1 >= MAX_COS) return toast(`A world can have up to ${MAX_COS} companies.`); if (!proGate('cos')) return; confirmBox('Start another company?', `It joins this world and shares indie stars, rival promotions and the calendar with ${G.promo.name}. Every company you run puts on a show each week.${(G.cos || []).length + 1 >= 4 ? ` That will be ${(G.cos || []).length + 2} companies, so weeks get long. Auto-book the rest (after your show) or set shows to Auto-book. Big worlds can also outgrow cloud saves, so keep a backup file.` : ''}`, 'Start it', () => { UI.modal = null; wizStart(true); }); },
   coAuto() { if (!showRanNow() && !doneThisWeek()) return toast(`Run ${G.promo.show} first.`); autoBookRest(); },
   raid(id, el) {
     const c = (G.cos || []).find(x => x.coId === el?.dataset.co), w = c && (c.roster || []).find(x => x.id === id); if (!w) return;
@@ -15516,7 +15579,9 @@ const A = {
   nxCo(id) { UI.nxCo = id; render(); },
   ctF(id) { UI.ctF = id; render(); },
   // bulk editing: Select several, tick, then act on everyone ticked
-  bkStart(pg) { UI.bk = { pg, sel: {} }; render(); },
+  proOpen(why) { UI.modal = { type: 'pro', why: PRO_WHY[why] ? why : '' }; render(); },
+  proGet() { UI.modal = { type: 'support' }; render(); },
+  bkStart(pg) { if (!proGate('bulk')) return; UI.bk = { pg, sel: {} }; render(); },
   bkDone() { UI.bk = null; render(); },
   bkClear() { if (UI.bk) UI.bk.sel = {}; render(); },
   // a tap only redraws the row, the header and the bar, so it stays quick on a 186-wrestler roster
@@ -16818,7 +16883,9 @@ async function commInit() {
   try { COMM.me = cuser ? await cuser.id() : null; COMM.owner = cuser ? await cuser.isOwner() : false; COMM.canWrite = cuser ? await cuser.can('data.write') : null; } catch (e) {}
   if (COMM.owner && sbOn() && meta.statsOwner == null) { meta.statsOwner = true; ls.set(META, JSON.stringify(meta)); } // the owner's own play isn't counted (Inbox → Stats can turn it back on)
   const timer = setTimeout(() => { if (COMM.status === 'loading') { COMM.status = 'slow'; rerenderComm(); } }, 10000);
-  if (sbOn()) { supCheck(); sbFetch('/rest/v1/rpc/supporter_ids', { method: 'POST', body: '{}' }).then(r => { COMM.sups = new Set((Array.isArray(r) ? r : []).map(x => String(typeof x === 'object' && x ? Object.values(x)[0] : x)).filter(x => AUTHOR_ID.test(x))); rerenderComm(); }, () => {}); }
+  if (sbOn()) { supCheck(); sbFetch('/rest/v1/rpc/supporter_ids', { method: 'POST', body: '{}' }).then(r => { COMM.sups = new Set((Array.isArray(r) ? r : []).map(x => String(typeof x === 'object' && x ? Object.values(x)[0] : x)).filter(x => AUTHOR_ID.test(x))); rerenderComm(); }, () => {});
+    // Founding Booker badges: needs founder_ids from setup.sql, and shows nothing until it's there
+    sbFetch('/rest/v1/rpc/founder_ids', { method: 'POST', body: '{}' }).then(r => { COMM.fbs = new Set((Array.isArray(r) ? r : []).map(x => String(typeof x === 'object' && x ? Object.values(x)[0] : x)).filter(x => AUTHOR_ID.test(x))); rerenderComm(); }, () => {}); }
   if (COMM.owner) for (const col of ['reports', 'feedback']) {
     try { cdb.collection(col).limit(500).onSnapshot(sn => { COMM[col] = sn.docs.flatMap(d => { if (!AUTHOR_ID.test(d.id)) return []; const b = d.data() || {}; return (Array.isArray(b.list) ? b.list.slice(0, col === 'reports' ? 30 : 20) : []).map(x => cleanInbox(col, x, d.id)).filter(Boolean); }); rerenderComm(); }, () => {}); } catch (e) {}
   }
@@ -16861,7 +16928,7 @@ function rerenderComm() {
 }
 // a Community flair: only known ids, and only one the booker level on the profile has reached
 function cleanFlair(pr) { const lvl = clamp(Math.floor(+pr.lvl) || 0, 0, MAX_LVL), f = FLAIRS.find(x => x[0] === pr.flair), y = BELTS.find(x => x[0] === pr.sym); return lvl ? { lvl, flair: f && f[2] <= lvl ? f[0] : '', sym: y && y[2] <= lvl ? y[0] : '' } : {}; }
-function flairTag(id) { const sup = COMM.sups.has(id) ? '<span class="flair sup-badge">⭐ Supporter</span>' : ''; const p = COMM.profiles[id]; if (!p || !p.lvl) return sup; const f = FLAIRS.find(x => x[0] === p.flair); return sup + `<span class="flair">${p.sym ? symSVG(p.sym, 'LV ' + p.lvl, 'sym-xs') : ''}Lv ${p.lvl}${f ? ' · ' + esc(f[1]) : ''}</span>`; }
+function flairTag(id) { const sup = COMM.fbs?.has(id) ? `<span class="flair sup-badge fb-badge">${ic('crown')} Founding Booker</span>` : COMM.sups.has(id) ? `<span class="flair sup-badge">${ic('star')} Pro</span>` : ''; const p = COMM.profiles[id]; if (!p || !p.lvl) return sup; const f = FLAIRS.find(x => x[0] === p.flair); return sup + `<span class="flair">${p.sym ? symSVG(p.sym, 'LV ' + p.lvl, 'sym-xs') : ''}Lv ${p.lvl}${f ? ' · ' + esc(f[1]) : ''}</span>`; }
 // the big version on a profile page
 const symBig = id => { const p = COMM.profiles[id]; return p && p.sym ? `<div class="sym-big">${symSVG(p.sym, 'LV ' + p.lvl)}</div>` : ''; };
 const authorName = id => id === COMM.me ? 'You' : id === 'featured' ? 'Featured pick' : (COMM.profiles[id]?.name || COMM.names[id] || 'A player');
@@ -17448,6 +17515,7 @@ Hope Lindsay|Hope|f|T|W|70 46 60 34 82 20|Fredericton|Lindsay Lock||Trained in N
 const SU_STY = { B: 'Brawler', T: 'Technician', H: 'High Flyer', P: 'Powerhouse', S: 'Showman' };
 const suId = n => 'su-' + String(n).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 const suCo = id => SU_COS.find(c => c.id === id);
+const SU_FREE = 'iron'; // without Pro, Story Mode plays Iron Coast and its first season
 function suW(row) {
   const [name, nick, a, st, dv, nums, town, fin, look, bio] = row.split('|');
   const [ring, mic, cha, pop, stam, age] = nums.split(' ').map(Number);
@@ -17533,6 +17601,7 @@ function suCheck(g, end) {
 function storyTick() {
   (G.stories || []).forEach(cmStoryHeat);
   const s = G?.story; if (!s) return;
+  if (s.wait) { if (!proOk()) return; delete s.wait; suSeasonGoals(); news(`📖 Story Mode: season ${s.season} begins. New goals are on the Shows screen.`, 'office'); }
   const end = G.week >= s.sEnd;
   for (const g of s.goals) suCheck(g, end);
   if (!end) return;
@@ -17542,7 +17611,9 @@ function storyTick() {
   (s.past ||= []).push({ season: s.season, n, of: s.goals.length });
   news(`📖 Season ${s.season} review: ${t}`, 'office');
   try { asstText(`Season ${s.season} review`, t + ' New goals are on the Shows screen.'); } catch (e) { }
-  s.season++; suSeasonGoals();
+  s.season++;
+  if (!proOk()) { s.wait = 1; s.goals = []; try { asstText('Story Mode continues with Pro', `That was season ${s.season - 1} of the BookIt Universe. Your company keeps running as normal. BookIt Pro opens season ${s.season}, with new owner goals and story moments.`); } catch (e) { } return; }
+  suSeasonGoals();
 }
 function storyBegin(co) {
   const c = suCo(co); if (!c) return;
@@ -17554,6 +17625,7 @@ function storyBegin(co) {
 }
 function storyCard() {
   const s = G?.story; if (!s) return '';
+  if (s.wait) return `<div class="su-card"><div class="su-top"><span class="su-k">📖 Story Mode · Season ${s.season}</span>${proTag()}</div><div class="small" style="margin:6px 0 8px">Season ${s.season - 1} is done. BookIt Pro opens the next season of the BookIt Universe, with new owner goals and story moments.</div><button class="btn sm pri" data-act="proOpen" data-id="story">See BookIt Pro</button></div>`;
   const left = Math.max(0, s.sEnd - G.week);
   return `<div class="su-card"><div class="su-top"><span class="su-k">📖 Story Mode · Season ${s.season}</span><span class="tiny muted">${left ? left + ' week' + (left > 1 ? 's' : '') + ' left' : 'Last week'}</span></div>
     ${s.goals.map(g => `<div class="su-g ${g.done ? 'done' : g.fail ? 'fail' : ''}"><span>${g.done ? '✅' : g.fail ? '❌' : '🎯'}</span><span class="sp">${esc(g.text)}</span>${g.done || g.fail ? '' : `<b>${suProg(g)}</b>`}</div>`).join('')}</div>`;
@@ -17666,7 +17738,7 @@ const SU_EV = {
 const suWhoId = id => W(id) || (G.rivalPromos || []).flatMap(r => r.roster).find(w => w.id === id) || null;
 // a written event that's due now, if any
 function storyEvent() {
-  const s = G?.story; if (!s) return null;
+  const s = G?.story; if (!s || s.wait) return null;
   for (const [k, e] of Object.entries(SU_EV)) {
     if (s.ev[k] || G.week < s.w0 + e.at) continue;
     if (e.co && (e.co[0] === '!' ? s.co === e.co.slice(1) : s.co !== e.co)) { s.ev[k] = 'skip'; continue; }
@@ -17694,12 +17766,13 @@ function modalSuPick() {
   const ros = c => c.roster.split('\n').length, champ = c => c.titles[0][5].join(' & ');
   return modal('Story Mode', `<p class="small" style="margin-top:0">The BookIt Universe: six companies, ${sum(SU_COS.map(ros)) + SU_FA.split('\n').length} original wrestlers and a world that keeps moving. Pick a company to run. The other five run themselves, and the owner sets you goals every season.</p>
     <label class="f"><span>Save to</span><select id="su-slot">${slots.map(s => `<option value="${s.n}" ${s.n === free ? 'selected' : ''}>Slot ${s.n}${s.info ? ' (replaces ' + esc(s.info.name) + ')' : ' (empty)'}</option>`).join('')}</select></label>
-    <div class="su-cos">${SU_COS.map(c => `<button class="su-co" data-act="storyGo" data-id="${c.id}" style="--co:${c.color}"><span class="su-co-top"><b>${esc(c.name)}</b><span class="tag ${c.diff === 'Hardest' ? 'bad' : c.diff === 'Hard' ? 'warn' : ''}">${c.diff}</span></span><span class="small">${esc(c.pitch)}</span><span class="tiny muted">🏆 ${esc(champ(c))} · ${ros(c)} wrestlers · ${esc(c.show)}</span></button>`).join('')}</div>`);
+    <div class="su-cos">${SU_COS.map(c => `<button class="su-co" data-act="storyGo" data-id="${c.id}" style="--co:${c.color}"><span class="su-co-top"><b>${esc(c.name)}</b><span class="tag ${c.diff === 'Hardest' ? 'bad' : c.diff === 'Hard' ? 'warn' : ''}">${c.diff}</span>${c.id === SU_FREE ? '' : proTag()}</span><span class="small">${esc(c.pitch)}</span><span class="tiny muted">🏆 ${esc(champ(c))} · ${ros(c)} wrestlers · ${esc(c.show)}</span></button>`).join('')}</div>`);
 }
 const STORY_ACTIONS = {
   story() { UI.modal = { type: 'suPick' }; render(); },
   storyGo(id) {
     const c = suCo(id); if (!c) return;
+    if (id !== SU_FREE && !proGate('story')) return;
     const n = clamp(+(document.getElementById('su-slot')?.value || meta.slot || 1), 1, SLOTS), info = slotInfo(n);
     const go = () => {
       let wd; try { wd = cleanWorld(storyRaw()); } catch (e) { return toast('Story Mode could not start. Try again.'); }
@@ -18144,57 +18217,57 @@ function modalCommunity(m) {
   return modal('🌐 Community', body);
 }
 // donations: a link out to the owner's tip page, plus free ways to help
-const SUP_PLANS = { month: { price: '$2.99', per: 'a month', note: 'Cancel any time' }, year: { price: '$24.99', per: 'a year', note: 'Save 30%' }, life: { price: '$7.99', per: 'once', note: 'Yours for good' } };
+const SUP_PLANS = { month: { price: '$2.99', per: 'a month', note: 'Cancel any time' }, year: { price: '$24.99', per: 'a year', note: 'Save 30%' }, life: { price: PRO_PRICE, per: 'once', note: 'Yours for good' } };
 const SUP_NAME = { month: 'Monthly', year: 'Yearly', life: 'For life' };
 function supporterHTML(m) {
   if (!sbOn()) return '';
-  if (PLAY && !isSup()) return '';
-  if (IOS && !isSup()) return iapHTML(m);
-  const u = sbSess?.user, on = isSup(), plans = supUrl(SUP_LINKS.life, 'buy.stripe.com') ? ['life'] : ['month', 'year'].filter(k => supUrl(SUP_LINKS[k], 'buy.stripe.com')), life = SUP?.plan === 'life';
-  const perks = (done) => `<div class="sup-perks">${SUP_PERKS.map(([k, t, d]) => `<div class="sup-perk"><span class="ic" aria-hidden="true">${ic(done ? 'checkc' : k)}</span><div><b>${t}</b><span>${d}</span></div></div>`).join('')}</div>`;
-  if (on) {
-    const portal = supUrl(SUP_PORTAL, 'billing.stripe.com'), bad = SUP.status === 'past_due';
-    return `<div class="sup-hero"><div class="sup-star" aria-hidden="true">${ic('star')}</div><h3>You're a BookIt Supporter</h3><p>Thank you for paying for the servers that run cloud saves and Community.</p></div>
-      <div class="card sup-status">
-        <div class="row" style="justify-content:space-between;gap:10px"><div><div class="tiny muted">Your plan</div><b>${life ? 'For life' : STORE ? 'Active' : SUP.plan === 'year' ? 'Yearly · $24.99' : 'Monthly · $2.99'}</b></div>
-        <div style="text-align:right"><div class="tiny muted">${bad ? 'Payment' : life ? 'Expires' : 'Renews'}</div><b>${bad ? 'Needs attention' : life ? 'Never' : new Date(SUP.end).toLocaleDateString()}</b></div></div>
-        ${bad ? `<div class="alert warn" style="margin-top:10px"><span class="ic">${ic('coin')}</span><div class="small">Your last payment didn't go through. Update your card to keep your perks.</div></div>` : ''}
-        ${portal && !STORE && !life ? `<button class="btn block" style="margin-top:12px" data-act="supManage">${bad ? 'Update card' : 'Manage or cancel'}</button>` : ''}
-      </div>
-      <div class="sec">Your perks</div>${perks(true)}`;
+  const own = hasPro(), founder = isFounder();
+  if (PLAY && !own) return '';
+  if (IOS && !own) return iapHTML(m);
+  const u = sbSess?.user, life = supUrl(SUP_LINKS.life, 'buy.stripe.com') ? 'life' : '';
+  const perks = (done) => `<div class="sup-perks">${PRO_PERKS.map(([k, t, d]) => `<div class="sup-perk"><span class="ic" aria-hidden="true">${ic(done ? 'checkc' : k)}</span><div><b>${t}</b><span>${d}</span></div></div>`).join('')}</div>`;
+  if (own) {
+    const sub = isSup() && ['month', 'year'].includes(SUP?.plan), portal = supUrl(SUP_PORTAL, 'billing.stripe.com'), bad = sub && SUP.status === 'past_due';
+    const head = founder ? `<h3>You're a Founding Booker</h3><p>You played BookIt before Pro began, so BookIt Pro is yours free for life. Thank you for building the game's first community.</p>` : sub ? `<h3>You have BookIt Pro</h3><p>Your Supporter plan includes everything in Pro. Thank you for backing BookIt early.</p>` : `<h3>You have BookIt Pro</h3><p>Thank you for supporting BookIt. Everything in the game is unlocked.</p>`;
+    let h = `<div class="sup-hero"><div class="sup-star" aria-hidden="true">${ic(founder ? 'crown' : 'star')}</div>${head}</div>`;
+    if (sub) h += `<div class="card sup-status">
+        <div class="row" style="justify-content:space-between;gap:10px"><div><div class="tiny muted">Your plan</div><b>${STORE ? 'Active' : SUP.plan === 'year' ? 'Supporter yearly · $24.99' : 'Supporter monthly · $2.99'}</b></div>
+        <div style="text-align:right"><div class="tiny muted">${bad ? 'Payment' : 'Renews'}</div><b>${bad ? 'Needs attention' : new Date(SUP.end).toLocaleDateString()}</b></div></div>
+        ${bad ? `<div class="alert warn" style="margin-top:10px"><span class="ic">${ic('coin')}</span><div class="small">Your last payment didn't go through. Update your card to keep Pro.</div></div>` : ''}
+        ${portal && !STORE ? `<button class="btn block" style="margin-top:12px" data-act="supManage">${bad ? 'Update card' : 'Manage or cancel'}</button>` : ''}
+      </div>`;
+    if (founder && !isSup()) h += `<div class="card"><div class="small">${u?.email ? 'Pro is linked to your account and follows you to every device.' : 'Pro is saved on this device. Add your email in Community → Profile so it follows you to other devices and the apps.'}</div></div>`;
+    return h + `<div class="sec">Your Pro perks</div>${perks(true)}`;
   }
-  if (m.waiting) return `<div class="sup-hero"><div class="sup-star spin" aria-hidden="true">${ic('star')}</div><h3>Finishing up…</h3><p>Payment received. Unlocking your Supporter perks. This takes a few seconds.</p></div>`;
-  let h = supHero() + `<div class="sec">Supporter pays for</div>${perks(false)}`;
-  if (!plans.length) return h + `<div class="hs-off" style="margin-top:12px"><div class="small">Supporter opens soon. Check back shortly.</div></div>`;
-  const pick = plans.includes(m.plan) ? m.plan : plans.includes('year') ? 'year' : plans[0];
-  h += `<div class="sec">Choose a plan</div><div class="sup-plans" role="radiogroup" aria-label="Plan">${plans.map(k => { const p = SUP_PLANS[k];
-    return `<button class="sup-plan ${pick === k ? 'on' : ''}" role="radio" aria-checked="${pick === k}" data-act="supPlan" data-id="${k}">${k === 'year' ? '<span class="sup-best">Best value</span>' : ''}<span class="sup-pn">${SUP_NAME[k]}</span><span class="sup-pp">${p.price}</span><span class="sup-pper">${p.per}</span><span class="sup-pnote">${p.note}</span></button>`; }).join('')}</div>`;
+  if (m.waiting) return `<div class="sup-hero"><div class="sup-star spin" aria-hidden="true">${ic('star')}</div><h3>Finishing up…</h3><p>Payment received. Unlocking BookIt Pro. This takes a few seconds.</p></div>`;
+  let h = supHero() + `<div class="sec">BookIt Pro adds</div>${perks(false)}`;
+  if (!life) return h + `<div class="hs-off" style="margin-top:12px"><div class="small">${proSoon() ? `BookIt Pro opens ${proDate()}.` : 'BookIt Pro opens soon. Check back shortly.'}</div></div>`;
   if (!u?.email) {
     h += `<div class="card sup-step"><div class="sup-sn">Step 1 of 2</div><b>Add your email</b>
-      <div class="small muted" style="margin:4px 0 8px">So your perks follow you to any phone or computer. We'll email you a link. Tap it and you'll come right back here to finish.</div>
+      <div class="small muted" style="margin:4px 0 8px">So Pro follows you to any phone or computer. We'll email you a link. Tap it and you'll come right back here to finish.</div>
       <label class="f" style="margin:0"><span>Your email</span><input type="email" data-in="sbEmail" value="${esc(m.email || '')}" maxlength="120" autocomplete="email" placeholder="you@example.com"></label>
       <button class="btn pri block" style="margin-top:8px" data-act="supEmail">Email me a sign-in link</button></div>
       <button class="btn block" disabled>Step 2: Checkout</button>`;
   } else {
-    h += `<button class="btn pri block sup-cta" data-act="supJoin" data-id="${pick}">Continue · ${SUP_PLANS[pick].price} ${pick === 'life' ? 'one time' : SUP_PLANS[pick].per}</button>
+    h += `<button class="btn pri block sup-cta" data-act="supJoin" data-id="life">Get BookIt Pro · ${PRO_PRICE} one time</button>
       <div class="tiny muted" style="text-align:center;margin-top:6px">Signed in as ${esc(u.email)}</div>`;
   }
-  return h + `<div class="tiny muted" style="text-align:center;margin-top:8px">${ic('lock')} Secure checkout by Stripe. ${pick === 'life' ? 'One payment, no renewals.' : 'Cancel any time.'} Your card never touches the game.</div>`;
+  return h + `<div class="tiny muted" style="text-align:center;margin-top:8px">${ic('lock')} Secure checkout by Stripe. One payment, no subscription. Your card never touches the game.</div>`;
 }
-// the pitch: the game is free, and Supporter pays for the servers
-const supHero = () => `<div class="sup-hero"><div class="sup-star" aria-hidden="true">${ic('star')}</div><h3>The game is free</h3><p>Supporter pays for the servers behind cloud saves and Community. Nothing you play is locked.</p></div>
-  <div class="card sup-free"><div class="row" style="gap:8px;align-items:flex-start"><span class="ic" aria-hidden="true">${ic('checkc')}</span><div><b>Free for everyone, always</b><div class="small muted">${SUP_FREE}</div></div></div></div>`;
+// the pitch: a complete game for free, and one payment for the rest
+const supHero = () => `<div class="sup-hero"><div class="sup-star" aria-hidden="true">${ic('star')}</div><h3>BookIt Pro</h3><p>One payment of ${PRO_PRICE}${PRO_PRICE !== PRO_FULL ? ` (founders price, then ${PRO_FULL})` : ''}. Yours for good, no subscription.</p></div>
+  <div class="card sup-free"><div class="row" style="gap:8px;align-items:flex-start"><span class="ic" aria-hidden="true">${ic('checkc')}</span><div><b>Free for everyone</b><div class="small muted">${PRO_FREE}</div></div></div></div>`;
 // iPhone app: Supporter for life through Apple. No email needed: the purchase belongs to this game account
 // (a guest account is made if there isn't one), and Restore purchases moves it to the account signed in now.
 function iapHTML(m) {
-  const perks = SUP_PERKS.map(([k, t, d]) => `<div class="sup-perk"><span class="ic" aria-hidden="true">${ic(k)}</span><div><b>${t}</b><span>${d}</span></div></div>`).join('');
-  let h = supHero() + `<div class="sec">Supporter pays for</div><div class="sup-perks">${perks}</div>`;
-  if (m.waiting) return `<div class="sup-hero"><div class="sup-star spin" aria-hidden="true">${ic('star')}</div><h3>Finishing up…</h3><p>Purchase complete. Unlocking your Supporter perks. This takes a few seconds.</p></div>`;
-  if (!NATIVE || !RC_IOS_KEY) return h + `<div class="hs-off" style="margin-top:12px"><div class="small">Supporter opens soon in the iPhone app. Check back shortly.</div></div>`;
+  const perks = PRO_PERKS.map(([k, t, d]) => `<div class="sup-perk"><span class="ic" aria-hidden="true">${ic(k)}</span><div><b>${t}</b><span>${d}</span></div></div>`).join('');
+  let h = supHero() + `<div class="sec">BookIt Pro adds</div><div class="sup-perks">${perks}</div>`;
+  if (m.waiting) return `<div class="sup-hero"><div class="sup-star spin" aria-hidden="true">${ic('star')}</div><h3>Finishing up…</h3><p>Purchase complete. Unlocking BookIt Pro. This takes a few seconds.</p></div>`;
+  if (!NATIVE || !RC_IOS_KEY) return h + `<div class="hs-off" style="margin-top:12px"><div class="small">BookIt Pro opens soon in the iPhone app. Check back shortly.</div></div>`;
   const price = m.iapPrice || SUP_PLANS.life.price;
-  h += `<button class="btn pri block sup-cta" style="margin-top:14px" data-act="iapBuy" ${m.buying ? 'disabled' : ''}>${m.buying ? 'One moment…' : `Supporter for life · ${esc(price)} one time`}</button>
+  h += `<button class="btn pri block sup-cta" style="margin-top:14px" data-act="iapBuy" ${m.buying ? 'disabled' : ''}>${m.buying ? 'One moment…' : `Get BookIt Pro · ${esc(price)} one time`}</button>
     <button class="btn block" style="margin-top:8px" data-act="iapRestore" ${m.buying ? 'disabled' : ''}>Restore purchases</button>
-    <div class="tiny muted" style="text-align:center;margin-top:8px">One payment through your Apple ID. No renewals. Perks belong to this game account, so add your email in Community → Profile to keep them when you change phones.</div>`;
+    <div class="tiny muted" style="text-align:center;margin-top:8px">One payment through your Apple ID. No renewals. Pro belongs to this game account, so add your email in Community → Profile to keep them when you change phones.</div>`;
   return h;
 }
 let iapUser = '';
@@ -18221,7 +18294,7 @@ async function supAwait(okMsg, lateMsg) {
 function modalSupport(m) {
   setTimeout(commInit);
   const sp = supportLink(), host = sp ? new URL(sp.url).hostname.replace(/^www\./, '') : '';
-  let body = sbOn() && (!PLAY || isSup()) ? supporterHTML(m) : PLAY ? `<div class="help" style="text-align:center">${logoSVG('logo-art sm')}<p class="small muted">If you enjoy BookIt, here's how to help it grow.</p></div>` : `<div class="help" style="text-align:center">${logoSVG('logo-art sm')}<p class="small muted">BookIt is free to play. If you enjoy it, a small tip helps.</p></div>`;
+  let body = sbOn() && (!PLAY || hasPro()) ? supporterHTML(m) : PLAY ? `<div class="help" style="text-align:center">${logoSVG('logo-art sm')}<p class="small muted">If you enjoy BookIt, here's how to help it grow.</p></div>` : `<div class="help" style="text-align:center">${logoSVG('logo-art sm')}<p class="small muted">BookIt is free to play. If you enjoy it, a small tip helps.</p></div>`;
   // tip jar: a one-off, pay-what-you-like payment. It never unlocks anything, so it needs no account.
   if (!STORE) body += `<div class="sec">${ic('heart')} Tip jar</div><div class="card sup-tip">
     <div class="small" style="margin-bottom:10px">${sp?.note ? esc(sp.note) : 'Enjoying BookIt? Leave a one-off tip, any amount you like. Tips help with server bills and keep new features coming.'}</div>
@@ -18238,7 +18311,7 @@ function modalSupport(m) {
     <label class="f"><span>Message (optional)</span><input data-sup="note" maxlength="200" value="${esc(m.draft?.note ?? sp?.note ?? '')}" placeholder="Thanks for playing!"></label>
     <div class="tiny muted">Ko-fi, Buy Me a Coffee, Patreon, PayPal.me, Liberapay, GitHub Sponsors, Stripe and a few others work. Only you see this box.</div>
     <div class="row" style="gap:8px;margin-top:8px"><button class="btn pri" data-act="supSave">Save link</button>${COMM.support ? '<button class="btn bad" data-act="supClear">Turn off tips</button>' : ''}</div>`;
-  return modal(sbOn() && (!PLAY || isSup()) ? 'BookIt Supporter' : 'Support the game', body, '<button class="btn" data-act="closeModal">Close</button>');
+  return modal(sbOn() && (!PLAY || hasPro()) ? 'BookIt Pro' : 'Support the game', body, '<button class="btn" data-act="closeModal">Close</button>');
 }
 // owner only: reports and feedback from players
 // ---- owner only: anonymous play stats (Community → Inbox → Stats) ----
@@ -18597,6 +18670,7 @@ const CREATOR_ACTIONS = {
   rtMode(k) { UI.modal.mode = k; render(); },
   rtImport() {
     const m = UI.modal;
+    if ((m.parsed?.wrestlers?.length || 0) > PRO_IMPORT && !proGate('import')) return;
     const more = m.tewMore;
     if (m.mode === 'rival') {
       if (!rivRoom()) return toast(`A world can have up to ${RIV_CAP} rival companies.`);
@@ -18691,7 +18765,7 @@ const CREATOR_ACTIONS = {
   async iapBuy() {
     const m = UI.modal; if (!IOS || m?.type !== 'support' || m.buying) return;
     m.buying = true; render();
-    try { await iapReady(); await capCall('Purchases', 'purchaseStoreProduct', { product: await iapProduct() }); m.buying = false; return supAwait('Thank you! You\'re a BookIt Supporter. ⭐', 'Purchase complete. Your perks can take a minute. Check back here shortly.'); }
+    try { await iapReady(); await capCall('Purchases', 'purchaseStoreProduct', { product: await iapProduct() }); m.buying = false; return supAwait('Thank you! BookIt Pro is unlocked.', 'Purchase complete. Pro can take a minute to unlock. Check back here shortly.'); }
     catch (e) { if (!iapCancelled(e)) toast(e?.code === 'no_product' ? 'The App Store isn\'t answering right now. Try again soon.' : 'The purchase didn\'t go through. You were not charged.'); }
     if (UI.modal === m) { m.buying = false; render(); }
   },
@@ -18699,8 +18773,8 @@ const CREATOR_ACTIONS = {
     const m = UI.modal; if (!IOS || m?.type !== 'support' || m.buying) return;
     m.buying = true; render();
     try { await iapReady(); const r = await capCall('Purchases', 'restorePurchases'), act = r?.customerInfo?.entitlements?.active || {};
-      m.buying = false; if (Object.keys(act).length) return supAwait('Restored. You\'re a BookIt Supporter. ⭐', 'Restored. Your perks can take a minute. Check back here shortly.');
-      toast('No Supporter purchase found for this Apple ID.'); }
+      m.buying = false; if (Object.keys(act).length) return supAwait('Restored. BookIt Pro is unlocked.', 'Restored. Pro can take a minute to unlock. Check back here shortly.');
+      toast('No BookIt Pro purchase found for this Apple ID.'); }
     catch (e) { toast('Could not reach the App Store. Try again soon.'); }
     if (UI.modal === m) { m.buying = false; render(); }
   },
@@ -22214,6 +22288,7 @@ function wizFinish() {
 // runs one weekly show, so this is where more shows and a brand split get added. Nothing changes until the last step.
 function takeRivalStart(id) {
   const r = RV(id); if (!r || !SANDBOX()) return;
+  if (!proGate('take')) return;
   if ((G.cos || []).length + 1 >= MAX_COS) return toast(`A world can have up to ${MAX_COS} companies.`);
   liven(r);
   confirmBox(`Take over ${r.name}?`, `It becomes one of your companies: its roster, contracts, titles, teams, feuds and big events come with it, and you book its shows from now on. It stops running on its own, and it can't go back to the AI.`, 'Take over', () => {
@@ -22350,7 +22425,7 @@ function viewWizard() {
   }
   if (z.step === 'company') {
     return `<div class="app wz">${wizSteps('company')}
-      ${!z.add && !z.rtake && !z.world ? `<div class="f"><span>How many companies will you run?</span><div class="row" style="gap:10px;align-items:center" role="group" aria-label="Number of companies"><button class="btn" data-act="wzSet" data-f="count" data-id="${Math.max(1, (z.count || 1) - 1)}" aria-label="One fewer company" ${(z.count || 1) <= 1 ? 'disabled' : ''}>−</button><b style="min-width:2.2em;text-align:center;font-size:20px" aria-live="polite">${z.count || 1}</b><button class="btn" data-act="wzSet" data-f="count" data-id="${Math.min(MAX_COS, (z.count || 1) + 1)}" aria-label="One more company" ${(z.count || 1) >= MAX_COS ? 'disabled' : ''}>+</button><span class="tiny muted sp">Up to ${MAX_COS}</span></div>
+      ${!z.add && !z.rtake && !z.world ? `<div class="f"><span>How many companies will you run?</span><div class="row" style="gap:10px;align-items:center" role="group" aria-label="Number of companies"><button class="btn" data-act="wzSet" data-f="count" data-id="${Math.max(1, (z.count || 1) - 1)}" aria-label="One fewer company" ${(z.count || 1) <= 1 ? 'disabled' : ''}>−</button><b style="min-width:2.2em;text-align:center;font-size:20px" aria-live="polite">${z.count || 1}</b><button class="btn" data-act="wzSet" data-f="count" data-id="${Math.min(MAX_COS, (z.count || 1) + 1)}" aria-label="One more company" ${(z.count || 1) >= MAX_COS ? 'disabled' : ''}>+</button><span class="tiny muted sp">Up to ${MAX_COS}${proTag()}</span></div>
         <div class="tiny muted" style="margin-top:4px">${(z.count || 1) > 1 ? `They share one world and take turns on the calendar. You set them up one after another.${(z.count || 1) > 4 ? ' That\'s a lot of shows each week: set some to Auto-book so the week doesn\'t drag.' : ''}` : 'You can start more companies in the same world later, from Office → Setup.'}</div></div>` : ''}
       <div class="wz-k">Step 1 · ${z.rtake ? 'Its shows' : 'Your company'}</div><h2 class="wz-h">${z.rtake ? `Taking over ${esc(z.name)}` : 'Name your promotion'}</h2>
       <div class="wz-preview">${logo}<div><b>${esc(z.name || 'My Promotion')}</b><div class="small muted">${z.sp ? 'Specials only' : `${esc(z.show || 'Weekly show')} · ${DAYS[z.day]} nights`}</div></div></div>
@@ -22384,7 +22459,7 @@ function viewWizard() {
   if (z.step === 'budget') {
     return `<div class="app wz">${wizSteps('budget')}
       <div class="wz-k">Step ${z.take ? 1 : 2} · Sim settings</div><h2 class="wz-h">How do you want to run ${esc(z.name)}?</h2>
-      ${z.add ? `<p class="muted small" style="margin-top:0">This company joins ${esc(G.promo.name)}'s world and uses its rules and challenge level.</p>` : `<div class="list" style="margin-bottom:14px">${[['deep', '🧠 Deep sim', 'See every skill (psychology, selling, consistency, safety and more) and each wrestler\'s potential. Off: the simple six stats.'], ['money', '💰 Money', 'Payroll, tickets and TV deals. Off: unlimited budget.'], ['contracts', '📝 Contracts', 'Deals run out and wrestlers can leave. Off: everyone stays.'], ...(z.contracts ? [['shared', '💼 Non-exclusive contracts', 'Offer cheaper non-exclusive deals, whatever your company\'s size. Other companies can sign the same wrestlers too, and the first deal wins a double booking. Off: exclusive deals only.']] : []), ['persona', '💬 Personalities', 'Wrestlers text you, make demands and remember how you treat them. Off: they just do their job.'], ['sandbox', '🛠️ Sandbox', 'Build the whole world: edit every company, title and roster, and move anyone anywhere. Share it when it\'s ready. Switch it on or off any time.']].map(([k, l, d]) => { const lock = false; return `<button class="pick wz-opt ${z[k] ? 'sel' : ''}" data-act="wzRule" data-id="${k}" role="switch" aria-checked="${!!z[k]}" ${lock ? 'disabled aria-disabled="true" style="opacity:.5"' : ''}><span class="ck">${z[k] ? '✓' : ''}</span><div class="sp"><b>${l}</b> <span class="muted small">· ${z[k] ? 'On' : 'Off'}</span><div class="small muted">${d}${lock ? ' Turn on Deep sim to use this.' : ''}</div></div></button>`; }).join('')}</div>
+      ${z.add ? `<p class="muted small" style="margin-top:0">This company joins ${esc(G.promo.name)}'s world and uses its rules and challenge level.</p>` : `<div class="list" style="margin-bottom:14px">${[['deep', '🧠 Deep sim', 'See every skill (psychology, selling, consistency, safety and more) and each wrestler\'s potential. Off: the simple six stats.'], ['money', '💰 Money', 'Payroll, tickets and TV deals. Off: unlimited budget.'], ['contracts', '📝 Contracts', 'Deals run out and wrestlers can leave. Off: everyone stays.'], ...(z.contracts ? [['shared', '💼 Non-exclusive contracts', 'Offer cheaper non-exclusive deals, whatever your company\'s size. Other companies can sign the same wrestlers too, and the first deal wins a double booking. Off: exclusive deals only.']] : []), ['persona', '💬 Personalities', 'Wrestlers text you, make demands and remember how you treat them. Off: they just do their job.'], ['sandbox', '🛠️ Sandbox' + proTag(), 'Build the whole world: edit every company, title and roster, and move anyone anywhere. Share it when it\'s ready. Switch it on or off any time.']].map(([k, l, d]) => { const lock = false; return `<button class="pick wz-opt ${z[k] ? 'sel' : ''}" data-act="wzRule" data-id="${k}" role="switch" aria-checked="${!!z[k]}" ${lock ? 'disabled aria-disabled="true" style="opacity:.5"' : ''}><span class="ck">${z[k] ? '✓' : ''}</span><div class="sp"><b>${l}</b> <span class="muted small">· ${z[k] ? 'On' : 'Off'}</span><div class="small muted">${d}${lock ? ' Turn on Deep sim to use this.' : ''}</div></div></button>`; }).join('')}</div>
       ${z.world ? '' : `<div class="sec">Rival companies</div>
       <div class="seg-ctl" style="margin-bottom:6px">${[2, 3, 4, 5, 6].map(n => `<button class="${(z.rivN || 4) === n ? 'on' : ''}" data-act="wzSet" data-f="rivN" data-id="${n}">${n}</button>`).join('')}</div>
       <p class="muted tiny" style="margin:0 0 14px">How many AI companies share your world at the start. More open and close over time. Edit any of them in Office → Companies.</p>`}
@@ -22783,14 +22858,14 @@ const WIZ_ACTIONS = {
     z.story = ch ? { a: ch.id, b: id, ti, title: 'Road to the Gold', on: true } : null;
     render(); },
   wzGo(step) { if (step === 'budget') PLAYLOG.mile('name'); UI.wiz.step = step; render(); pageTop(); },
-  wzRule(k) { const z = UI.wiz; z[k] = !z[k]; render(); }, // money and contracts no longer hang off Deep sim
+  wzRule(k) { const z = UI.wiz; if (k === 'sandbox' && !z[k] && !proGate('sandbox')) return; z[k] = !z[k]; render(); }, // money and contracts no longer hang off Deep sim
   wzCol(v) { const [i, c] = String(v).split('|'), z = UI.wiz, n = +i; if (!z || !safeColor(c)) return; if (n < 0) z.showCol = c; else if (z.extra?.[n]) z.extra[n].col = c; render(); },
   wzXDay(v) { const [i, k] = String(v).split(':').map(Number), x = UI.wiz.extra?.[i]; if (x) { x.day = clamp(k || 0, 0, 6); render(); } },
   wzAddShow() { const z = UI.wiz; z.extra ||= []; if (z.extra.length >= MAX_SHOWS - 1) return; const used = new Set([z.day, ...z.extra.map(x => x.day)]); const day = [4, 3, 2, 5, 1, 6].map(k => (z.day + k) % 7).find(d => !used.has(d)) ?? (z.day + 4) % 7; z.extra.push({ name: '', day }); render(); },
   wzDelShow(i) { const z = UI.wiz; z.extra = (z.extra || []).filter((_, k) => k !== +i); if (!z.extra.length) z.split = false; render(); },
   wzPpvIdeas() { if (UI.wiz.mode === 'month') { UI.wiz.months = BIG_EVENTS.slice(0, 12); if (!Object.values(UI.wiz.sig || {}).some(Boolean)) UI.wiz.sig = { [BIG_EVENTS[0]]: 'mt:Rumble' }; return render(); }
     const l = shuffle(BIG_EVENTS).slice(0, 12); UI.wiz.ppv = l.join('\n'); if (!Object.values(UI.wiz.sig || {}).some(Boolean)) UI.wiz.sig = { [l[0]]: 'mt:Rumble' }; render(); },
-  wzSet(v, el) { const f = el.dataset.f; UI.wiz[f] = f === 'day' || f === 'every' || f === 'count' || f === 'rivN' ? +v : v; if (f === 'color') applyBrand(v); render(); },
+  wzSet(v, el) { const f = el.dataset.f; if (f === 'count' && +v > 1 && !proGate('cos')) return; UI.wiz[f] = f === 'day' || f === 'every' || f === 'count' || f === 'rivN' ? +v : v; if (f === 'color') applyBrand(v); render(); },
   wzBack() { UI.wiz = null; applyBrand(''); render(); },
   wzTew() { const z = UI.wiz; z.step = 'tew'; z.tew = null; TEWA = null; TEWPICS = null; PLAYLOG.mile('setup'); render(); pageTop(); A.tewOpen(); },
   wzTewOut() { const z = UI.wiz; if (z.tew && !z.tew.busy) { z.tew = null; TEWA = null; TEWPICS = null; render(); return; } z.tew = null; TEWA = null; TEWPICS = null; z.step = 'welcome'; render(); pageTop(); },
@@ -23063,7 +23138,7 @@ document.addEventListener('change', e => {
     else if (k === 'cNotes') { UI.modal.notes = el.checked; }
     else if (k === 'cMine') { UI.modal.mine = el.checked; render(); }
     else if (k === 'deaths') { if (el.checked) delete G.settings.deaths; else G.settings.deaths = false; commit(el.checked ? 'Sudden passings can happen (extremely rare).' : 'Sudden passings are off.'); }
-    else if (k === 'sandbox') { G.settings.sandbox = el.checked; commit(el.checked ? 'Sandbox on. Build your world in Office → Companies.' : 'Sandbox off.'); }
+    else if (k === 'sandbox') { if (el.checked && !proGate('sandbox')) { el.checked = false; return; } G.settings.sandbox = el.checked; commit(el.checked ? 'Sandbox on. Build your world in Office → Companies.' : 'Sandbox off.'); }
     else if (k === 'contracts') {
       G.settings.contracts = el.checked;
       // deals were frozen while contracts were off; give anyone with almost nothing left a fresh runway
@@ -23354,7 +23429,7 @@ const MUSIC = (() => {
 document.addEventListener('visibilitychange', () => MUSIC.sync());
 
 // ---------- crash safety ----------
-const VERSION = '1.9.172';
+const VERSION = '1.9.173';
 const SUBREDDIT = 'https://www.reddit.com/r/BookItSim/'; // the player community on Reddit
 const subBtn = (cls = 'btn block') => `<a class="${cls}" href="${SUBREDDIT}" target="_blank" rel="noopener noreferrer" data-act="subreddit">${ic('message')} Join r/BookItSim on Reddit</a>`;
 const WHATS_NEW = [
@@ -23696,6 +23771,7 @@ if (cur) G = cur;
 UI.bootLoad = !safeBoot && !cur && isStub(ls.get(KEY(meta.slot)));
 // no game yet: the home screen, where a new player can jump into a community save or start a company
 // returning players see what changed once per version
+try { proFounder(); } catch (e) {}
 try { const hadGame = [1, 2, 3].some(n => slotInfo(n)); if (meta.seen !== VERSION) { if (hadGame && G && !UI.modal) UI.modal = { type: 'whatsnew' }; meta.seen = VERSION; ls.set(META, JSON.stringify(meta)); } } catch (e) {}
 try { const d = takeDraft(); if (d) { UI.modal = d; toast(`Your unsaved changes to ${d.draft.name || 'a wrestler'} are back. Tap Save to keep them.`); } } catch (e) {}
 try { render(); } catch (e) { crash(e && e.message); }

@@ -16,6 +16,22 @@ How it works: the game opens a Stripe Payment Link with the player's account id.
 `stripe-webhook` edge function, which records them in `public.supporters`. The database rules in `setup.sql`
 enforce the perks, so nobody can unlock them by editing the game.
 
+## BookIt Pro (v1.9.173)
+
+BookIt Pro replaces the Supporter plans: one payment of $7.99 (founders price, later $9.99) unlocks the whole game. Free is a full one-company game. Pro adds up to 10 companies in a world, all of Story Mode, Sandbox, big imports and bulk editing, and the server perks Supporter had. Any active supporters row counts as Pro.
+
+Nothing is locked until `PRO_START` in index.html is set. While it is empty, every player who has a save becomes a **Founding Booker** and keeps Pro free for life.
+
+1. **Run the SQL.** Copy the last section of `setup.sql` ("BookIt Pro and Founding Bookers") into Supabase → SQL Editor and run it. It adds `app_config`, `claim_founder()` and `founder_ids()`.
+2. **Make the Pro link.** Follow "Supporter for life" below, but name the product "BookIt Pro" and price it $7.99 one-off. Send Claude the buy.stripe.com link for `SUP_LIVE.life`. Until it's in, the Pro page says "opens soon".
+3. **Existing Supporters get Pro for life.** In Stripe, cancel each monthly or yearly subscription (Customers → the customer → Cancel subscription, immediately, no refund needed). Then run this in the SQL Editor:
+   `update public.supporters set status = 'active', plan = 'life', period_end = '2999-01-01', stripe_sub = '' where plan in ('month', 'year');`
+   Do it in that order: cancelling sends a webhook that would mark the row cancelled. Archive the monthly and yearly Payment Links.
+4. **Announce Pro, two weeks ahead.** Pick the start day. Put it in `PRO_START` in index.html (Claude can do this) and in Table Editor → `app_config` → `pro_start` (same `YYYY-MM-DD`). The game then shows "BookIt Pro starts on ..." on the start screen, and everyone who starts a game before then is a Founding Booker.
+5. **Later, the full price.** After the founders period, change the Stripe price to $9.99 and ask Claude to set `PRO_PRICE` to `$9.99`. In the iPhone app, the product id stays `bookit_supporter_life`; set its price in App Store Connect.
+
+The Google Play app locks nothing until Play Billing is added, because it has no way to buy Pro.
+
 ## What Anthony sets up (only you can do these)
 
 Do it all in Stripe's **Test mode** first, then repeat in live mode.

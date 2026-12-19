@@ -321,3 +321,44 @@ begin
 end $$;
 revoke all on function public.delete_my_account() from public, anon;
 grant execute on function public.delete_my_account() to authenticated;
+
+-- BookIt Pro and Founding Bookers (added in v1.9.173, safe to run again).
+-- Pro is a one-time unlock. A supporters row with status 'active' means Pro, whatever its plan. Founding Bookers are
+-- players who started a game before Pro began: they get a row with plan 'founder' that never expires.
+-- pro_start is the day Pro begins (the same date as PRO_START in index.html). Leave it empty until you announce Pro;
+-- until then every player who claims becomes a Founding Booker. Change it in Table Editor → app_config.
+create table if not exists public.app_config (k text primary key, v text not null default '');
+alter table public.app_config enable row level security;
+revoke all on public.app_config from anon, authenticated;
+insert into public.app_config (k, v) values ('pro_start', '') on conflict (k) do nothing;
+
+-- The game calls this for a player whose device says they played before Pro began. It's allowed before pro_start,
+-- and afterwards for accounts made before pro_start (a guest account counts), so a Founding Booker who signs in on
+-- a new device later still gets it. It never touches a row that already exists (a paid plan stays as it is).
+create or replace function public.claim_founder() returns boolean
+language plpgsql security definer set search_path = ''
+as $$
+declare me uuid := auth.uid(); t0 text; cut timestamptz; made timestamptz;
+begin
+  if me is null then return false; end if;
+  select v into t0 from public.app_config where k = 'pro_start';
+  if coalesce(t0, '') <> '' then
+    cut := t0::date::timestamptz;
+    select created_at into made from auth.users where id = me;
+    if now() >= cut and (made is null or made >= cut) then return false; end if;
+  end if;
+  insert into public.supporters (uid, status, plan, period_end) values (me, 'active', 'founder', '2999-01-01')
+    on conflict (uid) do nothing;
+  return true;
+end $$;
+revoke all on function public.claim_founder() from public, anon;
+grant execute on function public.claim_founder() to authenticated;
+
+-- Founding Booker badge: ids of Founding Bookers who have a Community space (those ids are already public).
+create or replace function public.founder_ids() returns setof text
+language sql stable security definer set search_path = ''
+as $$ select s.uid::text from public.supporters s
+  where s.plan = 'founder' and s.status = 'active'
+  and exists (select 1 from public.docs d where d.col = 'creations' and d.id = s.uid::text) limit 5000 $$;
+revoke all on function public.founder_ids() from public;
+grant execute on function public.founder_ids() to anon, authenticated;
