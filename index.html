@@ -3750,6 +3750,21 @@ function shotsAfterMatch(seg, res, before, notes) {
   }
 }
 
+// a #1 contender match: beat the champion without the title on the line and you're next in line, with a story to go with it
+function ctdAfterMatch(seg, res, notes) {
+  const t = !seg.title && seg.ctd && G.titles.find(x => x.id === seg.ctd); if (!t || !t.holder.length || !res.winners.length) return;
+  const ch = t.holder.filter(h => segPeople(seg).includes(h)); if (!ch.length) return;
+  if (ch.some(h => res.winners.includes(h))) { ch.map(W).filter(Boolean).forEach(w => { w.momentum = clamp(w.momentum + 3, -50, 50); addPop(w, 0.5); }); notes.push(`${ch.map(nameOf).join(' & ')} shut down the challenge and stay${ch.length > 1 ? '' : 's'} on top of the ${t.short} division`); return; }
+  const ids = res.winners.filter(id => W(id) && !t.holder.includes(id)).slice(0, tsz(t)); if (!ids.length) return;
+  t.contenders = [...new Set([...ids, ...(t.contenders || [])])].slice(0, 3);
+  ids.map(W).forEach(w => { w.momentum = clamp(w.momentum + 4, -50, 50); addPop(w, 1); w.morale = clamp(w.morale + 4, 0, 100); });
+  const who = ids.map(nameOf).join(' & '), st = storyBetween(ids, t.holder);
+  if (st) { st.heat = clamp(st.heat + 15, 0, 100); st.titleId ||= t.id; st._touched = G.week; (st.log ||= []).push({ wk: G.week, text: `${who} pinned the champion and earned a title shot.` }); notes.push(`🎟️ ${who} ${ids.length > 1 ? 'are' : 'is'} the new #1 contender${ids.length > 1 ? 's' : ''} for the ${t.short} title. ${st.title} +15 heat`); }
+  else { const ns = startStory(ids, t.holder.slice(), 50, `${who} beat the champion and earned a shot at the ${t.name}.`, { type: 'Title Chase', titleId: t.id, title: `${lnOf(ids)} vs ${lnOf(t.holder)}: ${t.short} title` });
+    notes.push(`🎟️ ${who} ${ids.length > 1 ? 'are' : 'is'} the new #1 contender${ids.length > 1 ? 's' : ''} for the ${t.short} title${ns ? '. A title chase begins' : ''}`); }
+  news(`🎟️ ${who} beat ${t.holder.map(nameOf).join(' & ')} and ${ids.length > 1 ? 'are' : 'is'} now #1 contender${ids.length > 1 ? 's' : ''} for the ${t.name}.`, 'title');
+}
+
 // ---------- title lineage: every reign, how long it lasted, how many defenses ----------
 function ensureReigns(t) {
   if (!Array.isArray(t.reigns)) t.reigns = t.holder.length ? [{ rh: t.holder.slice(), nm: t.holder.map(nameOf).join(' & '), from: t.since || 1, to: 0, d: 0 }] : [];
@@ -5599,6 +5614,7 @@ function applySegment(seg, res, ctx) {
   }
   if (seg.kind === 'match') {
     shotsAfterMatch(seg, res, res.hb, notes);
+    ctdAfterMatch(seg, res, notes);
     // run-ins: the helper gets heat on the loser, and a new feud can start
     const ri = res.ri && W(res.ri.id);
     if (ri && res.losers.length) {
@@ -12037,7 +12053,7 @@ function viewHome() {
 // ---------- book ----------
 function segTitle(s) {
   const T = s.tid && TN(s.tid); if (T && s.kind === 'match') return `🏆 ${esc(T.name)} · ${roundName(T, s.tr)}`;
-  if (s.kind === 'match') { const t = s.title && G.titles.find(x => x.id === s.title); return `${t ? '🏆 ' + esc(t.short) + ' title · ' : ''}${isFFA(s) ? entrants(s).length + '-person ' : ''}${elimOn(s) ? 'Elimination ' : ''}${esc(s.mtype)}${s.stip !== 'Standard' ? ' · ' + esc(s.stip) : ''}`; }
+  if (s.kind === 'match') { const t = s.title && G.titles.find(x => x.id === s.title); const ct = !t && s.ctd && G.titles.find(x => x.id === s.ctd); return `${t ? '🏆 ' + esc(t.short) + ' title · ' : ct ? '🎟️ #1 contender (' + esc(ct.short) + ') · ' : ''}${isFFA(s) ? entrants(s).length + '-person ' : ''}${elimOn(s) ? 'Elimination ' : ''}${esc(s.mtype)}${s.stip !== 'Standard' ? ' · ' + esc(s.stip) : ''}`; }
   if (s.kind === 'promo') return '🎤 ' + esc(s.ptype);
   return '🎬 ' + esc(s.atype);
 }
@@ -13501,6 +13517,15 @@ function pinEditor(s) {
   const owed = win.find(pinPromised), hog = !owed && win.map(W).map(w => { const t = teamOf(win); return t && pinHog(t, w) ? w : null; }).find(Boolean);
   return a + b + `<div class="tiny muted" style="margin:-6px 0 12px">${owed ? `You promised ${esc(nameOf(owed))} the next pin. ` : hog ? `${esc(hog.name)} hasn't scored a pin for the team lately. ` : ''}${pw.a && W(s.scorer) && win.includes(s.scorer) ? 'Scoring the fall gives a little extra momentum. ' : ''}${pw.b ? 'The one who takes the fall carries the loss. Their partners lose less. Sim protects your bigger stars.' : ''}</div>`;
 }
+// title stakes: when a champion is in the match, pick what the match is for right under the names
+// seg.title = title match, seg.ctd = a contendership match (beat the champion, become #1 contender), neither = non-title
+const stakeTitles = (s, mt) => s.kind !== 'match' || mt.ffa ? [] : G.titles.filter(t => t.holder.length && titleFits(t, mt) && (titleOn(t) || s.title === t.id || s.ctd === t.id) && (!t.big || isBig(UI.selWeek ?? G.week) || s.title === t.id) && t.holder.some(h => s.sides.flat().includes(h)));
+function stakeEditor(s, mt) {
+  return stakeTitles(s, mt).map(t => { const k = s.title === t.id ? 't' : s.ctd === t.id ? 'c' : 'n', ch = esc(t.holder.map(shortOf).join(' & '));
+    const opts = [['t', ic('crown') + ' Title match'], ['n', 'Non-title'], ['c', ic('ticket') + ' #1 contender']];
+    return `<div class="side stake" style="border-style:solid;border-color:var(--accent)"><div class="lbl">${ic('crown')} ${esc(t.name)}</div><div class="seg-ctl" role="group" aria-label="What is on the line for the ${esc(t.name)}">${opts.map(([v, l]) => `<button class="${k === v ? 'on' : ''}" aria-pressed="${k === v}" data-act="segStake" data-id="${t.id}:${v}">${l}</button>`).join('')}</div>
+      <div class="tiny muted" style="margin-top:6px">${k === 't' ? `${ch} put${t.holder.length > 1 ? '' : 's'} the title on the line.` : k === 'c' ? `Beat ${ch} and become #1 contender. A feud with the champion starts, or heats up if there is one. The title doesn't change hands.` : `${ch} ${t.holder.length > 1 ? 'are' : 'is'} in this match, but the title isn't on the line.`}</div></div>`; }).join('');
+}
 function modalSeg(m) {
   const s = m.draft;
   let body = '';
@@ -13523,6 +13548,7 @@ function modalSeg(m) {
     } else {
       body += s.sides.map((side, i) => `<div class="side"><div class="lbl">${mt.sizes ? (sideSize(mt, i) > 1 ? 'Team of ' + sideSize(mt, i) : 'On their own') : mt.size > 1 ? 'Team ' + (i + 1) : 'Side ' + (i + 1)}${s.winner === i ? '<span class="tag good">Winner</span>' : ''}</div>${chipsFor(side, 'side' + i, sideSize(mt, i))}</div>`).join('');
     }
+    if (!mt.ffa) body += stakeEditor(s, mt);
     if (!mt.ffa && s.sides.flat().length) { const cs = corners(s);
       body += `<div class="side"><div class="lbl">${ic('briefcase')} At ringside</div>${s.sides.map((sd, i) => { const c = cs[i];
         return `<div class="small muted" style="margin:${i ? 12 : 2}px 0 6px">With ${sd.length ? esc(sd.map(shortOf).join(' & ')) : 'side ' + (i + 1)}</div><div class="chips">${c ? `<span class="chip">${nm(c.m.id)}<button data-act="cornerDel" data-id="${i}" aria-label="Remove ${esc(c.m.name)} from ringside">✕</button></span>` : `<button class="chip add" data-act="pickFor" data-f="corner${i}">+ Choose</button>`}</div>${c ? `<div class="seg-ctl" style="margin-top:8px" role="group" aria-label="What ${esc(c.m.name)} does"><button class="${c.plan === 'cheer' ? 'on' : ''}" aria-pressed="${c.plan === 'cheer'}" data-act="cornerPlan" data-id="${i}:cheer">${ic('megaphone')} Cheer on</button><button class="${c.plan === 'involve' ? 'on' : ''}" aria-pressed="${c.plan === 'involve'}" data-act="cornerPlan" data-id="${i}:involve">${ic('heel')} Get involved</button></div>` : ''}`; }).join('')}<div class="tiny muted" style="margin-top:8px">Managers keep feuds hot and help teams bond. Getting involved helps their side win, but the ref may throw them out.</div>${(() => { const ms = ringMates(s), off = s.sides.map((sd, i) => sd.length === 1 && Array.isArray(s.nomate) && s.nomate[i] && soloTeam(sd[0]) ? i : -1).filter(i => i >= 0);
@@ -15048,6 +15074,10 @@ const A = {
     const ts = G.titles.filter(t => titleFits(t, MT(d.mtype))), inM = d.sides.flat(), t = ts.find(x => !x.holder.some(h => inM.includes(h)) && x.id !== d.title) || ts[0];
     if (t) d.shot = { titleId: t.id, use: 'event', wk: bigsAfter(UI.selWeek ?? G.week, 1)[0] || 0 }; render(); },
   segShotUse(v) { const d = UI.modal.draft; if (!d.shot) return; d.shot.use = v === 'any' ? 'any' : 'event'; if (d.shot.use === 'event' && !bigWk(+d.shot.wk)) d.shot.wk = bigsAfter(UI.selWeek ?? G.week, 1)[0] || 0; render(); },
+  segStake(v) { const d = UI.modal.draft, [tid, k] = String(v).split(':'); if (!G.titles.some(t => t.id === tid)) return;
+    if (k === 't') { d.title = tid; if (d.ctd) delete d.ctd; }
+    else { if (d.title === tid) d.title = null; if (k === 'c') d.ctd = tid; else if (d.ctd === tid) delete d.ctd; }
+    render(); },
   segCash(v) { const d = UI.modal.draft, [tid, k] = String(v).split(':'); d.cash = k === 'n' || !G.titles.some(t => t.id === tid) ? null : { titleId: tid, o: k === 'w' ? 1 : k === 'f' ? 0 : -1 }; render(); },
   autoFill,
   clearCard() { confirmBox('Clear the card?', 'Remove every segment booked for ' + showName(UI.selWeek) + '.', 'Clear', () => { setBK([]); commit(); }, true); },
@@ -17827,7 +17857,7 @@ function fixCustomMatch(c) {
 function scrubGame(raw) {
   const ENUMS = { align: ['face', 'heel'], style: STYLES, division: DIVISIONS, kind: ['match', 'promo', 'angle', 'trios'], finish: [...Object.keys(FINISHES), ...Object.keys(OLD_FIN)], ptype: Object.keys(PROMO_TYPES), atype: Object.keys(ANGLE_TYPES), topic: Object.keys(PROMO_TOPICS), tone: Object.keys(PROMO_TONES), loc: Object.keys(SEG_PLACES), span: Object.keys(SEG_LENS), outro: Object.keys(SEG_ENDS) };
   const idMap = new Map(), fixId = v => { v = String(v); if (SAFE_ID.test(v)) return v; if (!idMap.has(v)) idMap.set(v, uid()); return idMap.get(v); };
-  const ID_KEYS = /^(id|wid|sid|scorer|pinned|pins|titleId|holder|a|b|who|target|sides|winners|contenders|ids|champId|rival|members|ents|pair|adv|tid|won|rh|tms|leader|runin|turn|manager|corner|coId|brand|bid|showId|loan|cutBy|inter|ans|lostTitle)$/;
+  const ID_KEYS = /^(id|wid|sid|scorer|pinned|pins|titleId|holder|a|b|who|target|sides|winners|contenders|ids|champId|rival|members|ents|pair|adv|tid|won|rh|tms|leader|runin|turn|manager|corner|coId|brand|bid|showId|loan|cutBy|inter|ans|lostTitle|ctd)$/;
   let budget = 4000000; // values, not characters: a 2,000-wrestler save with years of history needs well over a million
   // a few short keys are ids or numbers almost everywhere but text inside these objects (by the key that holds them):
   // a storyline's own promo lines {a, b}, Dirt Sheet reviews and takes {h, b}, a storyline's one-line summary,
@@ -22990,7 +23020,7 @@ document.addEventListener('change', e => {
       else { if (sizeFam(d.mtype)?.base === v) return; if (gmMT(d.stip)) { d.stip = 'Standard'; d.finish = finOf(d); } const f = sizeFam(d.mtype); setSegMT(d, (f && WAY_SIZES[v]?.[f.n]) || v); } }
     else if (k === 'n') { const mt = MT(d.mtype); d.n = clamp(Math.round(+el.value || mt.def), mt.min || 3, mt.max || 40); d.sides = d.sides.slice(0, d.n); if (d.winner >= d.sides.length) d.winner = -1; }
     else if (k === 'winner') d.winner = +el.value;
-    else if (k === 'title') d.title = el.value || null;
+    else if (k === 'title') { d.title = el.value || null; if (d.title && d.ctd === d.title) delete d.ctd; }
     else if (k === 'prz') d.prz = el.value || null;
     else if (k === 'shotT') { if (d.shot) d.shot.titleId = el.value; }
     else if (k === 'shotWk') { if (d.shot) d.shot.wk = +el.value || 0; }
@@ -23354,10 +23384,11 @@ const MUSIC = (() => {
 document.addEventListener('visibilitychange', () => MUSIC.sync());
 
 // ---------- crash safety ----------
-const VERSION = '1.9.173';
+const VERSION = '1.9.174';
 const SUBREDDIT = 'https://www.reddit.com/r/BookItSim/'; // the player community on Reddit
 const subBtn = (cls = 'btn block') => `<a class="${cls}" href="${SUBREDDIT}" target="_blank" rel="noopener noreferrer" data-act="subreddit">${ic('message')} Join r/BookItSim on Reddit</a>`;
 const WHATS_NEW = [
+  ['🎟️ Title stakes when a champion is booked', 'Add a champion to a match and a row appears right under the names: Title match, Non-title or #1 contender. No more scrolling to the bottom to put the belt on the line. Beat the champion in a #1 contender match and you become the top contender, with a title chase feud started (or an existing feud with the champion heated up).'],
   ['📸 Share your big moments', 'A new champion, a match rated 90 or more, or a great show now gets a poster you can share in one tap: on the final rating screen and in the full results. Photos and pixel wrestlers both work, and the poster carries a small BookIt link at the bottom.'],
   ['🔗 Share links for Community uploads', 'Every world, roster, save and wrestler in Community has a Share button. The link opens BookIt with that upload on screen, ready to play or add to a game.'],
   ['💰 Show money on the match card', 'Every card now shows what the show should bring in and cost before you ring the bell: tickets, TV, PPV and merch, then pay, per-appearance fees, production and staff, with a projected profit or loss and your bank after the show. Indies see each star\'s fee too. Tap the line to fold it away.'],
