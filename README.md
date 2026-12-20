@@ -39,6 +39,10 @@ The shipped game has fictional names only. The fan-made AEW roster lives on the 
 |---|---|
 | `index.html` | The whole game: one file, no libraries, about 2 MB (about 650 KB gzipped). |
 | `tests/new-player.js` | New-player check. Plays a brand-new game (draft path and Skip setup) for 5 weeks on a phone-sized screen and fails on any crash. Run it before every release: `python3 -m http.server 8080`, then `node tests/new-player.js` (needs Playwright). |
+| `tests/css-clash.js` | Style clash check. Fails when one class name is given two different layouts in the stylesheet, the way a new feature reusing `.mrow` squashed the match card in v1.9.172. Run: `node tests/css-clash.js`. |
+| `tests/phone-layout.js` | Phone layout check. Opens Shows (both card orders), Roster, Stories, Office and Notes at iPhone width, fails if anything spills off the screen or match rows stop stacking, and saves screenshots to `tests/shots/`. Run: `python3 -m http.server 8080`, then `node tests/phone-layout.js`. |
+
+All three run on every pull request (`.github/workflows/checks.yml`). Don't merge a PR while they are red.
 | `manifest.webmanifest`, `sw.js` | Make it installable and playable offline. |
 | `icons/` | App icons. |
 

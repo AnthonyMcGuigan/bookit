@@ -1,0 +1,37 @@
+# Release guardrails: run on every pull request and every push to main.
+# A red check means the change broke the game's layout or a new player's first weeks.
+name: Checks
+on:
+  pull_request:
+  push:
+    branches: [main]
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Style clash check
+        run: node tests/css-clash.js
+      - name: Install Playwright
+        run: |
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+      - name: Start the game
+        run: python3 -m http.server 8080 >/dev/null 2>&1 &
+      - name: Phone layout check
+        run: node tests/phone-layout.js
+      - name: New-player check
+        run: WEEKS=3 node tests/new-player.js
+      - name: Keep the screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: phone-screens
+          path: |
+            tests/shots/
+            tests/fail-*.png
+          if-no-files-found: ignore
