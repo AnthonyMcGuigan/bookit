@@ -2415,7 +2415,7 @@ function tewBrands(pk) {
 }
 // a TEW company's big events become the 12-month calendar (an empty month is TV only)
 function tewEvents(months) {
-  G.settings.bigMode = 'month'; G.bigMonths = cleanMonths(months); G.bigEvents = monthNames(G.bigMonths); G.ppvSig = (G.ppvSig || []).filter(x => G.bigEvents.includes(x.name)); G.future = {};
+  G.settings.bigMode = 'month'; G.bigMonths = cleanMonths(months); G.bigYears = {}; G.bigEvents = monthNames(G.bigMonths); G.ppvSig = (G.ppvSig || []).filter(x => G.bigEvents.includes(x.name)); G.future = {};
   news(`${ic('calendar')} The calendar now runs ${G.bigEvents.length} big events from the mod: ${G.bigEvents.join(', ')}. Change them in Office → Setup.`, 'office');
   return `${G.bigEvents.length} big events added to the calendar.`;
 }
@@ -2676,7 +2676,7 @@ function migrate(g) {
   if (g.settings.less === undefined) g.settings.less = meta.less && typeof meta.less === 'object' && !Array.isArray(meta.less) ? { ...meta.less } : {};
   else if (!g.settings.less || typeof g.settings.less !== 'object' || Array.isArray(g.settings.less)) g.settings.less = {};
   g.settings.injuries ??= true; g.settings.finances ??= true; g.settings.contracts ??= true; g.settings.organic ??= true; g.settings.bigEvery = [3, 4, 5, 6, 8].includes(+g.settings.bigEvery) ? +g.settings.bigEvery : 4;
-  g.settings.bigMode = g.settings.bigMode === 'month' ? 'month' : 'weeks'; g.settings.bigWkd = bigWkdOf(g.settings); g.settings.goHome = g.settings.goHome !== false; g.settings.ahead = [8, 16, 26].includes(+g.settings.ahead) ? +g.settings.ahead : 16; if (g.settings.bigDay != null && +g.settings.bigDay !== 5) g.settings.bigDay = 6; g.bigMonths = cleanMonths(g.bigMonths);
+  g.settings.bigMode = g.settings.bigMode === 'month' ? 'month' : 'weeks'; g.settings.bigWkd = bigWkdOf(g.settings); g.settings.goHome = g.settings.goHome !== false; g.settings.ahead = [8, 16, 26].includes(+g.settings.ahead) ? +g.settings.ahead : 16; if (g.settings.bigDay != null && +g.settings.bigDay !== 5) g.settings.bigDay = 6; g.bigMonths = cleanMonths(g.bigMonths); g.bigYears = cleanYears(g.bigYears);
   // an empty list is allowed: a company whose booker named no big events gets plain numbered ones
   if (!Array.isArray(g.bigEvents)) g.bigEvents = BIG_EVENTS.slice();
   g.customMatch = fixCustomMatch(g.customMatch); if (!Array.isArray(g.ppvSig)) g.ppvSig = [];
@@ -2882,7 +2882,17 @@ const ppvList = v => String(v || '').split('\n').map(x => x.trim().replace(/[<>`
 // big events run every few weeks, or by month: a named event on the last show of a month (an empty month is TV only)
 const cleanMonths = a => Array.from({ length: 12 }, (_, i) => ppvList(Array.isArray(a) ? a[i] : '')[0] || '');
 const monthNames = a => [...new Set((a || []).filter(Boolean))];
-const byMonth = () => G.settings.bigMode === 'month' && (G.bigMonths || []).some(Boolean);
+// a calendar per year: c.bigYears = { n: 12 names } is the calendar from year n on (n = 2, 3...), until a later year has its own.
+// The years before the first one use c.bigMonths. Keys are year numbers (1 = the first year), so a starting year only relabels them.
+const YR_MAX = 100;
+const cleanYears = o => { const out = {}; if (o && typeof o === 'object' && !Array.isArray(o)) for (const k of Object.keys(o)) { const n = Math.round(+k); if (n >= 2 && n <= YR_MAX && Array.isArray(o[k])) out[n] = cleanMonths(o[k]); } return out; };
+const yrsOf = c => Object.keys(c?.bigYears || {}).map(Number).filter(n => n >= 2).sort((a, b) => a - b);
+const yrFrom = (c, n) => { let f = 1; for (const y of yrsOf(c)) if (y <= n) f = y; return f; }; // whose calendar year n uses
+const monthsIn = (c, n) => { const f = yrFrom(c, n); return (f > 1 ? c.bigYears[f] : c?.bigMonths) || []; };
+const allMonths = c => [c?.bigMonths || [], ...yrsOf(c).map(y => c.bigYears[y])];
+const bigNamesAll = c => monthNames(allMonths(c).flat());
+const mkYr = k => Math.floor(k / 12) - 2026; // the year number a month key falls in
+const byMonth = () => monthMode(G, G.settings);
 // ---------- big events: their own night on the weekend ----------
 // A big event is its own show (id EV) on Saturday or Sunday. The weekly shows still air that week as the go-home shows.
 // The company books it like another show: its card and booked-ahead weeks live in G.bigShow while another show is open.
@@ -2892,18 +2902,18 @@ const evOf = c => (c.bigShow && typeof c.bigShow === 'object' ? c.bigShow : (c.b
 const bigDayOf = st => +st?.bigDay === 5 ? 5 : 6;
 const bigDay = () => bigDayOf(G?.settings);
 const mkAt = (wk, day) => { const d = new Date(BASE() + ((wk - 1) * 7 + day) * 864e5); return d.getUTCFullYear() * 12 + d.getUTCMonth(); };
-const monthMode = (months, st) => st?.bigMode === 'month' && (months || []).some(Boolean);
+const monthMode = (c, st) => st?.bigMode === 'month' && allMonths(c).some(m => m.some(Boolean));
 // by month: the last weekend of a named month; otherwise every few weeks
 // Menu → Settings → Calendar: which weekend of the month (first, middle = the 15th to 21st, or last), go-home shows on big event weeks, and how far ahead you can book
 const bigWkdOf = st => st?.bigWkd === 'first' || st?.bigWkd === 'mid' ? st.bigWkd : 'last';
 const goHomeOn = (st = G?.settings) => st?.goHome !== false;
 const AHEAD = () => [8, 16, 26].includes(+G?.settings?.ahead) ? +G.settings.ahead : 16;
-const bigWkOf = (months, wk, st = G.settings) => { const bd = bigDayOf(st); if (monthMode(months, st)) { const k = mkAt(wk, bd); if (!months[k % 12]) return false; const at = bigWkdOf(st);
+const bigWkOf = (c, wk, st = G.settings) => { const bd = bigDayOf(st); if (monthMode(c, st)) { const k = mkAt(wk, bd); if (!monthsIn(c, mkYr(k))[k % 12]) return false; const at = bigWkdOf(st);
     if (at === 'first') return mkAt(wk - 1, bd) !== k;
     if (at === 'mid') { const dd = new Date(BASE() + ((wk - 1) * 7 + bd) * 864e5).getUTCDate(); return dd >= 15 && dd <= 21; }
     return mkAt(wk + 1, bd) !== k; } return wk % (st?.bigEvery || 4) === 0; };
-const bigWk = wk => bigWkOf(G.bigMonths, wk);
-const bigNameOf = (c, wk) => { const st = G.settings; if (monthMode(c.bigMonths, st)) return c.bigMonths[mkAt(wk, bigDay()) % 12] || 'Big Event'; const i = Math.max(0, Math.floor(wk / st.bigEvery) - 1), l = c.bigEvents || []; return l.length ? l[i % l.length] : `Big Event ${i + 1}`; };
+const bigWk = wk => bigWkOf(G, wk);
+const bigNameOf = (c, wk) => { const st = G.settings; if (monthMode(c, st)) { const k = mkAt(wk, bigDay()); return monthsIn(c, mkYr(k))[k % 12] || 'Big Event'; } const i = Math.max(0, Math.floor(wk / st.bigEvery) - 1), l = c.bigEvents || []; return l.length ? l[i % l.length] : `Big Event ${i + 1}`; };
 // the card being booked is a big event only on the event's own show
 const isBig = wk => onEv() && bigWk(wk);
 const bigName = wk => bigNameOf(G, wk);
@@ -4116,8 +4126,8 @@ function splitOldBig(g) {
   const st = g.settings || G?.settings; if (!st || !Number.isFinite(+g.week)) return;
   const ev = evOf(g), main = g.shows[0], act = g.showId === main.id;
   const fut = act ? (g.future ||= {}) : (main.future ||= {}); ev.future ||= {};
-  for (const k of Object.keys(fut)) { const w = +k; if (w > g.week && bigWkOf(g.bigMonths, w, st) && fut[k]?.length) { ev.future[k] = fut[k]; delete fut[k]; } }
-  if (bigWkOf(g.bigMonths, g.week, st)) {
+  for (const k of Object.keys(fut)) { const w = +k; if (w > g.week && bigWkOf(g, w, st) && fut[k]?.length) { ev.future[k] = fut[k]; delete fut[k]; } }
+  if (bigWkOf(g, g.week, st)) {
     if ((main.ran || 0) >= g.week || (g.ranWk || 0) >= g.week) ev.ran = g.week; // this week's big event already ran in the old way
     else if (act && g.card?.length) { ev.card = g.card; ev.wk = g.week; g.card = []; }
     else if (!act && (main.wk ?? g.week) === g.week && main.card?.length) { ev.card = main.card; ev.wk = g.week; main.card = []; }
@@ -4240,7 +4250,7 @@ function weekUnits() {
   const out = [];
   for (const c of [G, ...(G.cos || [])]) {
     const sh = Array.isArray(c.shows) && c.shows.length ? c.shows : [{ id: null, name: c.promo.show, day: c.promo.day, ran: c.ranWk || 0 }];
-    const evWk = bigWkOf(c.bigMonths, G.week);
+    const evWk = bigWkOf(c, G.week);
     // specials only: the special on its weekend, or a quiet week with nothing on (skipped by goNext)
     if (spOnly(c)) { out.push({ c, co: c.coId, sid: EV, i: 99, ord: c.ord, auto: !!sh[0]?.auto, day: bigDay(), name: evWk ? bigNameOf(c, G.week) : 'No show', big: evWk, quiet: !evWk,
       ran: (evOf(c).ran || 0) >= G.week || (c.ranWk || 0) >= G.week, on: c === G && c.showId === EV }); continue; }
@@ -5953,6 +5963,17 @@ const monthRows = (vals, attr, day, yr, sig) => { const ds = monthEnds(day, yr);
 const sigSelects = (n, attr) => { const sg = sigFor(n) || {}, so = (v, cur, l) => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${esc(l)}</option>`;
   return `<select data-sig="mt" ${attr} aria-label="Signature match participants for ${esc(n)}">${so('', sg.mt || '', 'Signature: none')}${mtNames().map(k => so(k, sg.mt || '', k)).join('')}</select><select data-sig="gm" ${attr} aria-label="Signature match gimmick for ${esc(n)}">${so('', sg.gm || '', 'Gimmick: none')}${gmNames().filter(k => k !== 'Standard').map(k => so(k, sg.gm || '', k)).join('')}</select>`; };
 const officeMoSig = (i, n) => sigSelects(n, `data-n="${esc(n)}"`);
+// Office → Setup: a year switcher over the by-month calendar. A year with no calendar of its own uses the latest one before it,
+// and making one starts from a copy of that, so a new year only needs what changed (In Your House added in 1995).
+function bigYrHtml() {
+  const now = yrIdx(G.week), n = clamp(Math.round(+UI.bigYr) || yrFrom(G, now), 1, YR_MAX), f = yrFrom(G, n), own = f === n, nx = yrsOf(G).find(y => y > n);
+  const nav = `<div class="cal-h yr-nav"><button class="iconbtn sm" data-act="bigYr" data-id="${n - 1}" ${n <= 1 ? 'disabled' : ''} aria-label="Previous year">‹</button><b>${yrName(n)}${n === now ? ' <span class="muted">· this year</span>' : ''}</b>${n !== now ? `<button class="btn sm" data-act="bigYr" data-id="${now}">This year</button>` : ''}<button class="iconbtn sm" data-act="bigYr" data-id="${n + 1}" ${n >= YR_MAX ? 'disabled' : ''} aria-label="Next year">›</button></div>`;
+  if (!own) { const ms = monthsIn(G, n), on = MONTHS.map((m, i) => ms[i] ? `<div class="tiny"><b>${m.slice(0, 3)}</b> ${esc(ms[i])}</div>` : '').join('');
+    return `${nav}<div class="card" style="margin-bottom:12px"><div><b>${yrName(n)}</b> uses the ${yrName(f)} calendar.</div><div style="margin:8px 0">${on || '<div class="tiny muted">No big events, TV only.</div>'}</div>
+      <button class="btn block pri" data-act="bigYrMake" data-id="${n}">Make a ${yrName(n)} calendar</button><div class="tiny muted" style="margin-top:6px">It starts as a copy of ${yrName(f)}, so you only change what's new. The years after it use it too, until one has its own.</div></div>`; }
+  const used = nx ? (nx - 1 > n ? `Used ${yrName(n)} to ${yrName(nx - 1)}. ${yrName(nx)} has its own.` : `Used in ${yrName(n)}. ${yrName(nx)} has its own.`) : `Used from ${yrName(n)} on, until a later year has its own.`;
+  return `${nav}<div class="tiny muted" style="margin:-2px 0 8px">${used}</div>${monthRows(monthsIn(G, n), `data-in="bigMonth" data-y="${n}"`, bigDay(), 2026 + n, officeMoSig)}${n > 1 ? `<button class="btn block" style="margin:-4px 0 12px" data-act="bigYrDel" data-id="${n}">Remove the ${yrName(n)} calendar</button>` : ''}`;
+}
 const wzMoSig = z => (i, n) => `<select data-wz="sig" data-n="${esc(n)}" aria-label="Signature match for ${esc(n)}">${sigOptions(z.sig?.[n] || '', 'Signature match: none')}</select>`;
 function weeksInMonth(k) { const out = []; let w = 1; while (monthKey(w) < k) w++; while (monthKey(w) === k) out.push(w++); return out; }
 // card being edited on the booking screen (this week, or a week booked ahead)
@@ -12718,7 +12739,7 @@ function setupView() {
     <div class="sec">${spOnly() ? 'Your specials' : 'Big events'}</div>
     <label class="f"><span>Schedule</span><select data-in="bigEvery"><option value="month" ${G.settings.bigMode === 'month' ? 'selected' : ''}>By month</option>${[3, 4, 5, 6, 8].map(n => `<option value="${n}" ${G.settings.bigMode !== 'month' && G.settings.bigEvery === n ? 'selected' : ''}>Every ${n} weeks</option>`).join('')}</select></label>
     <label class="f"><span>Big event night</span><div class="seg-ctl">${[[5, 'Saturday'], [6, 'Sunday']].map(([d, l]) => `<button class="${bigDay() === d ? 'on' : ''}" data-act="bigDaySet" data-id="${d}" aria-pressed="${bigDay() === d}">${l}</button>`).join('')}</div></label>
-    ${G.settings.bigMode === 'month' ? `<label class="f"><span>Name a big event for each month</span></label>${monthRows(G.bigMonths || [], 'data-in="bigMonth"', bigDay(), dateOf(G.week).getUTCFullYear(), officeMoSig)}<div class="tiny muted" style="margin:-4px 0 12px">Each one airs on the last weekend of that month, every year, in place of that week's main show. Leave a month empty for TV only. A signature match is one fans expect every year at that event, like a Rumble in January.${byMonth() ? '' : ` With every month empty you get a big event every ${G.settings.bigEvery} weeks.`}</div>`
+    ${G.settings.bigMode === 'month' ? `<label class="f"><span>Name a big event for each month</span></label>${bigYrHtml()}<div class="tiny muted" style="margin:-4px 0 12px">Each one airs on the last weekend of that month in place of that week's main show, and the calendar repeats every year until a year has its own. Leave a month empty for TV only. A signature match is one fans expect every year at that event, like a Rumble in January.${byMonth() ? '' : ` With every month empty you get a big event every ${G.settings.bigEvery} weeks.`}</div>`
     : `<label class="f"><span>Big event names (one per line)</span><textarea data-in="bigEvents" style="min-height:110px" placeholder="Leave empty for Big Event 1, 2, 3...">${esc(G.bigEvents.join('\n'))}</textarea></label>`}
     <div id="bigOneBox">${bigOneHtml()}</div>
     <div class="sec">Matches</div>
@@ -12931,15 +12952,15 @@ function modalStorage() {
 function calMove(fn, msg) {
   const key = () => weekUnits().map(u => (u.co || '') + (u.sid || '') + u.day).join(',');
   const before = key(), snap = JSON.stringify(G.settings), ranAny = weekUnits().some(u => u.ran);
-  const cos = [G, ...(G.cos || [])], old = cos.map(c => ({ c, months: c.bigMonths, st: JSON.parse(snap) }));
+  const cos = [G, ...(G.cos || [])], old = cos.map(c => ({ c, months: { bigMonths: c.bigMonths, bigYears: c.bigYears }, st: JSON.parse(snap) }));
   fn();
   if (ranAny && key() !== before) { Object.assign(G.settings, JSON.parse(snap)); render(); return toast('Change it after this week\'s shows. This week has already started.'); }
   // move booked-ahead big event cards to the new weekend
   for (const { c, months, st } of old) {
     const evOn = c.showId === EV, fut = evOn ? (c.future ||= {}) : (evOf(c).future ||= {});
     const moves = [];
-    for (const k of Object.keys(fut)) { const wk = +k; if (wk <= G.week || !bigWkOf(months, wk, st) || bigWkOf(c.bigMonths, wk)) continue;
-      const mk = mkAt(wk, bigDayOf(st)); for (let w2 = wk - 5; w2 <= wk + 5; w2++) if (w2 > G.week && mkAt(w2, bigDay()) === mk && bigWkOf(c.bigMonths, w2)) { moves.push([wk, w2]); break; } }
+    for (const k of Object.keys(fut)) { const wk = +k; if (wk <= G.week || !bigWkOf(months, wk, st) || bigWkOf(c, wk)) continue;
+      const mk = mkAt(wk, bigDayOf(st)); for (let w2 = wk - 5; w2 <= wk + 5; w2++) if (w2 > G.week && mkAt(w2, bigDay()) === mk && bigWkOf(c, w2)) { moves.push([wk, w2]); break; } }
     const keep = {}; for (const [a, b] of moves) { keep[b] = fut[a]; delete fut[a]; }
     for (const b in keep) if (!(fut[b] || []).length) fut[b] = keep[b];
   }
@@ -13404,7 +13425,7 @@ function sigOptions(cur, none = 'None') {
 }
 const sigFromVal = (name, v) => { v = String(v || ''); const x = v.slice(3); return v.startsWith('mt:') && mtNames().includes(x) ? { name, mt: x, gm: '' } : v.startsWith('gm:') && gmNames().includes(x) ? { name, mt: '', gm: x } : null; };
 // the big event names the setup has so far: the months' names in by-month mode, else the typed list
-const wzNames = z => z.mode === 'month' ? monthNames(cleanMonths(z.months)) : ppvList(z.ppv);
+const wzNames = z => z.mode === 'month' ? monthNames([...cleanMonths(z.months), ...Object.values(cleanYears(z.years)).flat()]) : ppvList(z.ppv);
 // the setup's signature match picks, redrawn on its own so typing in the month rows keeps focus
 const wzSigHtml = z => z.mode !== 'month' && wzNames(z).length ? `<div class="f"><span>Signature matches <span class="muted">(optional)</span></span><div class="tiny muted" style="margin:2px 0 8px">A match fans expect every year at that event, like a 30-person Rumble. It goes on the card for you.</div>
         ${wzNames(z).map((n, i) => `<div class="row" style="gap:8px;margin-bottom:6px"><span class="sp small clip">${esc(n)}</span><select data-wz="sig" data-i="${i}" style="width:auto;max-width:55%" aria-label="Signature match for ${esc(n)}">${sigOptions(z.sig?.[n] || '')}</select></div>`).join('')}</div>` : '';
@@ -15260,6 +15281,11 @@ const A = {
     if (SHOWS().length < 2) return;
     confirmBox('Redo the brand draft?', 'Everyone is shared out again, best first, so each show gets its share of stars. Tag teams stay together. Champions take their titles with them.', 'Draft', go);
   },
+  bigYr(v) { UI.bigYr = clamp(Math.round(+v) || 1, 1, YR_MAX); render(); },
+  bigYrMake(v) { const n = clamp(Math.round(+v) || 0, 2, YR_MAX); if (yrFrom(G, n) === n) return; G.bigYears = cleanYears(G.bigYears); G.bigYears[n] = [...cleanMonths(monthsIn(G, n))]; UI.bigYr = n; commit(`${yrName(n)} has its own big event calendar now. Change any month and the years before it stay the same.`); },
+  bigYrDel(v) { const n = Math.round(+v) || 0; if (!G.bigYears?.[n]) return;
+    confirmBox(`Remove the ${yrName(n)} calendar?`, `${yrName(n)} goes back to the ${yrName(yrFrom(G, n - 1))} calendar. Big event cards already booked ahead stay booked.`, 'Remove', () => {
+      delete G.bigYears[n]; G.bigEvents = bigNamesAll(G); UI.bigYr = yrFrom(G, n); UI.modal = null; commit(`${yrName(n)} uses the ${yrName(UI.bigYr)} calendar again.`); }); },
   bigDaySet(v) { const d = +v === 5 ? 5 : 6; if (d === bigDay()) return;
     // a big event this week that already aired, or one whose new night has already gone by, waits a week
     const was = G.settings.bigDay; G.settings.bigDay = d;
@@ -17169,6 +17195,7 @@ function worldCo(r) {
   // a player's company keeps its show night, other weekly shows, by-month big events and signature matches
   if (r.day != null) c.day = clamp(+r.day || 0, 0, 6);
   if (r.months?.some(Boolean)) c.months = cleanMonths(r.months);
+  if (r.years && Object.keys(cleanYears(r.years)).length) c.years = cleanYears(r.years);
   if (r.wkShows?.length) { c.wkShows = r.wkShows.map(x => ({ name: x.name, day: x.day, ...exKeep(x), ...(safeColor(x.col) ? { col: x.col } : {}) })); c.split = !!r.split; if (safeColor(r.scol)) c.scol = r.scol; }
   if (r.sigs?.length) c.sigs = r.sigs.map(x => ({ name: x.name, mt: x.mt || '', gm: x.gm || '' }));
   if (r.house) c.house = { n: clamp(Math.floor(+r.house.n) || 0, 0, HS_MAX), crew: Object.hasOwn(HS_CREW, r.house.crew) ? r.house.crew : 'dev' };
@@ -17189,7 +17216,7 @@ function coAsRival(g) {
   const shs = Array.isArray(g.shows) && g.shows.length ? g.shows : [{ name: g.promo.show, day: g.promo.day }];
   const r = { id: uid(), name: g.promo.name, short: abbr(g.promo.name), color: g.promo.color, prestige: clamp(+g.promo.prestige || 40, 1, 100), fans: +g.fans || 20000, show: shs[0].name || g.promo.show, day: clamp(+shs[0].day || 0, 0, 6), roster: [], champId: null, last: 0, hist: [], custom: true, born: 1, money: MON() ? +g.money || 0 : (+g.fans || 20000) * 5, ppvs: (g.bigEvents || []).slice(0, 12) };
   if (r.ppvs.length) r.bigOne = g === G ? bigOne() : r.ppvs.includes(g.bigOne) ? g.bigOne : r.ppvs[r.ppvs.length - 1];
-  if (monthMode(g.bigMonths, g.settings || G.settings)) r.months = cleanMonths(g.bigMonths);
+  if (monthMode(g, g.settings || G.settings)) { r.months = cleanMonths(g.bigMonths); const ys = cleanYears(g.bigYears); if (Object.keys(ys).length) r.years = ys; }
   if (g.spOnly) r.sp = 1; // specials only (no weekly TV)
   r.wkShows = shs.slice(1, MAX_SHOWS).map(x => ({ name: x.name || 'Weekly Show', day: clamp(+x.day || 0, 0, 6), ...(g.split ? {} : exKeep(x)), ...(safeColor(x.col) ? { col: x.col } : {}) })); r.split = !!g.split;
   if (safeColor(shs[0].col)) r.scol = shs[0].col; // brand colours come along with the brands
@@ -17266,6 +17293,7 @@ function cleanWorld(raw) {
     // show names and big event setup, so whoever takes this company over keeps them
     if (r.day != null) r.day = clamp(Math.floor(+r.day) || 0, 0, 6); else delete r.day;
     if (Array.isArray(r.months) && r.months.some(Boolean)) r.months = cleanMonths(r.months.map(x => maskRude(String(x || '')))); else delete r.months;
+    if (r.years && typeof r.years === 'object') { const ys = cleanYears(r.years); for (const k in ys) ys[k] = cleanMonths(ys[k].map(x => maskRude(String(x || '')))); if (Object.keys(ys).length) r.years = ys; else delete r.years; } else delete r.years;
     r.wkShows = (Array.isArray(r.wkShows) ? r.wkShows : []).slice(0, MAX_SHOWS - 1).map(x => ({ name: maskRude(ppvList(x?.name)[0] || ''), day: clamp(Math.floor(+x?.day) || 0, 0, 6), ...exKeep(x), ...(safeColor(x?.col) ? { col: x.col } : {}) })).filter(x => x.name);
     if (!safeColor(r.scol)) delete r.scol;
     if (!r.wkShows.length) { delete r.wkShows; delete r.split; } else r.split = !!r.split;
@@ -17772,9 +17800,9 @@ function startBeforeBigOne() {
 function wizTake(z, take) {
   z.name = take.name; z.show = take.show; z.color = safeColor(take.color) || z.color;
   if (take.day != null) z.day = clamp(+take.day || 0, 0, 6);
-  const mo = !!take.months?.some(Boolean);
+  const mo = !!take.months?.some(Boolean) || Object.values(cleanYears(take.years)).some(m => m.some(Boolean));
   z.sp = take.sp ? '1' : '';
-  z.mode = mo ? 'month' : 'weeks'; z.months = mo ? cleanMonths(take.months) : Array(12).fill(''); z.ppv = mo ? '' : (take.ppvs || []).join('\n');
+  z.mode = mo ? 'month' : 'weeks'; z.months = mo ? cleanMonths(take.months) : Array(12).fill(''); z.years = mo ? cleanYears(take.years) : {}; z.ppv = mo ? '' : (take.ppvs || []).join('\n');
   z.extra = (take.wkShows || []).slice(0, MAX_SHOWS - 1).map(x => ({ name: x.name, day: clamp(+x.day || 0, 0, 6), ...exKeep(x), ...(safeColor(x.col) ? { col: x.col } : {}) })); z.split = !!take.split && z.extra.length > 0; z.showCol = safeColor(take.scol);
   z.sig = Object.fromEntries((take.sigs || []).map(x => [x.name, x.mt ? 'mt:' + x.mt : 'gm:' + x.gm]));
   if (take.house && typeof take.house === 'object') z.house = { n: take.house.n, crew: take.house.crew }; else delete z.house;
@@ -17804,7 +17832,7 @@ function applyWorld(z) {
     G.titles.forEach(t => ensureReigns(t));
     if (take.prizes?.length) G.prizes = take.prizes.map(P => ({ ...P, holder: P.holder.filter(id => W(id)) }));
     G.promo.prestige = take.prestige; G.fans = Math.max(5000, take.fans);
-    if (byMonth()) G.bigEvents = monthNames(G.bigMonths); else if (Array.isArray(take.ppvs) && take.ppvs.length) G.bigEvents = ppvList(take.ppvs.join('\n'));
+    if (byMonth()) G.bigEvents = bigNamesAll(G); else if (Array.isArray(take.ppvs) && take.ppvs.length) G.bigEvents = ppvList(take.ppvs.join('\n'));
     if (G.bigEvents.includes(take.bigOne)) G.bigOne = take.bigOne;
     cos.splice(cos.indexOf(take), 1);
   } else {
@@ -22190,7 +22218,7 @@ function wizFinish() {
   G.promo.day = z.day; G.promo.color = z.color; G.rivals = z.rivals || shuffle(RIVALS).slice(0, 2);
   // only the big events this booker named: nothing pre-filled shows up on a company they built
   if (!host) G.settings.bigMode = z.mode === 'month' ? 'month' : 'weeks';
-  G.bigMonths = cleanMonths(z.months); G.bigEvents = wzNames(z); G.ppvSig = sigsFromWiz(z); G.sigSeeded = []; if (z.house) { const H = house(); H.n = clamp(Math.floor(+z.house.n) || 0, 0, HS_MAX); if (Object.hasOwn(HS_CREW, z.house.crew)) H.crew = z.house.crew; } if (!host && [3, 4, 5, 6, 8].includes(+z.every)) G.settings.bigEvery = +z.every;
+  G.bigMonths = cleanMonths(z.months); G.bigYears = z.mode === 'month' ? cleanYears(z.years) : {}; G.bigEvents = wzNames(z); G.ppvSig = sigsFromWiz(z); G.sigSeeded = []; if (z.house) { const H = house(); H.n = clamp(Math.floor(+z.house.n) || 0, 0, HS_MAX); if (Object.hasOwn(HS_CREW, z.house.crew)) H.crew = z.house.crew; } if (!host && [3, 4, 5, 6, 8].includes(+z.every)) G.settings.bigEvery = +z.every;
   delete G.shows; delete G.showId; migrateShows(G);
   G.news = []; G.todos = [];
   if (z.source === 'draft') {
@@ -22266,7 +22294,7 @@ function takeRivalStart(id) {
     if (G.settings.bigMode === 'month') {
       if (z.mode !== 'month') { const ps = [...r.ppvs.filter(x => x !== r.bigOne), ...(r.ppvs.includes(r.bigOne) ? [r.bigOne] : [])].slice(0, 12), m = Array(12).fill('');
         ps.forEach((x, i) => { m[Math.round((i + 1) * 12 / ps.length) - 1] = x; }); z.months = m; z.mode = 'month'; z.ppv = ''; }
-    } else if (z.mode === 'month') { z.ppv = monthNames(z.months).join('\n'); z.mode = 'weeks'; }
+    } else if (z.mode === 'month') { z.ppv = monthNames([...cleanMonths(z.months), ...Object.values(cleanYears(z.years)).flat()]).join('\n'); z.mode = 'weeks'; z.years = {}; }
     render(); pageTop();
   });
 }
@@ -22416,7 +22444,7 @@ function viewWizard() {
       ${z.add ? `<p class="small muted" style="margin-top:0">${z.mode === 'month' ? 'This world runs its big events by month.' : `This world has a big event every ${G.settings.bigEvery} weeks.`}</p>` : `<label class="f"><span>Schedule</span><div class="seg-ctl"><button class="${z.mode === 'month' ? 'on' : ''}" data-act="wzSet" data-f="mode" data-id="month">By month</button><button class="${z.mode !== 'month' ? 'on' : ''}" data-act="wzSet" data-f="mode" data-id="weeks">Every few weeks</button></div></label>
       ${z.mode === 'month' ? '' : `<label class="f"><span>A big event every</span><div class="seg-ctl">${[3, 4, 5, 6, 8].map(n => `<button class="${+z.every === n ? 'on' : ''}" data-act="wzSet" data-f="every" data-id="${n}">${n} wk</button>`).join('')}</div></label>`}`}
       ${z.mode === 'month' ? `<label class="f"><span>Name a big event for each month</span></label>${monthRows(z.months || [], 'data-wz="month"', bigDay(), 2027, wzMoSig(z))}
-      <div class="row" style="margin:-4px 0 12px;gap:8px"><span class="tiny muted sp">Each big event airs on the last weekend of that month, every year, in place of that week's main show. Leave a month empty for TV only. Under each name you can pick a signature match fans expect every year, like a Rumble. You can change all of it later in Office → Setup.</span><button class="chip" data-act="wzPpvIdeas">Suggest names</button></div>`
+      <div class="row" style="margin:-4px 0 12px;gap:8px"><span class="tiny muted sp">Each big event airs on the last weekend of that month, every year, in place of that week's main show. Leave a month empty for TV only. Under each name you can pick a signature match fans expect every year, like a Rumble. You can change all of it later in Office → Setup, and give later years their own calendar there.${Object.keys(cleanYears(z.years)).length ? ` This company also has its own calendars from ${Object.keys(cleanYears(z.years)).map(n => yrName(+n)).join(', ')}, which come with it.` : ''}</span><button class="chip" data-act="wzPpvIdeas">Suggest names</button></div>`
       : `<label class="f"><span>Name your big events, one per line</span><textarea data-wz="ppv" style="min-height:110px" maxlength="1000" placeholder="e.g. Summer Siege">${esc(z.ppv || '')}</textarea></label>
       <div class="row" style="margin:-4px 0 12px;gap:8px"><span class="tiny muted sp">They run in this order, then start again from the top. Leave it empty for Big Event 1, 2, 3. You can change them later in Office → Setup.</span><button class="chip" data-act="wzPpvIdeas">Suggest names</button></div>`}
       <div id="wzSig">${wzSigHtml(z)}</div>
@@ -22977,7 +23005,7 @@ document.addEventListener('input', e => {
     else if (k === 'showName') { G.promo.show = v || 'Weekly Show'; curShow().name = G.promo.show; debSave(); }
     else if (k === 'shName') { const x = showById(el.dataset.id); if (x) { const n = v.trim().slice(0, 40) || 'Weekly Show'; if (x.id === G.showId) G.promo.show = n; x.name = n; debSave(); } }
     else if (k === 'bigEvents') { G.bigEvents = ppvList(v); debSave(); }
-    else if (k === 'bigMonth') { G.bigMonths = cleanMonths(G.bigMonths); G.bigMonths[+el.dataset.i] = ppvList(v)[0] || ''; G.bigEvents = monthNames(G.bigMonths); debSave(); }
+    else if (k === 'bigMonth') { const y = +el.dataset.y || 1, a = y > 1 && G.bigYears?.[y] ? G.bigYears[y] : (G.bigMonths = cleanMonths(G.bigMonths)); a[+el.dataset.i] = ppvList(v)[0] || ''; G.bigEvents = bigNamesAll(G); debSave(); }
     else if (k === 'bigOne') { if (G.bigEvents.includes(el.value)) { G.bigOne = el.value; commit(`${el.value} is now your big one.`); } }
   }
   if (el.dataset.ew != null && el.type !== 'checkbox') {
@@ -23077,7 +23105,7 @@ document.addEventListener('change', e => {
         commit(ex ? `${w.name} now works ${brandName(ex)}.` : `${w.name} joins the main roster.`); }
       else if (w && showById(el.value)) { delete w.both; w.brand = el.value; for (const t of titlesOf(w.id)) if (showById(t.brand) && t.brand !== w.brand && t.holder.length === 1) t.brand = w.brand; commit(`${w.name} now works ${brandName(w.brand)}.`); } }
     else if (k === 'bigEvery') {
-      if (el.value === 'month') { G.settings.bigMode = 'month'; G.bigMonths = cleanMonths(G.bigMonths); if (!G.bigMonths.some(Boolean)) { G.bigMonths = cleanMonths(G.bigEvents.slice(0, 12)); G.bigEvents = monthNames(G.bigMonths); } }
+      if (el.value === 'month') { G.settings.bigMode = 'month'; G.bigMonths = cleanMonths(G.bigMonths); if (!allMonths(G).some(m => m.some(Boolean))) { G.bigMonths = cleanMonths(G.bigEvents.slice(0, 12)); G.bigYears = {}; } G.bigEvents = bigNamesAll(G); }
       else { G.settings.bigMode = 'weeks'; G.settings.bigEvery = +el.value; }
       commit();
     }
@@ -23127,9 +23155,9 @@ document.addEventListener('change', e => {
     else if (k === 'mediaTeam') { if (UI.modal) UI.modal.team = el.checked; render(); }
     else if (k === 'musicOn') { meta.music = el.checked; ls.set(META, JSON.stringify(meta)); render(); }
     else if (k === 'musicVol') { meta.musicVol = clamp(+el.value / 100, 0, 1); ls.set(META, JSON.stringify(meta)); MUSIC.sync(); }
-    else if (k === 'bigMonth') { const was = el.dataset.was || '', now = G.bigMonths[+el.dataset.i] || '';
-      if (was && now && was !== now && !G.bigMonths.includes(was) && !sigFor(now)) for (const x of G.ppvSig || []) if (x.name === was) x.name = now;
-      if (G.bigOne === was && now && !G.bigMonths.includes(was)) G.bigOne = now;
+    else if (k === 'bigMonth') { const was = el.dataset.was || '', now = monthsIn(G, +el.dataset.y || 1)[+el.dataset.i] || '', all = bigNamesAll(G);
+      if (was && now && was !== now && !all.includes(was) && !sigFor(now)) for (const x of G.ppvSig || []) if (x.name === was) x.name = now;
+      if (G.bigOne === was && now && !all.includes(was)) G.bigOne = now;
       el.dataset.was = now; save(); moRowSig(el, now, officeMoSig); const box = document.getElementById('bigOneBox'); if (box) box.innerHTML = bigOneHtml(); }
     else if (['promoName', 'showName', 'bigEvents', 'notebook', 'wNotes', 'sNotes'].includes(k)) { save(); render(); }
   }
@@ -23395,7 +23423,7 @@ const MUSIC = (() => {
 document.addEventListener('visibilitychange', () => MUSIC.sync());
 
 // ---------- crash safety ----------
-const VERSION = '1.9.175';
+const VERSION = '1.9.176';
 const SUBREDDIT = 'https://www.reddit.com/r/BookItSim/'; // the player community on Reddit
 const subBtn = (cls = 'btn block') => `<a class="${cls}" href="${SUBREDDIT}" target="_blank" rel="noopener noreferrer" data-act="subreddit">${ic('message')} Join r/BookItSim on Reddit</a>`;
 const WHATS_NEW = [
