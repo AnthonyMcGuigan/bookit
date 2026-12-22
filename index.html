@@ -1989,8 +1989,15 @@ function pinWords(seg) {
 }
 const pinOK = seg => seg.kind === 'match' && !MT(seg.mtype).ffa && !elimOn(seg) && (seg.sides || []).flat().length > 2 && !!pinWords(seg);
 // a manager only helps while they are on the roster and healthy
-function mgrOf(w) { const m = w && w.manager && W(w.manager); return m && m.id !== w.id && m.contract && !m.retired && !m.away && !offTV(m) && !(m.injury > 0) ? m : null; }
+const okMgr = (m, w) => m && m.id !== w.id && m.contract && !m.retired && !m.away && !offTV(m) && !(m.injury > 0) ? m : null;
+// a manager can also look after a whole tag team, trios team or faction (g.mgr): every member gets them, unless they have their own
+const grpsOfW = id => [...(G.teams || []).filter(t => t.members.includes(id)).sort((a, b) => isTrios(a) - isTrios(b)), ...(G.factions || []).filter(f => f.members.includes(id))];
+function grpMgrOf(w) { if (!w) return null; for (const g of grpsOfW(w.id)) { const m = g.mgr && okMgr(W(g.mgr), w); if (m) return { m, g }; } return null; }
+function mgrOf(w) { return (w && w.manager && okMgr(W(w.manager), w)) || grpMgrOf(w)?.m || null; }
 const managing = id => G.wrestlers.filter(w => w.manager === id && w.contract && !w.retired);
+// the tag teams, trios teams and factions someone manages
+const grpsManaged = id => [...(G.teams || []), ...(G.factions || [])].filter(g => g.mgr === id);
+const grpKind = g => (G.factions || []).includes(g) ? 'faction' : isTrios(g) ? 'trios team' : 'tag team';
 // ringside corners for a match: seg.corner[i] = manager id, or null for nobody. With no pick, a side's regular manager comes out.
 // seg.cplan[i] = 'cheer' or 'involve' (no pick: heels get involved, faces cheer on). Free-for-alls have no corners.
 const CPLANS = ['cheer', 'involve'];
@@ -4400,8 +4407,8 @@ function moveFromCo(c, w) {
   for (const t of c.titles || []) if (t.holder.includes(w.id)) { crown(t, []); t.holder = t.tag ? [] : t.holder.filter(h => h !== w.id); /* a team belt is vacated when one of its holders leaves */ if (t.holder.length) crown(t, t.holder); coNews(c, `🏆 The ${t.name} is vacant after ${w.name} left.`, 'title'); }
   for (const st of c.stories || []) if (st.status === 'active' && (st.a.includes(w.id) || st.b.includes(w.id))) { st.status = 'ended'; st.ended = G.week; }
   for (const seg of [...(c.card || []), ...Object.values(c.future || {}).flat()]) removeFromSeg(seg, w.id);
-  for (const f of c.factions || []) { f.members = f.members.filter(x => x !== w.id); if (f.leader === w.id) f.leader = null; }
-  for (const tm of c.teams || []) tm.members = tm.members.filter(x => x !== w.id);
+  for (const f of c.factions || []) { f.members = f.members.filter(x => x !== w.id); if (f.leader === w.id) f.leader = null; if (f.mgr === w.id) delete f.mgr; }
+  for (const tm of c.teams || []) { tm.members = tm.members.filter(x => x !== w.id); if (tm.mgr === w.id) delete tm.mgr; }
   c.teams = (c.teams || []).filter(tm => tm.members.length >= 2);
 }
 const raidAsk = w => Math.round(askFor(w, prefLen(w)) * 1.15 / 100) * 100;
@@ -4513,12 +4520,12 @@ function teamsView() {
   const all = (G.teams || []).slice().sort((a, b) => liveMembers(b).length - liveMembers(a).length || (b.w || 0) - (a.w || 0)), ts = all.filter(t => !isTrios(t)), tr = all.filter(isTrios), fs = (G.factions || []).slice().sort((a, b) => b.members.length - a.members.length);
   const tCard = t => { const fc = (G.factions || []).find(f => f.tms.includes(t.id)), c = teamChem(t);
     return `<div class="grp-card${teamCol(t) ? ' tcol' : ''}" ${teamCol(t) ? `style="--tc:${teamCol(t)}"` : ''}><button class="grp-main" data-act="editTeam" data-id="${t.id}" aria-label="Edit ${esc(t.name)}">${grpAvs(t)}<div class="main"><div class="t">${esc(t.name)}</div>
-      <div class="d">${t.members.map(id => esc(nameOf(id))).join(' & ') || 'No members'}</div>
+      <div class="d">${t.members.map(id => esc(nameOf(id))).join(' & ') || 'No members'}${t.mgr && W(t.mgr) ? ` · 💼 <b>${esc(nameOf(t.mgr))}</b>` : ''}</div>
       <div class="grp-tags"><span class="tag">${teamRec(t)}</span><span class="tag" title="Bonus when they team up">Chemistry +${c}</span><span class="tag" title="Their double-team finisher. Over ${Math.round(finOver(t))}/10">${ic('bolt')} ${esc(teamFin(t))}</span>${teamEnt(t) === 'sep' ? '<span class="tag" title="Each one comes out alone">Enter separately</span>' : ''}${t.jeal && W(t.jeal.who) ? `<span class="tag" style="color:var(--warn)" title="Feels left behind by the partner's singles push">${ic('alert')} ${esc(shortOf(t.jeal.who))} unhappy</span>` : ''}${(t.pins || []).length >= 2 ? `<span class="tag" title="Who scored the team's last ${t.pins.length} falls">Pins ${t.members.map(id => `${esc(shortOf(id))} ${t.pins.filter(x => x === id).length}`).join(' · ')}</span>` : ''}${grpTitles(t).map(ti => `<span class="tag gold">🏆 ${esc(ti.short || ti.name)}</span>`).join('')}${fc ? `<span class="tag">👑 ${esc(fc.name)}</span>` : ''}${grpWarn(t)}</div></div></button>
       <div class="grp-acts"><button class="btn sm" data-act="editTeam" data-id="${t.id}">Edit</button><button class="btn sm bad" data-act="splitTeam" data-id="${t.id}">Split up</button></div></div>`; };
   const fCard = f => { const tms = f.tms.map(TM).filter(Boolean), solo = f.members.filter(id => !tms.some(t => t.members.includes(id)));
     return `<div class="grp-card"><button class="grp-main" data-act="editFaction" data-id="${f.id}" aria-label="Edit ${esc(f.name)}">${grpAvs(f, f.leader)}<div class="main"><div class="t">${esc(f.name)} <span class="tiny muted">${f.members.length}/8</span></div>
-      <div class="d">${f.leader ? `Led by <b>${esc(nameOf(f.leader))}</b>` : 'No leader'}${[...tms.map(t => ' · 👥 ' + esc(t.name)), ...solo.filter(id => id !== f.leader).map(id => ' · ' + esc(nameOf(id)))].join('')}</div>
+      <div class="d">${f.leader ? `Led by <b>${esc(nameOf(f.leader))}</b>` : 'No leader'}${f.mgr && W(f.mgr) ? ` · 💼 Managed by <b>${esc(nameOf(f.mgr))}</b>` : ''}${[...tms.map(t => ' · 👥 ' + esc(t.name)), ...solo.filter(id => id !== f.leader).map(id => ' · ' + esc(nameOf(id)))].join('')}</div>
       <div class="grp-tags"><span class="tag">${teamRec(f)}</span>${grpTitles(f).map(ti => `<span class="tag gold">🏆 ${esc(ti.short || ti.name)}</span>`).join('')}${grpWarn(f)}</div></div></button>
       <div class="grp-acts"><button class="btn sm" data-act="editFaction" data-id="${f.id}">Edit</button><button class="btn sm bad" data-act="disbandFaction" data-id="${f.id}">Disband</button></div></div>`; };
   return `<div class="grp-new" style="margin-bottom:10px"><button class="btn pri" data-act="editTeam" data-id="">＋ Tag team</button><button class="btn pri" data-act="editTeam" data-id="" data-k="trios">＋ Trios</button><button class="btn pri" data-act="editFaction" data-id="">＋ Faction</button></div>
@@ -5071,6 +5078,7 @@ function ripClear(w) {
   G.retAsk = (G.retAsk || []).filter(id => id !== w.id);
   if (G.leader === w.id) delete G.leader;
   for (const x of G.wrestlers) { if (x.manager === w.id) delete x.manager; if (x.mentor === w.id) delete x.mentor; }
+  for (const g of grpsManaged(w.id)) delete g.mgr;
   delete w.farewell; delete w.cb; delete w.courted; delete w.away; delete w.loan; delete w.manager; delete w.mentor;
   w.injury = 0; w.fatigue = 0; medReset(w);
 }
@@ -5631,7 +5639,7 @@ function applySegment(seg, res, ctx) {
       ri.lastBooked = G.week; ri.momentum = clamp(ri.momentum + 3, -50, 50); addPop(ri, 0.5); ri.fatigue = clamp(ri.fatigue + 5, 0, 100);
       const rs = storyBetween([ri.id], res.losers);
       if (rs) { rs.heat = clamp(rs.heat + 6, 0, 100); rs._touched = G.week; notes.push(`🔥 ${rs.title} heat +6 from the run-in`); }
-      else if (!res.winners.some(id => W(id)?.manager === ri.id) && G.stories.filter(x => x.status === 'active').length < 12) {
+      else if (!res.winners.some(id => mgrOf(W(id))?.id === ri.id) && G.stories.filter(x => x.status === 'active').length < 12) {
         const v = W(res.losers[0]);
         G.stories.push({ id: uid(), title: `${lastName(ri)} vs ${lastName(v)}`, type: 'Feud', a: [ri.id], b: [v.id], titleId: null, heat: 25, start: G.week, status: 'active', notes: 'Started when ' + ri.name + ' ran in.', log: [{ wk: G.week, text: res.text }], autoEnd: true, organic: true });
         notes.push(`🔥 New storyline: ${ri.name} vs ${v.name}`); news(`🔥 ${ri.name} cost ${v.name} a match. A new feud is on.`, 'story');
@@ -13756,7 +13764,15 @@ function modalWrestler(m) {
      ${splitOn() && w.contract ? `<div class="row small"><span class="muted sp">Show</span><select data-in="wBrand" data-id="${w.id}" style="width:auto;padding:4px 8px">${SHOWS().map(x => `<option value="${esc(x.id)}" ${!w.both && brandOf(w) === x.id ? 'selected' : ''}>${esc(brandName(x.id))}</option>`).join('')}<option value="*" ${w.both ? 'selected' : ''}>Free agent (${allBrands(0)})</option></select></div>` : ''}
      ${w.retired ? '' : `<div class="row small" style="margin:6px 0 4px"><span class="muted sp">Job</span></div><div class="seg-ctl" style="margin-bottom:6px"><button class="${isNW(w) ? '' : 'on'}" data-act="roleSw" data-id="wrestler" aria-pressed="${!isNW(w)}">🤼 Wrestles</button><button class="${isNW(w) ? 'on' : ''}" data-act="roleSw" data-id="${isNW(w) ? roleOf(w) : 'manager'}" aria-pressed="${isNW(w)}">💼 Doesn't wrestle</button></div>
      ${isNW(w) ? `<label class="f" style="margin-bottom:4px"><span>Role</span><select data-in="wRole" data-id="${w.id}">${Object.entries(ROLES).filter(([k]) => k !== 'wrestler').map(([k, x]) => `<option value="${k}" ${roleOf(w) === k ? 'selected' : ''}>${x.n}</option>`).join('')}</select></label><div class="tiny muted" style="margin-bottom:8px">${esc(ROLES[roleOf(w)].d)} ${offTV(w) ? '' : 'Never booked in a match, auto-filled, ranked or given a title.'}</div>` : ''}`}
-     ${(() => { const mg = mgrOf(w), mine = managing(w.id); return `${isNW(w) ? '' : `<div class="row small"><span class="muted sp">Manager</span>${w.retired ? `<b>${mg ? esc(mg.name) : 'None'}</b>` : `<button class="link" data-act="setMgr">${mg ? esc(mg.name) : 'Choose'}</button>`}</div>`}${mine.length ? `<div class="row small"><span class="muted sp">Manages</span><b class="clip">${mine.map(x => esc(x.name)).join(', ')}</b></div>` : ''}`; })()}
+     ${(() => { const mg = mgrOf(w), gm = !(w.manager && okMgr(W(w.manager), w)) && grpMgrOf(w), mine = managing(w.id), grps = grpsManaged(w.id), nms = mine.map(x => esc(x.name)).join(', ');
+       // managers (and valets, authority figures, or anyone already managing) pick who they look after from their own profile
+       const canM = !w.retired && (mine.length || grps.length || ['manager', 'valet', 'authority'].includes(roleOf(w)));
+       const free = canM ? [...(G.teams || []), ...(G.factions || [])].filter(g => g.mgr !== w.id && !g.members.includes(w.id) && g.members.some(id => W(id)?.contract)) : [];
+       const opt = g => `<option value="${esc(g.id)}">${esc(g.name)}${g.mgr && W(g.mgr) ? ` (now ${esc(nameOf(g.mgr))})` : ''}</option>`, og = (l, a) => a.length ? `<optgroup label="${l}">${a.map(opt).join('')}</optgroup>` : '';
+       return `${isNW(w) ? '' : `<div class="row small"><span class="muted sp">Manager</span>${w.retired ? `<b>${mg ? esc(mg.name) : 'None'}</b>` : `<button class="link" data-act="setMgr">${mg ? esc(mg.name) : 'Choose'}</button>`}${gm ? `<span class="tiny muted" style="margin-left:6px">via ${esc(gm.g.name)}</span>` : ''}</div>`}`
+         + (canM ? `<div class="row small"><span class="muted sp">Manages</span><button class="link clip" data-act="setClients">${mine.length ? nms : 'Choose wrestlers'}</button></div>
+         <div class="row small" style="align-items:flex-start"><span class="muted sp">Teams</span><div class="chips" style="margin:0;justify-content:flex-end">${grps.map(g => `<span class="chip">${esc(g.name)}<button data-act="mgrGrpDel" data-id="${g.id}" aria-label="Stop managing ${esc(g.name)}">✕</button></span>`).join('')}${free.length ? `<select data-in="wMgrGrp" data-id="${w.id}" aria-label="Manage a team or faction" style="width:auto;padding:4px 8px"><option value="">＋ Manage a team</option>${og('Tag teams', free.filter(g => (G.teams || []).includes(g) && !isTrios(g)))}${og('Trios teams', free.filter(g => isTrios(g)))}${og('Factions', free.filter(g => (G.factions || []).includes(g)))}</select>` : grps.length ? '' : '<span class="tiny muted">No teams yet</span>'}</div></div>`
+         : mine.length || grps.length ? `<div class="row small"><span class="muted sp">Managed</span><b class="clip">${[...mine.map(x => esc(x.name)), ...grps.map(g => esc(g.name))].join(', ')}</b></div>` : ''); })()}
      ${w.rip ? '' : `<div class="row small"><span class="muted sp">Momentum</span><b style="color:${w.momentum > 5 ? 'var(--good)' : w.momentum < -5 ? 'var(--bad)' : 'inherit'}">${w.momentum > 5 ? '🔥 Hot' : w.momentum < -5 ? '❄️ Cold' : 'Neutral'} (${Math.round(w.momentum)})</b></div>`}
      ${w.rip ? `<div class="row small"><span class="muted sp">Status</span><b>In Memoriam${CON() ? ' · no salary' : ''}</b></div>` : CON() ? `<div class="row small"><span class="muted sp">Contract</span><b>${w.contract ? `${money(w.contract.salary)}/wk · ${lenLabel(w.contract.weeks)} left${nxOn(w) ? ' · non-exclusive' : ''}` : 'Indie star'}</b></div>
      <div class="row small"><span class="muted sp">Would ask for</span><b>${money(askFor(w, prefLen(w)))}/wk · ${lenLabel(prefLen(w))}</b></div>` : `<div class="row small"><span class="muted sp">Status</span><b>${w.contract ? 'On your roster' : 'Indie star'}</b></div>`}
@@ -14239,6 +14255,7 @@ function modalEditTeam(m) {
   const body = `<label class="f"><span>Team name</span><input type="text" data-et="name" value="${esc(d.name)}" maxlength="40" placeholder="e.g. The Iron Syndicate"></label>
     <div class="bd-lab">Kind of team</div><div class="seg-ctl" role="group" aria-label="Kind of team">${[['tag', '👥 Tag team'], ['trios', '👥👤 Trios']].map(([k, l]) => `<button class="${isTrios(d) === (k === 'trios') ? 'on' : ''}" aria-pressed="${isTrios(d) === (k === 'trios')}" data-act="teamKind" data-id="${k}">${l}</button>`).join('')}</div>
     <div class="side"><div class="lbl">Members (${isTrios(d) ? '3 to 4' : '2 to 4'})</div>${chipsFor(d.members, 'members', 4)}${(() => { const c = d.members.map(id => [id, otherTeamOf(id, d.id, d.kind)]).filter(x => x[1]); const k = isTrios(d) ? 'trios team' : 'tag team'; return c.length ? `<div class="small" style="color:var(--warn);margin-top:6px">⚠️ ${c.map(([id, t]) => `${esc(nameOf(id))} is already in ${esc(t.name)}`).join('. ')}. A wrestler can only be in one ${k}.</div>` : `<div class="tiny muted" style="margin-top:4px">A wrestler can be in one tag team and one trios team, and in any number of factions.${isTrios(d) ? ' A tag team plus a partner makes a good trios.' : ''}</div>`; })()}</div>
+    <div class="side"><div class="lbl">Manager (optional)</div>${chipsFor(d.mgr && W(d.mgr) ? [d.mgr] : [], 'mgr', 1)}<div class="tiny muted" style="margin-top:4px">Talks for them, walks them out and stands in their corner at ringside. A member with a manager of their own keeps that one.</div></div>
     ${m.isNew ? '' : `<div class="small" style="margin-bottom:8px">Record together: <b>${teamRec(d)}</b></div>`}
     <label class="f"><span>Team finisher</span><input type="text" data-et="fin" value="${esc(d.fin || '')}" maxlength="30" placeholder="${esc(teamFin({ ...d, fin: '' }))}"><div class="tiny muted" style="margin-top:4px">Their double-team move. They win clean with it, and it gets more over the longer they stay together.${m.isNew ? '' : ` Over: ${Math.round(finOver(d))}/10.`}</div></label>
     <div class="bd-lab">Entrance</div><div class="seg-ctl" role="group" aria-label="Entrance">${[['tog', 'Enter together'], ['sep', 'Enter separately']].map(([k, l]) => `<button class="${teamEnt(d) === k ? 'on' : ''}" aria-pressed="${teamEnt(d) === k}" data-act="teamEntSet" data-id="${k}">${l}</button>`).join('')}</div>
@@ -14254,6 +14271,7 @@ function modalEditFaction(m) {
     ${ts.length ? `<div class="side"><div class="lbl">Tag teams in it</div><div class="filters" style="margin:0">${ts.map(t => `<button class="${d.tms.includes(t.id) ? 'on' : ''}" data-act="fTeam" data-id="${t.id}">👥 ${esc(t.name)}</button>`).join('')}</div><div class="tiny muted" style="margin-top:4px">Adding a team adds its members.</div></div>` : ''}
     <div class="side"><div class="lbl">Members (2 to 8)</div>${chipsFor(d.members, 'members', 8)}</div>
     <div class="side"><div class="lbl">Leader (optional)</div>${d.members.length ? `<div class="filters" style="margin:0;flex-wrap:wrap;overflow:visible" role="group" aria-label="Pick a leader">${d.members.map(id => `<button class="${d.leader === id ? 'on' : ''}" aria-pressed="${d.leader === id}" data-act="fLeader" data-id="${id}">${d.leader === id ? '👑 ' : ''}${esc(nameOf(id))}</button>`).join('')}</div><div class="tiny muted" style="margin-top:4px">Pick one of the members. Tap again to clear.</div>` : '<div class="tiny muted">Add members first, then pick the leader from them.</div>'}</div>
+    <div class="side"><div class="lbl">Manager (optional)</div>${chipsFor(d.mgr && W(d.mgr) ? [d.mgr] : [], 'mgr', 1)}<div class="tiny muted" style="margin-top:4px">Talks for them, walks them out and stands in their corner at ringside. A member with a manager of their own keeps that one.</div></div>
     ${m.isNew ? '' : `<div class="small" style="margin-bottom:8px">Record together: <b>${teamRec(d)}</b></div>`}
     <div class="tiny muted">Any 2 or more members on the same side fight as ${esc(d.name || 'the faction')}: a chemistry bonus that grows with wins, a faction record, and the faction name in results. Faction vs faction matches get a bonus. Six-person tags pick them in one tap.</div>`;
   return modal(m.isNew ? 'New faction' : esc(d.name), body, `${m.isNew ? '' : '<button class="btn bad" data-act="delFaction">Disband</button>'}<button class="btn pri" data-act="saveFaction">Save</button>`);
@@ -15209,7 +15227,9 @@ const A = {
       else if (f.startsWith('corner')) { const i = +f.slice(6), cs = corners(d); cur = cs[i] ? [cs[i].m.id] : []; max = 1; d.sides.flat().forEach(x => others.add(x)); cs.forEach((c, j) => c && j !== i && others.add(c.m.id)); }
       else if (f === 'inter') { cur = d.inter || []; max = 1; [...d.who, ...d.target].forEach(x => others.add(x)); }
       else { cur = d[f]; max = 3; (f === 'who' ? d.target : d.who).forEach(x => others.add(x)); }
-    } else if (m.type === 'wrestler') { const w = W(m.id); cur = w && w.manager && W(w.manager) ? [w.manager] : []; max = 1; others.add(m.id); }
+    } else if (m.type === 'wrestler' && f === 'clients') { cur = managing(m.id).map(x => x.id); max = 12; others.add(m.id); }
+    else if (m.type === 'wrestler') { const w = W(m.id); cur = w && w.manager && W(w.manager) ? [w.manager] : []; max = 1; others.add(m.id); }
+    else if ((m.type === 'editTeam' || m.type === 'editFaction') && f === 'mgr') { cur = d.mgr && W(d.mgr) ? [d.mgr] : []; max = 1; d.members.forEach(x => others.add(x)); }
     else if (m.type === 'editStory') { cur = d[f]; max = 5; (f === 'a' ? d.b : d.a).forEach(x => others.add(x)); }
     else if (m.type === 'title') { if (f === 'contenders') { cur = d.contenders || []; max = 3; d.holder.forEach(x => others.add(x)); } else if (f === 'shot') { cur = []; max = tsz(d); d.holder.forEach(x => others.add(x)); } else { cur = d.holder; max = tsz(d); } }
     else if (m.type === 'community') { cur = m.sel || []; max = 60; }
@@ -15218,7 +15238,7 @@ const A = {
     else if (m.type === 'editTourney') { cur = d.ents; max = +d.size; }
     else if (m.type === 'prize') { cur = d.holder || []; max = 4; }
     // matches, titles, tag teams and tournaments take wrestlers only; promos, angles, ringside and managers take anyone
-    const ring = (m.type === 'seg' && (f.startsWith('side') || f === 'ents')) || ['title', 'editTeam', 'editTourney', 'prize'].includes(m.type);
+    const ring = (m.type === 'seg' && (f.startsWith('side') || f === 'ents')) || (['title', 'editTeam', 'editTourney', 'prize'].includes(m.type) && f !== 'mgr') || (m.type === 'wrestler' && f === 'clients');
     UI.picker = { f, sel: cur.slice(), max, others, free, ring, q: '', allB: m.type === 'seg' && f === 'ents' && !!MT(m.draft.mtype).wide };
     render();
   },
@@ -15239,6 +15259,8 @@ const A = {
     if (p.max === 1 && p.sel.length === 1) A.pickDone();
   },
   setMgr() { A.pickFor('manager'); },
+  setClients() { A.pickFor('clients'); },
+  mgrGrpDel(gid) { const id = UI.modal?.id, g = TM(gid) || FC(gid); if (!g || g.mgr !== id) return; delete g.mgr; commit(`${nameOf(id)} no longer manages ${g.name}.`); },
   roleSw(r) { const r2 = setRole(W(UI.modal?.id), r); if (r2?.no) return toast(r2.no); if (r2) commit(r2.msg); },
   cos() { openModal({ type: 'cos' }); },
   shows() { openModal({ type: 'shows' }); },
@@ -15375,19 +15397,24 @@ const A = {
       else if (p.f.startsWith('corner')) { const i = +p.f.slice(6); fixCorners(d); d.corner[i] = p.sel[0] || null; d.cplan[i] = null; }
       else d[p.f] = p.sel;
     }
+    else if (m.type === 'wrestler' && p.f === 'clients') { const mg = W(m.id); UI.picker = null; if (!mg) return render(); const sel = new Set(p.sel);
+      for (const x of G.wrestlers) { if (x.manager === mg.id && !sel.has(x.id)) delete x.manager; else if (sel.has(x.id) && x.id !== mg.id) x.manager = mg.id; }
+      return commit(p.sel.length ? `${mg.name} now manages ${p.sel.map(nameOf).join(', ')}.` : `${mg.name} doesn't manage anyone now.`); }
     else if (m.type === 'wrestler') { const w = W(m.id); UI.picker = null; if (!w) return render(); w.manager = p.sel[0] || null; return commit(w.manager ? `${nameOf(w.manager)} now manages ${w.name}.` : `${w.name} has no manager now.`); }
     else if (m.type === 'editStory') d[p.f] = p.sel;
     else if (m.type === 'title') { if (p.f === 'shot') { const t = G.titles.find(x => x.id === d.id), sh = p.sel.length && giveShot(p.sel, t, m.shotUse); UI.picker = null; if (sh) { news(`${sh.use === 'any' ? '💼' : '🎟️'} ${sh.ids.map(nameOf).join(' & ')} got a shot at the ${t.name}, ${shotWhen(sh)}.`, 'title'); return commit(`${sh.ids.map(nameOf).join(' & ')} got a title shot.`); } return render(); }
       d[p.f === 'contenders' ? 'contenders' : 'holder'] = p.sel; }
     else if (m.type === 'community') m.sel = p.sel;
-    else if (m.type === 'editTeam' || m.type === 'editTourney') d[p.f] = p.sel;
+    else if ((m.type === 'editTeam' || m.type === 'editFaction') && p.f === 'mgr') d.mgr = p.sel[0] || null;
+    else if (m.type === 'editTeam' || m.type === 'editTourney') { d[p.f] = p.sel; if (m.type === 'editTeam' && d.members.includes(d.mgr)) d.mgr = null; }
     else if (m.type === 'prize') d.holder = p.sel;
-    else if (m.type === 'editFaction') { if (p.f === 'leader') { d.leader = p.sel[0] || null; if (d.leader && !d.members.includes(d.leader) && d.members.length < 8) d.members.push(d.leader); } else { d.members = p.sel; d.tms = d.tms.filter(id => TM(id)?.members.every(x => d.members.includes(x))); } }
+    else if (m.type === 'editFaction') { if (p.f === 'leader') { d.leader = p.sel[0] || null; if (d.leader && !d.members.includes(d.leader) && d.members.length < 8) d.members.push(d.leader); } else { d.members = p.sel; d.tms = d.tms.filter(id => TM(id)?.members.every(x => d.members.includes(x))); if (d.members.includes(d.mgr)) d.mgr = null; } }
     UI.picker = null; render();
   },
   chipDel(id, el) {
     const f = el.dataset.f, d = UI.modal.draft;
     if (UI.modal.type === 'community') { UI.modal.sel = (UI.modal.sel || []).filter(x => x !== id); return render(); }
+    if (f === 'mgr') { d.mgr = null; return render(); }
     if (UI.modal.type === 'seg') { if (f === 'ents') { d.sides = d.sides.filter(sd => !sd.includes(id)); if (d.winner >= d.sides.length) d.winner = -1; } else if (f.startsWith('side')) d.sides[+f.slice(4)] = d.sides[+f.slice(4)].filter(x => x !== id); else d[f] = d[f].filter(x => x !== id); }
     else if (UI.modal.type === 'title') { const k = f === 'contenders' ? 'contenders' : 'holder'; d[k] = (d[k] || []).filter(x => x !== id); }
     else if (UI.modal.type === 'prize') d.holder = (d.holder || []).filter(x => x !== id);
@@ -15676,6 +15703,7 @@ const A = {
     { const k = grpNameTaken(d.name, d.id); if (k) return toast(`There's already ${k} called ${d.name}. Pick another name.`); }
     { const dup = (G.teams || []).find(t => t.id !== d.id && sameSet(t.members, d.members)); if (dup) return toast(`These wrestlers are already a team: ${dup.name}.`); }
     { const c = d.members.map(id => [id, otherTeamOf(id, d.id, d.kind)]).find(x => x[1]); if (c) return toast(`${nameOf(c[0])} is already in ${c[1].name}. A wrestler can only be in one ${isTrios(d) ? 'trios team' : 'tag team'}.`); }
+    if (!d.mgr || d.members.includes(d.mgr) || !W(d.mgr)) delete d.mgr;
     d.fin = String(d.fin || '').trim().slice(0, 30); if (!d.fin) delete d.fin; d.theme = String(d.theme || '').trim().slice(0, 40); if (!d.theme) delete d.theme;
     G.teams ||= []; const i = G.teams.findIndex(t => t.id === d.id);
     // the same wrestlers who were a team before: that's a reunion, and the old record comes back with them
@@ -15699,7 +15727,7 @@ const A = {
   editFaction(id) { const f = id && FC(id); openModal({ type: 'editFaction', isNew: !f, draft: f ? JSON.parse(JSON.stringify(f)) : { id: uid(), name: '', members: [], tms: [], leader: null, w: 0, l: 0, d: 0 } }); },
   fTeam(id) { const d = UI.modal.draft, t = TM(id); if (!t) return;
     if (d.tms.includes(id)) { d.tms = d.tms.filter(x => x !== id); d.members = d.members.filter(x => !t.members.includes(x) || d.tms.some(o => TM(o)?.members.includes(x))); }
-    else { const add = t.members.filter(x => !d.members.includes(x)); if (d.members.length + add.length > 8) return toast('A faction can have up to 8 members.'); d.tms.push(id); d.members.push(...add); }
+    else { const add = t.members.filter(x => !d.members.includes(x)); if (d.members.length + add.length > 8) return toast('A faction can have up to 8 members.'); d.tms.push(id); d.members.push(...add); if (d.members.includes(d.mgr)) d.mgr = null; }
     render(); },
   splitTeam(id) { if (TM(id)) openModal({ type: 'splitTeam', id }); },
   disbandFaction(id) { const f = FC(id); if (!f) return; confirmBox('Disband ' + f.name + '?', 'The faction and its record are removed. Its wrestlers and tag teams stay.', 'Disband', () => { G.factions = G.factions.filter(x => x.id !== id); news(`👑 ${f.name} has disbanded.`, 'story'); commit(); }, true); },
@@ -15717,6 +15745,7 @@ const A = {
     { const dup = (G.factions || []).find(f => f.id !== d.id && sameSet(f.members, d.members)); if (dup) return toast(`These wrestlers are already a faction: ${dup.name}.`); }
     d.tms = d.tms.filter(id => TM(id)?.members.every(x => d.members.includes(x)));
     if (d.leader && !d.members.includes(d.leader)) d.leader = null;
+    if (!d.mgr || d.members.includes(d.mgr) || !W(d.mgr)) delete d.mgr;
     G.factions ||= []; const i = G.factions.findIndex(f => f.id === d.id);
     if (i >= 0) G.factions[i] = d; else { G.factions.push(d); news(`👑 A new faction: ${d.name}${d.leader ? ', led by ' + nameOf(d.leader) : ''}, with ${d.members.filter(x => x !== d.leader).map(nameOf).join(', ')}.`, 'story'); }
     UI.modal = null; commit('Faction saved.');
@@ -16059,8 +16088,8 @@ function makePack(ws, opt) {
     ...(t.belt ? { belt: t.belt } : {}), ...(safePhoto(t.photo) ? { photo: t.photo } : {}), tier: titleTier(t), ...(titleEvery(t) ? { every: titleEvery(t) } : {}), ...(t.dq ? { dq: 1 } : {}), ...(t.division && t.division !== 'Open' ? { division: t.division } : {}) }));
   // tag teams, trios teams and factions whose members are all in the pack, by name
   if (opt?.titles && ws.length > 1) { const ids = new Set(ws.map(w => w.id)), nms = a => a.map(nameOf);
-    p.teams = (G.teams || []).filter(t => t.members.length >= 2 && t.members.every(id => ids.has(id))).slice(0, 80).map(t => ({ name: t.name, ...(isTrios(t) ? { kind: 'trios' } : {}), members: nms(t.members) }));
-    p.factions = (G.factions || []).filter(f => f.members.filter(id => ids.has(id)).length >= 2).slice(0, 40).map(f => ({ name: f.name, members: nms(f.members.filter(id => ids.has(id))), ...(ids.has(f.leader) ? { leader: nameOf(f.leader) } : {}) }));
+    p.teams = (G.teams || []).filter(t => t.members.length >= 2 && t.members.every(id => ids.has(id))).slice(0, 80).map(t => ({ name: t.name, ...(isTrios(t) ? { kind: 'trios' } : {}), members: nms(t.members), ...(ids.has(t.mgr) ? { mgr: nameOf(t.mgr) } : {}) }));
+    p.factions = (G.factions || []).filter(f => f.members.filter(id => ids.has(id)).length >= 2).slice(0, 40).map(f => ({ name: f.name, members: nms(f.members.filter(id => ids.has(id))), ...(ids.has(f.leader) ? { leader: nameOf(f.leader) } : {}), ...(ids.has(f.mgr) ? { mgr: nameOf(f.mgr) } : {}) }));
     if (!p.teams.length) delete p.teams; if (!p.factions.length) delete p.factions; }
   return p;
 }
@@ -16077,8 +16106,8 @@ function cleanPack(p) {
     ...(t.belt && typeof t.belt === 'object' ? { belt: beltClean(t.belt, t) } : {}), ...(safePhoto(t.photo) ? { photo: t.photo } : {}), ...(TLEVELS.some(x => x[0] === t.tier) ? { tier: t.tier, cl: 1 } : {}), ...(titleEvery(t) ? { every: titleEvery(t) } : {}), ...(t.dq ? { dq: true } : {}), ...tExtra(t), ...(DIVISIONS.includes(t.division) ? { division: t.division } : {}) } : null).filter(Boolean) : null;
   // teams and factions only keep members who are in the pack
   const inPack = new Set(ws.map(w => w.name.toLowerCase())), mem = a => [...new Set((Array.isArray(a) ? a : []).map(x => String(x).slice(0, 40)).filter(x => inPack.has(x.toLowerCase())))];
-  const teams = (Array.isArray(p.teams) ? p.teams : []).slice(0, 80).map(t => t && typeof t.name === 'string' ? { name: maskRude(cmText(t.name, 40)), ...(t.kind === 'trios' ? { kind: 'trios' } : {}), members: mem(t.members).slice(0, t.kind === 'trios' ? 3 : 2) } : null).filter(t => t?.name && t.members.length === (t.kind === 'trios' ? 3 : 2));
-  const factions = (Array.isArray(p.factions) ? p.factions : []).slice(0, 40).map(f => { if (!f || typeof f.name !== 'string') return null; const ms = mem(f.members).slice(0, 8), ld = ms.find(x => x === String(f.leader || '')); return { name: maskRude(cmText(f.name, 40)), members: ms, ...(ld ? { leader: ld } : {}) }; }).filter(f => f?.name && f.members.length >= 2);
+  const teams = (Array.isArray(p.teams) ? p.teams : []).slice(0, 80).map(t => t && typeof t.name === 'string' ? { name: maskRude(cmText(t.name, 40)), ...(t.kind === 'trios' ? { kind: 'trios' } : {}), members: mem(t.members).slice(0, t.kind === 'trios' ? 3 : 2), ...(mem([t.mgr]).length ? { mgr: mem([t.mgr])[0] } : {}) } : null).filter(t => t?.name && t.members.length === (t.kind === 'trios' ? 3 : 2));
+  const factions = (Array.isArray(p.factions) ? p.factions : []).slice(0, 40).map(f => { if (!f || typeof f.name !== 'string') return null; const ms = mem(f.members).slice(0, 8), ld = ms.find(x => x === String(f.leader || '')); return { name: maskRude(cmText(f.name, 40)), members: ms, ...(ld ? { leader: ld } : {}), ...(mem([f.mgr]).length ? { mgr: mem([f.mgr])[0] } : {}) }; }).filter(f => f?.name && f.members.length >= 2);
   return { kind: ws.length === 1 ? 'wrestler' : 'roster', title: String(p.title || '').slice(0, 60) || (ws.length === 1 ? ws[0].name : 'Imported roster'), promo: String(p.promo || '').slice(0, 40), wrestlers: ws, titles, ...(teams.length ? { teams } : {}), ...(factions.length ? { factions } : {}) };
 }
 const cmText = (v, n) => String(v || '').replace(/[\u0000-\u001f<>`"]/g, '').trim().slice(0, n);
@@ -16090,13 +16119,15 @@ function packTeams(pack) {
   for (const t of pack.teams || []) {
     const ms = [...new Set(t.members.map(byName).filter(Boolean))], kind = t.kind === 'trios' ? 'trios' : 'tag';
     if (ms.length !== (kind === 'trios' ? 3 : 2) || grpNameTaken(t.name) || G.teams.some(x => sameSet(x.members, ms)) || ms.some(id => otherTeamOf(id, null, kind))) continue;
-    G.teams.push({ id: uid(), name: t.name, members: ms, w: 0, l: 0, d: 0, ...(kind === 'trios' ? { kind: 'trios' } : {}) }); n++;
+    const tm = t.mgr ? byName(t.mgr) : null;
+    G.teams.push({ id: uid(), name: t.name, members: ms, w: 0, l: 0, d: 0, ...(kind === 'trios' ? { kind: 'trios' } : {}), ...(tm && !ms.includes(tm) ? { mgr: tm } : {}) }); n++;
   }
   for (const f of pack.factions || []) {
     const ms = [...new Set(f.members.map(byName).filter(Boolean))].slice(0, 8);
     if (ms.length < 2 || grpNameTaken(f.name) || G.factions.some(x => sameSet(x.members, ms))) continue;
     const ld = f.leader ? byName(f.leader) : null;
-    G.factions.push({ id: uid(), name: f.name, members: ms, tms: G.teams.filter(t => t.members.every(id => ms.includes(id))).map(t => t.id), leader: ms.includes(ld) ? ld : null, w: 0, l: 0, d: 0 }); n++;
+    const fm = f.mgr ? byName(f.mgr) : null;
+    G.factions.push({ id: uid(), name: f.name, members: ms, tms: G.teams.filter(t => t.members.every(id => ms.includes(id))).map(t => t.id), leader: ms.includes(ld) ? ld : null, w: 0, l: 0, d: 0, ...(fm && !ms.includes(fm) ? { mgr: fm } : {}) }); n++;
   }
   return n;
 }
@@ -16146,7 +16177,7 @@ function parseImport(text) {
       if (Array.isArray(j)) j = { wrestlers: j };
       if (j.week && j.promo && Array.isArray(j.wrestlers)) { const nm = id => j.wrestlers.find(w => w.id === id)?.name, nms = a => (Array.isArray(a) ? a : []).map(nm).filter(Boolean);
         j = { title: (j.promo.name || 'Save') + ' roster', promo: j.promo.name, wrestlers: j.wrestlers.filter(w => w.contract), titles: (j.titles || []).map(x => ({ ...x, holders: nms(x.holder) })),
-          teams: (Array.isArray(j.teams) ? j.teams : []).map(t => ({ name: t?.name, kind: t?.kind, members: nms(t?.members) })), factions: (Array.isArray(j.factions) ? j.factions : []).map(f => ({ name: f?.name, members: nms(f?.members), leader: nm(f?.leader) })) }; }
+          teams: (Array.isArray(j.teams) ? j.teams : []).map(t => ({ name: t?.name, kind: t?.kind, members: nms(t?.members), mgr: nm(t?.mgr) })), factions: (Array.isArray(j.factions) ? j.factions : []).map(f => ({ name: f?.name, members: nms(f?.members), leader: nm(f?.leader), mgr: nm(f?.mgr) })) }; }
       const p = cleanPack(j); return p ? { pack: p } : { error: 'No wrestlers found in that file.' };
     }
   } catch (e) { return { error: 'That code or file looks damaged. Copy it again in full.' }; }
@@ -17201,8 +17232,8 @@ function worldCo(r) {
   if (r.house) c.house = { n: clamp(Math.floor(+r.house.n) || 0, 0, HS_MAX), crew: Object.hasOwn(HS_CREW, r.house.crew) ? r.house.crew : 'dev' };
   // tag teams, trios teams and factions travel as member ids from this company's roster
   const ids = new Set(c.roster.map(w => w.id)), grp = (a, n) => (Array.isArray(a) ? a : []).filter(g => g && g.members?.filter(id => ids.has(id)).length >= n);
-  c.teams = grp(r.teams, 2).filter(t => t.members.every(id => ids.has(id))).slice(0, WORLD_TEAMS).map(t => ({ id: t.id, name: t.name, ...(isTrios(t) ? { kind: 'trios' } : {}), members: t.members.slice() }));
-  c.facs = grp(r.facs, 2).slice(0, WORLD_FACS).map(f => ({ id: f.id, name: f.name, members: f.members.filter(id => ids.has(id)), leader: ids.has(f.leader) ? f.leader : null }));
+  c.teams = grp(r.teams, 2).filter(t => t.members.every(id => ids.has(id))).slice(0, WORLD_TEAMS).map(t => ({ id: t.id, name: t.name, ...(isTrios(t) ? { kind: 'trios' } : {}), members: t.members.slice(), ...(ids.has(t.mgr) ? { mgr: t.mgr } : {}) }));
+  c.facs = grp(r.facs, 2).slice(0, WORLD_FACS).map(f => ({ id: f.id, name: f.name, members: f.members.filter(id => ids.has(id)), leader: ids.has(f.leader) ? f.leader : null, ...(ids.has(f.mgr) ? { mgr: f.mgr } : {}) }));
   if (r.tset) c.tset = 1;
   if (r.prizes?.length) c.prizes = worldPrizes(r.prizes, ids);
   ownEnsure(r); if (r.own) c.own = { ...r.own }; if (r.home) c.home = r.home; if (r.era) c.era = { ...r.era }; if (r.eras?.length) c.eras = r.eras.map(e => ({ ...e }));
@@ -17236,8 +17267,8 @@ function coAsRival(g) {
   for (const t of teamT) { const h = t.holder.filter(id => r.roster.some(w => w.id === id)); r.titles.push({ id: t.id, name: t.name, short: t.short, n: tsz(t), ...look(t), ...(+t.prestige ? { pres: clamp(Math.round(+t.prestige), 1, 100) } : {}), div: /wom[ae]n/i.test(t.name) || t.division === "Women's" ? "Women's" : '', mid: true, holder: h.length === tsz(t) ? h : [], since: 1, d: 0, reigns: (t.reigns || []).map(x => ({ nm: x.nm, from: 1, to: x.to ? 1 : 0, d: x.d || 0 })).slice(-10) }); }
   r.titles.forEach(t => { const cur = t.reigns.at(-1); if (cur && !cur.to && t.holder.length) { t.past = t.reigns.slice(0, -1).map(x => x.nm); t.reigns = [{ nm: cur.nm, from: 1, to: 0, d: 0 }]; } else { t.past = t.reigns.map(x => x.nm); t.reigns = []; } });
   const onR = new Set(r.roster.map(w => w.id));
-  r.teams = (g.teams || []).filter(t => t.members.every(id => onR.has(id))).map(t => ({ id: t.id, name: t.name, ...(isTrios(t) ? { kind: 'trios' } : {}), members: t.members.slice() }));
-  r.facs = (g.factions || []).map(f => ({ id: f.id, name: f.name, members: f.members.filter(id => onR.has(id)), leader: onR.has(f.leader) ? f.leader : null })).filter(f => f.members.length >= 2);
+  r.teams = (g.teams || []).filter(t => t.members.every(id => onR.has(id))).map(t => ({ id: t.id, name: t.name, ...(isTrios(t) ? { kind: 'trios' } : {}), members: t.members.slice(), ...(onR.has(t.mgr) ? { mgr: t.mgr } : {}) }));
+  r.facs = (g.factions || []).map(f => ({ id: f.id, name: f.name, members: f.members.filter(id => onR.has(id)), leader: onR.has(f.leader) ? f.leader : null, ...(onR.has(f.mgr) ? { mgr: f.mgr } : {}) })).filter(f => f.members.length >= 2);
   // its Awards & Prizes come along like its belts, so whoever takes it over keeps them
   const pz = (g.prizes || []).map(pzCleanOne).filter(Boolean).slice(0, 40); if (pz.length) r.prizes = pz.map(P => ({ ...P, holder: P.holder.filter(id => onR.has(id)) }));
   return liven(r);
@@ -17284,8 +17315,8 @@ function cleanWorld(raw) {
     delete r.tv; // a world starts fresh TV deals, like contracts
     r.roster = r.roster.slice(0, CO_ROSTER_MAX).map(fixW); r.money = clamp(+r.money || 100000, -1e7, 1e9); r.fans = clamp(+r.fans || 10000, 500, 5e6); r.prestige = clamp(+r.prestige || 40, 1, 100);
     const onR = new Set(r.roster.map(w => w.id)), gName = v => maskRude(String(v || '').slice(0, 40).trim());
-    r.teams = (Array.isArray(r.teams) ? r.teams : []).slice(0, WORLD_TEAMS).map(t => { const ms = [...new Set((Array.isArray(t?.members) ? t.members : []).filter(id => onR.has(id)))], k = t?.kind === 'trios' ? 3 : 2; return ms.length === k && gName(t.name) ? { id: SAFE_ID.test(t.id) ? t.id : uid(), name: gName(t.name), ...(k === 3 ? { kind: 'trios' } : {}), members: ms } : null; }).filter(Boolean);
-    r.facs = (Array.isArray(r.facs) ? r.facs : []).slice(0, WORLD_FACS).map(f => { const ms = [...new Set((Array.isArray(f?.members) ? f.members : []).filter(id => onR.has(id)))].slice(0, 8); return ms.length >= 2 && gName(f.name) ? { id: SAFE_ID.test(f.id) ? f.id : uid(), name: gName(f.name), members: ms, leader: ms.includes(f.leader) ? f.leader : null } : null; }).filter(Boolean);
+    r.teams = (Array.isArray(r.teams) ? r.teams : []).slice(0, WORLD_TEAMS).map(t => { const ms = [...new Set((Array.isArray(t?.members) ? t.members : []).filter(id => onR.has(id)))], k = t?.kind === 'trios' ? 3 : 2; return ms.length === k && gName(t.name) ? { id: SAFE_ID.test(t.id) ? t.id : uid(), name: gName(t.name), ...(k === 3 ? { kind: 'trios' } : {}), members: ms, ...(onR.has(t.mgr) && !ms.includes(t.mgr) ? { mgr: t.mgr } : {}) } : null; }).filter(Boolean);
+    r.facs = (Array.isArray(r.facs) ? r.facs : []).slice(0, WORLD_FACS).map(f => { const ms = [...new Set((Array.isArray(f?.members) ? f.members : []).filter(id => onR.has(id)))].slice(0, 8); return ms.length >= 2 && gName(f.name) ? { id: SAFE_ID.test(f.id) ? f.id : uid(), name: gName(f.name), members: ms, leader: ms.includes(f.leader) ? f.leader : null, ...(onR.has(f.mgr) && !ms.includes(f.mgr) ? { mgr: f.mgr } : {}) } : null; }).filter(Boolean);
     r.titles = (Array.isArray(r.titles) ? r.titles : []).slice(0, WORLD_TITLES).map(t => ({ id: t.id || uid(), name: String(t.name || 'Championship').slice(0, 50), short: String(t.short || 'Title').slice(0, 12), ...(rN(t) > 1 ? { n: rN(t) } : {}), ...(+t.pres ? { pres: clamp(Math.round(+t.pres), 1, 100) } : {}),
       ...(TLEVELS.some(x => x[0] === t.tier) ? { tier: t.tier } : {}), ...([4, 8, 12].includes(+t.every) ? { every: +t.every } : {}), ...(t.dq === true ? { dq: true } : {}), ...tExtra(t), ...(t.bi != null ? { bi: clamp(Math.floor(+t.bi) || 0, 0, MAX_SHOWS - 1) } : {}), ...(t.belt && typeof t.belt === 'object' ? { belt: beltClean(t.belt, t) } : {}), ...(safePhoto(t.photo) ? { photo: t.photo } : {}), div: t.div === "Women's" ? "Women's" : '', mid: !!t.mid || rN(t) > 1, holder: (Array.isArray(t.holder) ? t.holder : []).slice(0, rN(t)), since: 1, d: 0, past: (Array.isArray(t.past) ? t.past : []).slice(-10).map(x => String(x).slice(0, 60)), reigns: (Array.isArray(t.reigns) ? t.reigns : []).slice(-1).map(x => ({ nm: String(x?.nm || '').slice(0, 60), from: 1, to: 0, d: 0 })) }));
     for (const k of ['feuds', 'push', 'log', 'card', 'counter', 'lv', 'red', 'hist']) delete r[k];
@@ -17896,7 +17927,7 @@ function fixCustomMatch(c) {
 function scrubGame(raw) {
   const ENUMS = { align: ['face', 'heel'], style: STYLES, division: DIVISIONS, kind: ['match', 'promo', 'angle', 'trios'], finish: [...Object.keys(FINISHES), ...Object.keys(OLD_FIN)], ptype: Object.keys(PROMO_TYPES), atype: Object.keys(ANGLE_TYPES), topic: Object.keys(PROMO_TOPICS), tone: Object.keys(PROMO_TONES), loc: Object.keys(SEG_PLACES), span: Object.keys(SEG_LENS), outro: Object.keys(SEG_ENDS) };
   const idMap = new Map(), fixId = v => { v = String(v); if (SAFE_ID.test(v)) return v; if (!idMap.has(v)) idMap.set(v, uid()); return idMap.get(v); };
-  const ID_KEYS = /^(id|wid|sid|scorer|pinned|pins|titleId|holder|a|b|who|target|sides|winners|contenders|ids|champId|rival|members|ents|pair|adv|tid|won|rh|tms|leader|runin|turn|manager|corner|coId|brand|bid|showId|loan|cutBy|inter|ans|lostTitle|ctd)$/;
+  const ID_KEYS = /^(id|wid|sid|scorer|pinned|pins|titleId|holder|a|b|who|target|sides|winners|contenders|ids|champId|rival|members|ents|pair|adv|tid|won|rh|tms|leader|runin|turn|manager|mgr|corner|coId|brand|bid|showId|loan|cutBy|inter|ans|lostTitle|ctd)$/;
   let budget = 4000000; // values, not characters: a 2,000-wrestler save with years of history needs well over a million
   // a few short keys are ids or numbers almost everywhere but text inside these objects (by the key that holds them):
   // a storyline's own promo lines {a, b}, Dirt Sheet reviews and takes {h, b}, a storyline's one-line summary,
@@ -23099,6 +23130,7 @@ document.addEventListener('change', e => {
     else if (k === 'shAuto') { const x = showById(el.dataset.id); if (x) { if (el.checked && weekUnits().filter(u => !u.auto).length <= 1) { el.checked = false; return toast('Keep at least one show to book yourself.'); } x.auto = el.checked; commit(el.checked ? `${x.id === G.showId ? G.promo.show : x.name} will book itself.` : ''); } }
     else if (k === 'split') commit(setSplit(el.checked));
     else if (k === 'tBrand') { const t = G.titles.find(x => x.id === el.dataset.id); if (t) { t.brand = showById(el.value) ? el.value : ''; commit(); } }
+    else if (k === 'wMgrGrp') { const w = W(el.dataset.id), g = el.value && (TM(el.value) || FC(el.value)); if (!w || !g || g.members.includes(w.id)) return render(); const old = g.mgr && g.mgr !== w.id && W(g.mgr); g.mgr = w.id; commit(`${w.name} now manages ${g.name}.${old ? ` ${old.name} is out as their manager.` : ''}`); }
     else if (k === 'wRole') { const r = setRole(W(el.dataset.id), el.value); if (r?.no) { toast(r.no); render(); } else if (r) commit(r.msg); }
     else if (k === 'wBrand') { const w = W(el.dataset.id); if (w && el.value === '*') { w.both = true; commit(`${w.name} now works ${allBrands(0)}.`); }
       else if (w && showById(el.value) && exOn()) { delete w.both; w.brand = el.value; const ex = exOf(w);
@@ -23423,10 +23455,11 @@ const MUSIC = (() => {
 document.addEventListener('visibilitychange', () => MUSIC.sync());
 
 // ---------- crash safety ----------
-const VERSION = '1.9.176';
+const VERSION = '1.9.177';
 const SUBREDDIT = 'https://www.reddit.com/r/BookItSim/'; // the player community on Reddit
 const subBtn = (cls = 'btn block') => `<a class="${cls}" href="${SUBREDDIT}" target="_blank" rel="noopener noreferrer" data-act="subreddit">${ic('message')} Join r/BookItSim on Reddit</a>`;
 const WHATS_NEW = [
+  ['💼 Managers for teams and factions', 'Tag teams, trios teams and factions can have a manager now: pick one in the team editor (Office → Teams). Every member gets that manager at ringside and on the mic, unless they have one of their own. Managers can also pick the wrestlers and teams they look after from their own profile.'],
   ['📞 Saves set before 2007 feel like the era', 'With a starting year before 2007, the phone in the top bar is a landline, and viral moments become magazine highlights: wrestlers make the covers of the wrestling magazines, tape traders pass matches around, and streaming offers are home video deals. Once the save reaches 2007, phones and viral clips arrive.'],
   ['🎟️ Title stakes when a champion is booked', 'Add a champion to a match and a row appears right under the names: Title match, Non-title or #1 contender. No more scrolling to the bottom to put the belt on the line. Beat the champion in a #1 contender match and you become the top contender, with a title chase feud started (or an existing feud with the champion heated up).'],
   ['📸 Share your big moments', 'A new champion, a match rated 90 or more, or a great show now gets a poster you can share in one tap: on the final rating screen and in the full results. Photos and pixel wrestlers both work, and the poster carries a small BookIt link at the bottom.'],
@@ -23530,7 +23563,7 @@ const WHATS_NEW = [
   ['🔔 Deeper match booking', 'Nine finishes: clean, submission, roll-up, cheating, run-in, screwjob, DQ, count-out and no contest. Champions keep the belt on a DQ or count-out.'],
   ['⚡ Run-ins', 'Pick who runs in to help the winner. A run-in can start a brand new feud.'],
   ['🔄 Turns in matches', 'Have someone turn heel or face mid-match, even on their own partner.'],
-  ['💼 Managers', 'Give a wrestler a manager from their profile. Managers talk for weak speakers. In the match editor, pick who is at ringside: they keep feuds hot and help teams bond, and getting involved helps their side win, but the ref may throw them out.'],
+  ['💼 Managers', 'Give a wrestler a manager from their profile, or pick the wrestlers and teams a manager looks after from the manager\'s own profile. Tag teams, trios teams and factions can have a manager too (Office → Teams). Managers talk for weak speakers. In the match editor, pick who is at ringside: they keep feuds hot and help teams bond, and getting involved helps their side win, but the ref may throw them out.'],
   ['🔊 Sound', 'The bell, and one crowd reaction for the whole show when the final rating comes in. Mute the music any time from the music button at the top.'],
   ['🎯 Challenge levels', 'Relaxed, Normal or Tough. Fans now level off as you grow, so big companies stay a challenge.'],
   ['💾 Real backups', 'Download a backup file, and get a reminder when it has been a while.'],
