@@ -4039,7 +4039,7 @@ function tSeg(T, r, i) {
 // The company being booked lives in G as always. The player's other companies wait in G.cos as snapshots
 // holding their own roster, titles, stories, money and history. Free agents, retired legends, AI rivals,
 // settings and the calendar are shared. Every company runs one show a week; the week moves on after the last one.
-const SHARED_KEYS = new Set(['v', 'created', 'week', 'settings', 'wrestlers', 'rivalPromos', 'rivals', 'wlog', 'dirt', 'wseed', 'wseedN', 'cos', 'savedAt', 'customMatch', 'wh', 'wy', 'whPast', 'press']);
+const SHARED_KEYS = new Set(['v', 'created', 'week', 'settings', 'wrestlers', 'fut', 'rivalPromos', 'rivals', 'wlog', 'dirt', 'wseed', 'wseedN', 'cos', 'savedAt', 'customMatch', 'wh', 'wy', 'whPast', 'press']);
 const MAX_COS = 10;
 // most shows one week can hold: every company's weekly shows plus a big event each
 const MAX_UNITS = () => MAX_COS * 5 + 2;
@@ -6204,6 +6204,7 @@ function endOfWeek(card, world = true) {
   rivalWeek(world);
   for (const T of G.tourneys || []) if (!T.done) tWalkovers(T);
   if (G.week % 52 === 0) yearEnd(world);
+  if (world) futWeek();
   if (world && (Math.random() < 0.25 || freeAgents().length < 6)) { const w = makeWrestler(randomName(), '', null, null, rnd(0.05, 0.75)); w.joined = G.week; G.wrestlers.push(w); news(`🆕 ${w.name} (${w.style}, ${w.align}) is now an indie star.`, 'contract'); }
   // TV deals: talks open near the end of a deal, and a deal that runs out is renewed or replaced
   if (world) tvRivWeek();
@@ -11456,6 +11457,7 @@ function faView(all) {
   return `${ind ? `<div class="alert" style="margin-bottom:10px"><span class="ic">${ic('calendar')}</span><div class="sp small"><b>${esc(G.promo.name)} is an indie.</b> You don't sign anyone. When you book a match or segment, the picker lists every indie star free that night with their fee per show. You pay it only for the shows they work.</div></div>` : `<div class="small muted" style="margin-bottom:8px">Unsigned talent. Rivals sign them over time.${CON() ? ' Tag teams sign together. Anyone can also work per appearance: you pay only for the shows they\'re on.' : ''}</div>`}
   ${ind ? '' : gl.length ? `<div class="sec">💰 Your per-appearance talent (${gl.length})</div><div class="list" style="margin-bottom:12px">${gl.map(({ w, d }) => wItem(w, 'guestDeal', `${d.excl ? 'exclusive' : 'non-exclusive'} · until week ${d.until} · ${d.apps} appearance${d.apps === 1 ? '' : 's'}${w.retired ? ' · legend' : ''}`)).join('')}</div>` : ''}
   ${ind ? "" : nxList()}
+  ${futList()}
   ${all.length ? `<div class="row" style="margin-bottom:10px"><input type="search" placeholder="Search indie stars" aria-label="Search indie stars" value="${esc(UI.faQ || '')}" data-in="faQ" style="flex:1">
     <select data-in="faSort" style="width:auto;max-width:45%" aria-label="Sort indie stars by">${FA_SORTS().map(([k, l]) => `<option value="${k}" ${s === k ? 'selected' : ''}>${l}</option>`).join('')}</select>${revBtn('fa', 'indie star')}</div>
   ${divs.length > 1 ? `<div class="filters">${[['all', 'All'], ...divs.map(d => [d, d])].map(([k, l]) => `<button class="${dv === k ? 'on' : ''}" data-act="faDiv" data-id="${esc(k)}">${l}</button>`).join('')}</div>` : ''}
@@ -16196,7 +16198,7 @@ function fromPack(pw, signIt) {
   return w;
 }
 function importPack(pack, mode) {
-  let added = 0, updated = 0, rookies = 0, noYr = 0, noSchool = 0, noRoom = 0;
+  let added = 0, updated = 0, rookies = 0, noYr = 0, noSchool = 0, noRoom = 0, waiting = 0;
   const skipped = importClash(pack, mode), skip = new Set(skipped.map(x => nameKey(x.name)));
   if (mode === 'replace') {
     G.wrestlers = multi() ? G.wrestlers.filter(w => !w.contract) : []; // in a shared world the indie stars belong to everyone G.stories = []; G.card = []; G.future = {}; G.teams = []; G.factions = [];
@@ -16208,7 +16210,9 @@ function importPack(pack, mode) {
     // on a non-exclusive deal elsewhere: they sign non-exclusive with you too (indie stars mode: they're already listed)
     { const x = !G.wrestlers.some(w => nameKey(w.name) === nameKey(pw.name)) && nxImport(pw.name, mode); if (x) { if (mode === 'free') listed++; else if (nxImportSign(x)) shared++; continue; } }
     // a debut date still to come: they train on the rookie roster until then (your roster only)
-    const dw = mode !== 'free' && pw.debut ? debutWk(pw.debut) : 0; if (dw < 0) noYr++;
+    const dw = pw.debut ? debutWk(pw.debut) : 0; if (dw < 0) noYr++;
+    // indie stars mode: a debut still to come waits off the scene until that week (futWeek), then joins Indie Stars
+    if (mode === 'free' && dw > G.week) { futHold(pw, dw); waiting++; continue; }
     if (dw > G.week && !schoolOpen()) noSchool++;
     else if (dw > G.week && !schoolRoom() && !trainees().some(x => nameKey(x.name) === nameKey(pw.name))) noRoom++;
     else if (dw > G.week && !trainees().some(x => nameKey(x.name) === nameKey(pw.name))) {
@@ -16231,6 +16235,7 @@ function importPack(pack, mode) {
   if (mode === 'replace') news(`📦 New roster loaded: "${pack.title}" (${added} wrestlers). Set your champions in Office → Titles.`, 'office');
   else news(`📦 Imported "${pack.title}": ${added} new${updated ? ', ' + updated + ' updated' : ''}${mode === 'free' ? ' (as indie stars)' : ''}.`, 'contract');
   if (teams) news(`👥 ${teams} team${teams > 1 ? 's and factions' : ' or faction'} came with "${pack.title}". See Office → Teams.`, 'story');
+  if (waiting) news(`📅 ${waiting} from "${pack.title}" ${waiting > 1 ? 'have debut dates' : 'has a debut date'} still to come. ${waiting > 1 ? 'They join' : 'That one joins'} Indie Stars on ${waiting > 1 ? 'their' : 'the'} debut week (Office → Indie Stars → Debuting later).`, 'contract');
   if (rookies) news(`🎓 ${rookies} from "${pack.title}" ${rookies > 1 ? 'have' : 'has'} a debut date still to come and wait${rookies > 1 ? '' : 's'} on the rookie roster (Office → Training).`, 'office');
   if (noSchool) news(`${ic('alert')} ${noSchool} from "${pack.title}" ${noSchool > 1 ? 'have debut dates' : 'has a debut date'} still to come, but ${G.promo.name} has no training school to hold rookies, so ${noSchool > 1 ? 'they' : 'that one'} joined straight away. Open a school in Office → Training for a rookie roster.`, 'office');
   if (noRoom) news(`${ic('alert')} The school ran out of spots, so ${noRoom} from "${pack.title}" with a debut date still to come joined straight away. Expand the school in Office → Training for more room.`, 'office');
@@ -16238,7 +16243,7 @@ function importPack(pack, mode) {
   if (shared) news(`🖊️ ${shared} from "${pack.title}" ${shared > 1 ? 'were' : 'was'} on non-exclusive deals with other companies, so ${shared > 1 ? 'they' : 'that one'} signed non-exclusive deals with you too. The other deal came first, so it wins a double booking.`, 'contract');
   if (listed) news(`💼 ${listed} from "${pack.title}" ${listed > 1 ? 'are' : 'is'} on non-exclusive deals with other companies, and already listed in Office → Indie Stars.`, 'contract');
   if (skipped.length) news(`${ic('alert')} ${skipped.length} from "${pack.title}" ${skipped.length > 1 ? 'were' : 'was'} left out because they already work for another company in this world: ${clashTxt(skipped, 30)}.`, 'contract');
-  return { added, updated, teams, skipped, rookies, shared };
+  return { added, updated, teams, skipped, rookies, shared, waiting };
 }
 
 // ---- photo: shrink to a small square so saves stay light ----
@@ -18706,7 +18711,7 @@ const CREATOR_ACTIONS = {
       const o = MON() && CON() && m.mode !== 'free' ? weekOutlook() : null, over = o && o.net < 0 && r.added >= 5;
       if (over) { news(`${ic('alert')} Payroll is now ${money(o.payroll)} a week, more than a normal week brings in. Fit it to your budget in Office → Money.`, 'office');
         try { asstText('Payroll is over budget', `Boss, that import puts payroll at ${money(o.payroll)} a week, and a normal week brings in ${money(o.income)}. A month in the red and an investor takes over the books. Fit payroll in Office → Money${G.fans < BUDGETS.major.fans ? ', or start this roster as a Major promotion (New company → budget step), which is made for big rosters' : ''}.`); } catch (e) { } }
-      commit(`${r.added} added${r.updated ? ', ' + r.updated + ' updated' : ''}${r.teams ? ', ' + r.teams + ' team' + (r.teams > 1 ? 's' : '') : ''}${r.rookies ? `, ${r.rookies} on the rookie roster until their debut` : ''}${r.skipped.length ? `, ${r.skipped.length} left out (already at another company)` : ''}.${over ? ' Payroll is over budget: see Office → Money.' : ''}`); };
+      commit(`${r.added} added${r.updated ? ', ' + r.updated + ' updated' : ''}${r.teams ? ', ' + r.teams + ' team' + (r.teams > 1 ? 's' : '') : ''}${r.rookies ? `, ${r.rookies} on the rookie roster until their debut` : ''}${r.waiting ? `, ${r.waiting} join Indie Stars on their debut week` : ''}${r.skipped.length ? `, ${r.skipped.length} left out (already at another company)` : ''}.${over ? ' Payroll is over budget: see Office → Money.' : ''}`); };
     if (m.mode === 'replace' && G.wrestlers.length) confirmBox('Replace your whole roster?', 'Everyone is removed and stories and cards are cleared. Titles go vacant unless the import has champions.', 'Replace roster', go, true);
     else go();
   },
@@ -21431,6 +21436,23 @@ function coachWeek() {
   }
 }
 // end of week (ahead = 1, so they're ready for next week's show) or when you come back to a company
+// G.fut: imported indie stars whose debut is still to come ({ wk, w }). They're nobody's yet, so they live with the world
+// (SHARED_KEYS) and join Indie Stars on their debut week. An unsigned same-name indie star is replaced by the waiting one.
+function futHold(pw, wk) {
+  const k = nameKey(pw.name); G.fut = (G.fut || []).filter(x => nameKey(x.w.name) !== k);
+  G.wrestlers = G.wrestlers.filter(w => w.contract || w.retired || nameKey(w.name) !== k);
+  const w = fromPack({ ...pw, debut: undefined }, false); delete w.debut; G.fut.push({ wk, w });
+}
+function futWeek() {
+  if (!G?.fut?.length) return 0; let n = 0; const ix = elseIndex(true);
+  G.fut = G.fut.filter(({ wk, w }) => { if (wk > G.week) return true;
+    const k = nameKey(w.name); if (ix.has(k) || G.wrestlers.some(x => nameKey(x.name) === k)) return false; // someone by that name is already around
+    w.joined = G.week; G.wrestlers.push(w); n++; news(`🆕 ${w.name} made ${pn(w).their} debut and is now an indie star.`, 'contract'); return false; });
+  if (!G.fut.length) delete G.fut;
+  return n;
+}
+const futList = () => { const xs = (G.fut || []).slice().sort((a, b) => a.wk - b.wk); if (!xs.length) return '';
+  return `<details class="rt-list" style="margin-bottom:12px"><summary class="small"><b>${ic('calendar')} Debuting later (${xs.length})</b> ▾</summary><div class="card" style="padding:4px 12px;margin-top:6px">${xs.map(({ wk, w }) => `<div class="news">${av(w, 28)}<span class="sp"><b class="n-${w.align || 'face'}">${esc(w.name)}</b> <span class="tiny muted">${esc([w.style, w.division].filter(Boolean).join(' · '))} · debuts ${esc(debName(wk))}</span></span></div>`).join('')}</div></details>`; };
 function rookieDebuts(ahead = 0) {
   if (!G || !G.school) return 0; let n = 0;
   for (const w of trainees().slice()) { if (!w.deb) w.deb = debDefault(w); if (G.week + ahead >= w.deb) { graduate(w, true); n++; } }
@@ -23455,7 +23477,7 @@ const MUSIC = (() => {
 document.addEventListener('visibilitychange', () => MUSIC.sync());
 
 // ---------- crash safety ----------
-const VERSION = '1.9.177';
+const VERSION = '1.9.178';
 const SUBREDDIT = 'https://www.reddit.com/r/BookItSim/'; // the player community on Reddit
 const subBtn = (cls = 'btn block') => `<a class="${cls}" href="${SUBREDDIT}" target="_blank" rel="noopener noreferrer" data-act="subreddit">${ic('message')} Join r/BookItSim on Reddit</a>`;
 const WHATS_NEW = [
