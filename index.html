@@ -7519,7 +7519,14 @@ function rivalWeek(world = true) {
 function purgeW(id) { const w = W(id); if (!w) return; if (w.contract) leaveCompany(w, 'removed');
   G.wrestlers = G.wrestlers.filter(x => x.id !== id);
   G.stories.forEach(s => { s.a = s.a.filter(x => x !== id); s.b = s.b.filter(x => x !== id); });
-  G.titles.forEach(t => t.holder = t.holder.filter(x => x !== id)); }
+  G.titles.forEach(t => t.holder = t.holder.filter(x => x !== id));
+  // an indie star can be on a card (per-appearance deal), a team or a faction without a contract
+  [G.card, ...Object.values(G.future || {})].forEach(c => (c || []).forEach(seg => removeFromSeg(seg, id)));
+  for (const f of G.factions || []) { f.members = f.members.filter(x => x !== id); if (f.leader === id) f.leader = null; if (f.mgr === id) delete f.mgr; }
+  for (const tm of G.teams || []) { tm.members = tm.members.filter(x => x !== id); if (tm.mgr === id) delete tm.mgr; }
+  G.teams = (G.teams || []).filter(tm => tm.members.length >= 2);
+  G.guests = (G.guests || []).filter(d => d.id !== id);
+  if (UI.bk?.sel) delete UI.bk.sel[id]; }
 function leaveCompany(w, why) {
   bondLeave(w);
   for (const t of G.titles) if (t.holder.includes(w.id)) { crown(t, []); t.holder = t.tag ? [] : t.holder.filter(h => h !== w.id); /* a team belt is vacated when one of its holders leaves */ if (t.holder.length) crown(t, t.holder); news(`🏆 The ${t.name} is vacant after ${w.name} left.`, 'title'); }
@@ -7803,9 +7810,9 @@ function ctTools(list) {
 // Bulk editing (Roster tab + Office → Contracts, option A): Select turns the rows into tick boxes and a bar pinned above the tabs
 // acts on everyone ticked. UI.bk = { pg: 'roster'|'ct', sel: { id: 1 } }. Each action opens a short sheet (modal type 'bulk').
 const bkOn = pg => UI.bk?.pg === pg;
-const bkWs = () => UI.bk ? signed().filter(w => UI.bk.sel[w.id]) : [];
+const bkWs = () => UI.bk ? (UI.bk.pg === 'fa' ? freeAgents() : signed()).filter(w => UI.bk.sel[w.id]) : [];
 const bkSand = () => !!G.settings.sandbox;
-const bkShown = pg => pg === 'ct' ? ctView(signed()) : rosterList();
+const bkShown = pg => pg === 'ct' ? ctView(signed()) : pg === 'fa' ? faShown(freeAgents()) : rosterList();
 // ---- long lists come in pages, so a 2,000-person roster draws 60 rows instead of 2,000 (massive saves, 2026-12-11) ----
 // The next page loads by itself when the end of the list scrolls into view, or with the button. A new search, filter or sort starts again at 60.
 const PAGE = 60;
@@ -7836,10 +7843,12 @@ function bkItem(pg, w, act, extra) {
 function bkBar(pg) {
   if (!bkOn(pg)) return '';
   const ws = bkWs(), n = ws.length, b = (k, i, l) => `<button class="btn" data-act="bkAct" data-id="${k}" ${n ? '' : 'disabled aria-disabled="true"'}>${ic(i)}<span>${l}</span></button>`;
-  const acts = pg === 'ct'
+  const acts = pg === 'fa'
+    ? [b('del', 'trash', 'Delete'), b('turn', 'swap', 'Turn'), b('div', 'layers', 'Div.'), b('more', 'menu', 'More')]
+    : pg === 'ct'
     ? [CON() ? b('resign', 'refresh', 'Renew') : '', b('release', 'door', 'Release'), b('turn', 'swap', 'Turn'), b('div', 'layers', 'Div.'), bkSand() ? b('more', 'menu', 'More') : ''].filter(Boolean)
     : [b('turn', 'swap', 'Turn'), b('div', 'layers', 'Div.'), splitOn() || exOn() ? b('brand', 'tv', 'Brand') : '', b('deal', 'pen', 'Deal'), bkSand() ? b('more', 'menu', 'More') : ''].filter(Boolean);
-  return `<div class="bk-pad" aria-hidden="true"></div><div class="bk-bar" role="region" aria-label="Bulk actions"><div class="row" style="white-space:nowrap"><b aria-live="polite">${n ? `${n} selected` : 'Tick wrestlers to edit them together'}</b><span class="sp"></span>${n && CON() && MON() ? `<span class="small muted">Pay ${money(sum(ws.map(w => w.contract.salary)))}/wk</span>` : ''}</div>
+  return `<div class="bk-pad" aria-hidden="true"></div><div class="bk-bar" role="region" aria-label="Bulk actions"><div class="row" style="white-space:nowrap"><b aria-live="polite">${n ? `${n} selected` : 'Tick wrestlers to edit them together'}</b><span class="sp"></span>${n && CON() && MON() && pg !== 'fa' ? `<span class="small muted">Pay ${money(sum(ws.map(w => w.contract.salary)))}/wk</span>` : ''}</div>
     <div class="bk-acts" style="grid-template-columns:repeat(${acts.length},1fr)">${acts.join('')}</div></div>`;
 }
 // what re-signing everyone ticked at their asking price and preferred length would cost
@@ -11445,11 +11454,16 @@ function faSorted(list, s) {
   const d = revDir('fa');
   return list.slice().sort((a, b) => d * f(a, b));
 }
+// the indie stars the list shows, after search, division and sort
+function faShown(all) {
+  const q = (UI.faQ || '').toLowerCase().trim(), dv = UI.faDiv || 'all';
+  return faSorted(all.filter(w => (!q || (w.name + ' ' + (w.nick || '') + ' ' + w.style).toLowerCase().includes(q)) && (dv === 'all' || (w.division || 'Open') === dv)), UI.faSort || 'pop');
+}
 function faView(all) {
-  const q = (UI.faQ || '').toLowerCase().trim(), dv = UI.faDiv || 'all', s = UI.faSort || 'pop';
+  const dv = UI.faDiv || 'all', s = UI.faSort || 'pop', sb = SANDBOX();
   const divs = DIVISIONS.filter(d => all.some(w => (w.division || 'Open') === d));
-  let list = all.filter(w => (!q || (w.name + ' ' + (w.nick || '') + ' ' + w.style).toLowerCase().includes(q)) && (dv === 'all' || (w.division || 'Open') === dv));
-  list = faSorted(list, s);
+  const list = faShown(all);
+  if (!sb && bkOn('fa')) UI.bk = null;
   const tm = w => (G.teams || []).find(t => t.members.includes(w.id) && t.members.some(id => id !== w.id && freeAgents().some(x => x.id === id)));
   const extra = w => { const t = tm(w); return (CON() ? `asks <b>${money(askFor(w, prefLen(w)))}</b>/wk · ${lenLabel(prefLen(w))}` : 'tap to sign instantly') + ` · Age ${w.age}${skillsShown() && w.pot ? ` · Pot ${Math.round(w.pot)}` : ''}${t ? ` · 👥 ${esc(t.name)}` : ''}`; };
   const gl = CON() ? guestList() : [];
@@ -11462,7 +11476,8 @@ function faView(all) {
     <select data-in="faSort" style="width:auto;max-width:45%" aria-label="Sort indie stars by">${FA_SORTS().map(([k, l]) => `<option value="${k}" ${s === k ? 'selected' : ''}>${l}</option>`).join('')}</select>${revBtn('fa', 'indie star')}</div>
   ${divs.length > 1 ? `<div class="filters">${[['all', 'All'], ...divs.map(d => [d, d])].map(([k, l]) => `<button class="${dv === k ? 'on' : ''}" data-act="faDiv" data-id="${esc(k)}">${l}</button>`).join('')}</div>` : ''}
   <div class="small muted" style="margin-bottom:8px">${list.length} of ${all.length} indie stars</div>` : ''}
-  <div class="list">${pageList('fa', list, w => ind ? wItem(w, 'openW', ix(w)) : wItem(w, 'negotiate', extra(w))) || `<div class="empty">${all.length ? 'Nobody matches.' : 'No indie stars right now.'}</div>`}</div><button class="btn block" style="margin-top:12px" data-act="createW">+ Create a wrestler</button>`;
+  ${sb ? bkHead('fa', list).replace('Select several', 'Select to delete or edit') : ''}
+  <div class="list">${pageList('fa', list, w => sb ? bkItem('fa', w, ind ? 'openW' : 'negotiate', ind ? ix(w) : extra(w)) : ind ? wItem(w, 'openW', ix(w)) : wItem(w, 'negotiate', extra(w))) || `<div class="empty">${all.length ? 'Nobody matches.' : 'No indie stars right now.'}</div>`}</div><button class="btn block" style="margin-top:12px" data-act="createW">+ Create a wrestler</button>${sb ? bkBar('fa') : ''}`;
 }
 // personnel: what matters is the mic, charisma and who they look after
 function nwLine(w) {
@@ -13909,7 +13924,7 @@ function modalNegotiate(m) {
    <label class="f"><span>Length</span><div class="seg-ctl">${DEAL_LENS.map(([n, l]) => `<button class="${m.weeks === n ? 'on' : ''}" data-act="negLen" data-id="${n}">${l}${n === prefLen(w) ? ' ★' : ''}</button>`).join('')}</div></label>
    <div id="negChance">${negChanceHTML(w, m)}</div>
    ${w.contract ? `<div class="sec">Release</div><div class="small muted" style="margin-bottom:8px">Releasing ${esc(w.name)} costs a buyout of ${money(buyout)} (25% of what's left) and ${pn(w).they} become${pn(w).s} an indie star.</div><button class="btn bad block" data-act="release" data-id="${w.id}">Release ${esc(w.name)}</button>` : ''}`;
-  return modal(team ? 'Team contract talks' : w.contract ? 'Contract talks' : 'Sign indie star', body, `<button class="btn" data-act="closeModal">Cancel</button><button class="btn pri" data-act="offer">Make ${team ? 'team ' : ''}offer</button>`);
+  return modal(team ? 'Team contract talks' : w.contract ? 'Contract talks' : 'Sign indie star', body, `${SANDBOX() && !w.contract && !team && G.wrestlers.includes(w) ? `<button class="btn bad" data-act="faDel" data-id="${w.id}">${ic('trash')} Delete</button>` : ''}<button class="btn" data-act="closeModal">Cancel</button><button class="btn pri" data-act="offer">Make ${team ? 'team ' : ''}offer</button>`);
 }
 // the merch cut: a share of what their products sell, for a deal that's easier to sign
 const MC_STEPS = [0, 10, 20, 30, 50];
@@ -15612,6 +15627,9 @@ const A = {
   nxCo(id) { UI.nxCo = id; render(); },
   ctF(id) { UI.ctF = id; render(); },
   // bulk editing: Select several, tick, then act on everyone ticked
+  // sandbox: delete one indie star from the game (from their Sign indie star sheet or profile)
+  faDel(id) { const w = W(id); if (!w || w.contract || !SANDBOX()) return;
+    confirmBox('Delete ' + w.name + '?', `${pn(w).They} will be removed from the game for good.`, 'Delete', () => { purgeW(id); UI.modal = null; commit('Deleted.'); }, true); },
   bkStart(pg) { UI.bk = { pg, sel: {} }; render(); },
   bkDone() { UI.bk = null; render(); },
   bkClear() { if (UI.bk) UI.bk.sel = {}; render(); },
@@ -15624,7 +15642,7 @@ const A = {
     bar.replaceWith(t.querySelector('.bk-bar')); hd.replaceWith(t.querySelector('.bk-head')); },
   pgMore(k) { const st = UI.pg?.[k]; if (!st) return; st.n += PAGE * 2; render(); },
   bkAll(pg) { if (!bkOn(pg)) return; const l = bkShown(pg), all = l.length && l.every(w => UI.bk.sel[w.id]); for (const w of l) if (all) delete UI.bk.sel[w.id]; else UI.bk.sel[w.id] = 1; render(); },
-  bkAct(k) { if (!bkWs().length) return toast('Tick some wrestlers first.'); openModal({ type: 'bulk', k }); },
+  bkAct(k) { if (!bkWs().length) return toast('Tick some wrestlers first.'); if (k === 'del') return A.bkDo('del'); openModal({ type: 'bulk', k }); },
   bkDo(code) {
     const ws = bkWs(), ring = ws.filter(inRing), i = String(code).indexOf(':'), k = i < 0 ? code : code.slice(0, i), v = i < 0 ? '' : code.slice(i + 1);
     if (!ws.length) { UI.modal = null; return render(); }
@@ -15653,6 +15671,14 @@ const A = {
       }, true);
     }
     if (!bkSand()) return;
+    if (k === 'del') {
+      const fa = ws.filter(w => !w.contract);
+      if (!fa.length) return;
+      return confirmBox(`Delete ${fa.length} indie star${fa.length === 1 ? '' : 's'}?`, `${fa.slice(0, 30).map(w => w.name).join(', ')}${fa.length > 30 ? ` and ${fa.length - 30} more` : ''} will be removed from the game for good. Any per-appearance deals end and they come off booked cards.`, 'Delete', () => {
+        for (const w of fa) purgeW(w.id);
+        UI.modal = null; commit(`${fa.length} deleted.`);
+      }, true);
+    }
     const n = +v || 0;
     if (k === 'pay') { for (const w of ws) w.contract.salary = Math.max(100, Math.round(w.contract.salary * (1 + n / 100) / 100) * 100); return done(`Pay ${n > 0 ? 'up' : 'down'} ${Math.abs(n)}% for ${ws.length}.`); }
     if (k === 'len' && n > 0) { for (const w of ws) w.contract.weeks = n; return done(`${ws.length} deals now run ${lenLabel(n)}.`); }
@@ -23477,10 +23503,11 @@ const MUSIC = (() => {
 document.addEventListener('visibilitychange', () => MUSIC.sync());
 
 // ---------- crash safety ----------
-const VERSION = '1.9.178';
+const VERSION = '1.9.179';
 const SUBREDDIT = 'https://www.reddit.com/r/BookItSim/'; // the player community on Reddit
 const subBtn = (cls = 'btn block') => `<a class="${cls}" href="${SUBREDDIT}" target="_blank" rel="noopener noreferrer" data-act="subreddit">${ic('message')} Join r/BookItSim on Reddit</a>`;
 const WHATS_NEW = [
+  ['🗑 Delete indie stars in Sandbox', 'With Sandbox on, Office → Indie Stars has a Select button: tick as many indie stars as you like and delete them from the game in one go, or turn them, change their division and nudge their stats. A single indie star can also be deleted from their Sign indie star sheet.'],
   ['💼 Managers for teams and factions', 'Tag teams, trios teams and factions can have a manager now: pick one in the team editor (Office → Teams). Every member gets that manager at ringside and on the mic, unless they have one of their own. Managers can also pick the wrestlers and teams they look after from their own profile.'],
   ['📞 Saves set before 2007 feel like the era', 'With a starting year before 2007, the phone in the top bar is a landline, and viral moments become magazine highlights: wrestlers make the covers of the wrestling magazines, tape traders pass matches around, and streaming offers are home video deals. Once the save reaches 2007, phones and viral clips arrive.'],
   ['🎟️ Title stakes when a champion is booked', 'Add a champion to a match and a row appears right under the names: Title match, Non-title or #1 contender. No more scrolling to the bottom to put the belt on the line. Beat the champion in a #1 contender match and you become the top contender, with a title chase feud started (or an existing feud with the champion heated up).'],
