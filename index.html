@@ -17001,11 +17001,11 @@ function cItem(key) { const [a, id, n] = String(key || '').split('|'); const i =
 const packWs = i => i._ws || (i._ws = cleanPack(pixPack(i))?.wrestlers || []);
 // ---- roster photos: a big roster's photos sit in their own gzipped row (pix1..pix10/<player id>), so they don't
 // fill the player's Community space, and Community only downloads them when someone opens that roster ----
-const PIX_SLOTS = 10, pixSlots = () => isSup() ? PIX_SLOTS : 5, pixMax = () => isSup() ? 790000 : 395000, PIX_INLINE = 40000;
+const PIX_SLOTS = 10, PIX_ALL = 50, OWNER_ROW = 2390000, pixSlots = () => COMM.owner ? PIX_ALL : isSup() ? PIX_SLOTS : 5, pixMax = () => COMM.owner ? OWNER_ROW : isSup() ? 790000 : 395000, PIX_INLINE = 40000; // the owner (Community moderator) has no player limits: 50 photo slots and 2.4 MB rows (setup.sql docs_rowsize)
 const PIX = new Map(), PIX_LOAD = new Map(), PIX_FAIL = new Set(), pixKey = i => i.author + '|' + i.id + (i.upd ? '~' + i.upd : ''); // an updated world has new photos
 // a roster's photos sit in one slot (px: 3) or, for a huge roster, are spread over several (px: [2, 3, 4]); each slot row
 // says where its part starts
-const pxList = i => [...new Set((Array.isArray(i?.px) ? i.px : [i?.px]).filter(k => Number.isInteger(k) && k >= 1 && k <= PIX_SLOTS))].slice(0, PIX_SLOTS);
+const pxList = i => [...new Set((Array.isArray(i?.px) ? i.px : [i?.px]).filter(k => Number.isInteger(k) && k >= 1 && k <= PIX_ALL))].slice(0, PIX_ALL);
 const pixWaiting = i => pxList(i).length > 0 && !PIX.has(pixKey(i));
 function pixPack(i) {
   const a = i.px && PIX.get(pixKey(i)); if (!a || !Array.isArray(i.pack?.wrestlers)) return i.pack;
@@ -17178,7 +17178,7 @@ async function inboxAdd(col, entry, max) {
 }
 const popScore = i => (i.nLikes || 0) * 3 + (i.nUses || 0) + (i.author === 'featured' ? 1000 : 0);
 // ---- shared save files: trimmed, gzipped and base64'd so a few fit in each player's space ----
-const saveShareMax = () => isSup() ? 10 : 3, spaceMax = () => isSup() ? 790000 : 395000; // the server allows 400 KB, or 800 KB for supporters (setup.sql docs_rowsize)
+const saveShareMax = () => COMM.owner ? 999 : isSup() ? 10 : 3, spaceMax = () => COMM.owner ? OWNER_ROW : isSup() ? 790000 : 395000; // the server allows 400 KB, or 800 KB for supporters (setup.sql docs_rowsize)
 async function gz(str) {
   const cs = new Blob([str]).stream().pipeThrough(new CompressionStream('gzip'));
   const buf = new Uint8Array(await new Response(cs).arrayBuffer()); let bin = '';
@@ -18221,7 +18221,7 @@ function modalCommunity(m) {
           <div class="seg-ctl sm"><button class="${upd ? 'on' : ''}" data-act="cUpd" data-id="1" aria-pressed="${upd}">Update it</button><button class="${upd ? '' : 'on'}" data-act="cUpd" data-id="" aria-pressed="${!upd}">Share as new</button></div>
           <div class="tiny muted" style="margin-top:6px">${upd ? 'Its listing, likes and player count stay, and new players get this version. Games already started in it carry on as they are.' : 'Both worlds will be listed, with the same name.'}</div></div>` : ''}</div>
         <label class="f"><span>Description</span><textarea data-in="cDesc" maxlength="300" style="min-height:70px" placeholder="${upd && old.desc ? esc(old.desc.slice(0, 120)) : 'What kind of world is it? Who\'s on top? Which company would you take over?'}">${esc(m.desc || '')}</textarea></label>
-        <div class="tiny muted" style="margin:6px 0 10px">${upd ? 'Leave the description empty to keep the old one. ' : ''}You can have ${saveShareMax()} worlds shared at once${mineW ? ` (you have ${mineW})` : ''}. Everyone can see it, with your name. Keep it friendly.</div>
+        <div class="tiny muted" style="margin:6px 0 10px">${upd ? 'Leave the description empty to keep the old one. ' : ''}${COMM.owner ? 'No limit on shared worlds for you' : `You can have ${saveShareMax()} worlds shared at once`}${mineW ? ` (you have ${mineW})` : ''}. Everyone can see it, with your name. Keep it friendly.</div>
         ${COMM.canWrite === false ? '<div class="alert warn"><span class="ic">🔒</span><div class="small">You can browse. Sharing needs access from the owner.</div></div>' : `<button class="btn pri block" data-act="cPublishWorld" ${full || cos.length < 2 ? 'disabled' : ''}>${full ? 'Remove an old world in My uploads first' : cos.length < 2 ? 'A world needs at least 2 companies' : upd ? '🌍 Update this world' : '🌍 Share this world'}</button>`}`;
       return modal('🌐 Community', body);
     }
@@ -18895,7 +18895,7 @@ const CREATOR_ACTIONS = {
   sbWipe() {
     if (!COMM.me) return;
     confirmBox('Remove your Community posts?', `Your uploads, profile, likes, follows, reports and feedback${sbOn() ? ', and your cloud saves,' : ''} are deleted for everyone. This can't be undone.`, 'Remove', async () => {
-      try { for (const col of ['creations', 'reports', 'feedback', ...(sbOn() ? CLOUD_SLOTS.map(n => 'cloud' + n) : []), ...Array.from({ length: PIX_SLOTS }, (_, k) => 'pix' + (k + 1))]) await cdb.doc(col + '/' + COMM.me).delete(); UI.modal = { type: 'community', tab: 'mine' }; commReset(); toast('Removed.'); }
+      try { for (const col of ['creations', 'reports', 'feedback', ...(sbOn() ? CLOUD_SLOTS.map(n => 'cloud' + n) : []), ...Array.from({ length: COMM.owner ? PIX_ALL : PIX_SLOTS }, (_, k) => 'pix' + (k + 1))]) await cdb.doc(col + '/' + COMM.me).delete(); UI.modal = { type: 'community', tab: 'mine' }; commReset(); toast('Removed.'); }
       catch (e) { toast('Could not remove it. Try again.'); }
     }, true);
   },
@@ -23477,7 +23477,7 @@ const MUSIC = (() => {
 document.addEventListener('visibilitychange', () => MUSIC.sync());
 
 // ---------- crash safety ----------
-const VERSION = '1.9.178';
+const VERSION = '1.9.179';
 const SUBREDDIT = 'https://www.reddit.com/r/BookItSim/'; // the player community on Reddit
 const subBtn = (cls = 'btn block') => `<a class="${cls}" href="${SUBREDDIT}" target="_blank" rel="noopener noreferrer" data-act="subreddit">${ic('message')} Join r/BookItSim on Reddit</a>`;
 const WHATS_NEW = [
