@@ -10143,11 +10143,20 @@ function saveHolds() {
   const n = coNames(G), ai = (G.rivalPromos || []).length, fa = G.wrestlers.filter(w => !w.contract && !w.retired).length;
   return `${n.length > 1 ? `${n.length === 2 ? 'Both of your companies' : `All ${n.length} of your companies`} (<b>${esc(andList(n))}</b>)` : `<b>${esc(n[0] || 'Your company')}</b>`}, ${ai} AI compan${ai === 1 ? 'y' : 'ies'}, ${fa} indie stars and the calendar, at week ${G.week}.`;
 }
-function markBackup() { meta.bk = { ...(meta.bk || {}), [meta.slot]: G.week }; ls.set(META, JSON.stringify(meta)); }
-function backupDue() { const last = meta.bk?.[meta.slot] ?? 1, snooze = meta.bkSnooze?.[meta.slot] || 0; return G.week >= 6 && G.week - last >= 8 && G.week >= snooze ? G.week - last : 0; }
+function markBackup() { meta.bk = { ...(meta.bk || {}), [meta.slot]: G.week }; G.bkWk = G.week; ls.set(META, JSON.stringify(meta)); }
+// weeks since the last backup, counted from when this save started: community worlds and Story Mode open at week 14 or later,
+// so counting from week 1 put the backup bar on a brand-new company's first screen. A save with no shows yet starts now.
+// The slot's note in meta can belong to an older game in the same slot, so it counts only inside this save's weeks.
+function backupDue() {
+  if (G.wk1 == null) G.wk1 = G.history.length ? 1 : G.week;
+  const m = meta.bk?.[meta.slot], s = meta.bkSnooze?.[meta.slot] || 0, mOk = m != null && m >= G.wk1 && m <= G.week;
+  backupDue.never = G.bkWk == null && !mOk;
+  const last = G.bkWk ?? (mOk ? m : G.wk1), snooze = s <= G.week + 4 ? s : 0;
+  return G.history.length >= 3 && G.week - last >= 8 && G.week >= snooze ? G.week - last : 0;
+}
 function attention() {
   const a = [];
-  const bk = backupDue(); if (bk) a.push({ lv: 'warn', ic: '💾', t: 'Back up your save', d: `Last backup ${bk >= G.week - 1 ? 'never' : bk + ' weeks ago'}. Saves live only in this browser.`, act: 'export' });
+  const bk = backupDue(); if (bk) a.push({ lv: 'warn', ic: '💾', t: 'Back up your save', d: `Last backup ${backupDue.never ? 'never' : bk + ' weeks ago'}. Saves live only in this browser.`, act: 'export' });
   const big = isBig(G.week);
   if (exOn()) for (const x of exShows()) { const n = signed().filter(w => exOf(w) === x.id || w.both).length; if (n < 8) a.push({ lv: 'warn', ic: '📺', t: `${brandName(x.id)} has only ${n} wrestlers`, d: 'Its roster is its own, so it needs about 8 or more for good shows. Add wrestlers in Office → Brands.', act: 'goBrands' }); }
   if (splitOn()) for (const x of SHOWS()) { const n = signed().filter(w => inBrand(w, x.id)).length; if (n < 10) a.push({ lv: 'warn', ic: '📺', t: `${brandName(x.id)} has only ${n} wrestlers`, d: 'A brand needs about 10 or more for good shows. Sign someone, or move wrestlers over in Weekly shows.', act: 'shows' }); }
@@ -11524,7 +11533,7 @@ function renderRaw() {
       <div class="brand"><b role="heading" aria-level="1">${esc(G.promo.name)}</b><span><i class="wk-l">Week</i><i class="wk-s">Wk</i> ${G.week} · ${big ? '🎆 ' : ''}${esc(showName(G.week))}</span></div>
       ${G.settings.finances ? `<div class="money" style="color:${G.money < 0 ? 'var(--bad)' : 'inherit'}">${money(G.money)}</div>` : ''}
       ${multi() ? '<button class="iconbtn" data-act="cos" aria-label="Switch company">⇅</button>' : ''}
-      ${(n => `<button class="iconbtn ph-btn${(G.phone || []).some(msgOpen) ? ' ring' : ''}" data-act="phone" aria-label="Messages${n ? `, ${n} new` : ''}">📱${n ? `<span class="dot" aria-hidden="true">${n}</span>` : ''}</button>`)(phoneNew())}
+      ${(n => `<button class="iconbtn ph-btn${n && (G.phone || []).some(msgOpen) ? ' ring' : ''}" data-act="phone" aria-label="Messages${n ? `, ${n} new` : ''}">📱${n ? `<span class="dot" aria-hidden="true">${n}</span>` : ''}</button>`)(tutQuiet() ? 0 : phoneNew())}
       ${musicBtn()}<button class="iconbtn" data-act="menu" aria-label="Menu">☰</button>
     </header>
     <main tabindex="-1">${({ book: viewBook, roster: viewRoster, stories: viewStories, office: viewOffice, notes: viewNotes })[UI.tab]()}</main>
@@ -12187,6 +12196,8 @@ function viewBookCard() {
   const mk = UI.calMonth ?? monthKey(wk);
   const attAll = attention(), att = attAll.filter(a => a.lv === 'bad' || a.lv === 'warn');
   const last = lastRec();
+  // a new player's first show: the tutorial card leads, with no warning counts or phone badge competing with it
+  const quiet = wk === G.week && tutQuiet();
   // ----- calendar -----
   const bkDue = backupDue();
   // a show's tile on the calendar: the show being booked, or another of this company's shows (the big event, or the weekly show)
@@ -12204,7 +12215,7 @@ function viewBookCard() {
       <span class="cal-n">${CAL().dates === 'week' ? 'W' + w : d.getUTCDate()}</span>
       ${ev ? '<span class="cal-s">PPV</span>' : ''}${me && !ev && G.special === w && (!G.specialSid || G.specialSid === sid) && !isBig(w) ? '<span class="cal-s sp-tv">SPECIAL</span>' : ''}${status}</button>`;
   };
-  const bkBar = bkDue ? `<div class="alert warn bk-bar"><span class="ic">💾</span><div class="sp small"><b>Back up your save.</b> ${bkDue >= G.week - 1 ? 'You haven\'t backed up yet.' : 'Last backup ' + bkDue + ' weeks ago.'} Saves live only in this browser.</div><button class="btn sm pri" data-act="export">Back up</button><button class="btn sm" data-act="bkLater">Later</button></div>` : '';
+  const bkBar = bkDue ? `<div class="alert warn bk-bar"><span class="ic">💾</span><div class="sp small"><b>Back up your save.</b> ${backupDue.never ? 'You haven\'t backed up yet.' : 'Last backup ' + bkDue + ' weeks ago.'} Saves live only in this browser.</div><button class="btn sm pri" data-act="export">Back up</button><button class="btn sm" data-act="bkLater">Later</button></div>` : '';
   const cs = CAL(), vw = UI.calWkv ?? wk;
   const cdown = cs.count ? bigCountdown() : '';
   const calG = (cs.size === 'hidden' ? '' : cs.size === 'week' ? `<div class="cal">
@@ -12215,7 +12226,7 @@ function viewBookCard() {
     ${monthGrid(mk, wk, tile)}
   </div>`);
   const cal = cdown + calG + houseStrip();
-  const statusBar = `<div class="kpis"><span>👥 ${kfmt(G.fans)} fans</span><span>⭐ ${Math.round(G.promo.prestige)} prestige</span>${last ? `<span>Last: <b class="stars">${starStr(last.rating)}</b></span>` : ''}${attAll.length ? `<button class="${att.length ? 'kpi-alert' : 'kpi-ok'}" data-act="brief">${att.length ? '⚠️ ' : ''}Briefing · ${attAll.length} ›</button>` : '<button class="kpi-ok" data-act="brief">Briefing ›</button>'}</div>`;
+  const statusBar = `<div class="kpis"><span>👥 ${kfmt(G.fans)} fans</span><span>⭐ ${Math.round(G.promo.prestige)} prestige</span>${last ? `<span>Last: <b class="stars">${starStr(last.rating)}</b></span>` : ''}${attAll.length && !quiet ? `<button class="${att.length ? 'kpi-alert' : 'kpi-ok'}" data-act="brief">${att.length ? '⚠️ ' : ''}Briefing · ${attAll.length} ›</button>` : '<button class="kpi-ok" data-act="brief">Briefing ›</button>'}</div>`;
 
   // ----- past show: results on the same screen -----
   const h = histFor(wk);
@@ -12263,7 +12274,9 @@ function viewBookCard() {
   // after the tutorial, tonight's card sits right under the status bar: the week strip and the assistant's text go below it
   const lean = isNow && !tutOn() && G.week > 1;
   const calTop = !isNow, stripTop = isNow && cs.size === 'week' && !lean, extras = (lean ? eventAlert() : '') + (isNow ? gigAlert() + dirtAlert() : '') + datesAlert() + (isNow ? bkBar : '');
-  return `${statusBar}${spQuietBar()}${isNow && !lean ? eventAlert() : ''}${calTop ? extras + cal : stripTop ? calG : ''}${isNow ? (tutOn() ? tutCard() : teaseCard() || ppvFirst()) : ''}${big && !isNow ? `<div class="ppv-note"><b>This is the announced card.</b> ${spOnly() ? 'Book it as far ahead as you like: matches announced early build hype.' : 'Weekly shows build hype for these matches.'} Plans can change: swap a match any time before the show if another story gets hotter.</div>` : ''}
+  const head = quiet ? tutCard() + (stripTop ? calG : '') + eventAlert()
+    : (isNow && !lean ? eventAlert() : '') + (calTop ? extras + cal : stripTop ? calG : '') + (isNow ? (tutOn() ? tutCard() : teaseCard() || ppvFirst()) : '');
+  return `${statusBar}${spQuietBar()}${head}${big && !isNow ? `<div class="ppv-note"><b>This is the announced card.</b> ${spOnly() ? 'Book it as far ahead as you like: matches announced early build hype.' : 'Weekly shows build hype for these matches.'} Plans can change: swap a match any time before the show if another story gets hotter.</div>` : ''}
   <div class="show-h ${big ? 'big' : ''}"><div class="sp"><div class="show-k">${dayLabel(wk)} · Week ${wk}${isNow ? ' · Tonight' : ' · Booking ahead'}</div><h2>${esc(showTitle(wk))}</h2>
     <div class="small muted">${card.length ? `${card.length} of ${ideal[0]}–${ideal[1]} segments` : 'Nothing booked yet'}${big && !isNow ? ' · Announced card' : ''}</div></div>
     ${card.length ? `<div class="show-score"><b>${proj}</b><span class="stars">${starStr(proj)}</span><span class="tiny muted">projected</span></div>` : ''}</div>
@@ -22617,6 +22630,8 @@ const TUT = [
 ];
 const TUT_WIN = TUT.length - 1;
 const tutOn = () => G && G.tut != null && G.tut >= 0 && G.tut < TUT.length;
+// before a new player's first show (not a replay): keep the screen to the tutorial card
+const tutQuiet = () => tutOn() && G.tut < TUT_WIN && !G.tutReplay;
 function tutStart(replay) {
   G.tut = 0; G.tutWk = G.week; delete G.tutRes;
   if (replay) G.tutReplay = 1; else delete G.tutReplay;
@@ -23477,7 +23492,7 @@ const MUSIC = (() => {
 document.addEventListener('visibilitychange', () => MUSIC.sync());
 
 // ---------- crash safety ----------
-const VERSION = '1.9.178';
+const VERSION = '1.9.180';
 const SUBREDDIT = 'https://www.reddit.com/r/BookItSim/'; // the player community on Reddit
 const subBtn = (cls = 'btn block') => `<a class="${cls}" href="${SUBREDDIT}" target="_blank" rel="noopener noreferrer" data-act="subreddit">${ic('message')} Join r/BookItSim on Reddit</a>`;
 const WHATS_NEW = [
