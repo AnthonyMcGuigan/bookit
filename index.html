@@ -11747,6 +11747,13 @@ const PAD = {
     const bar = document.querySelector('.pad-hints:not([hidden])'); // keep focus clear of the button hints too
     return bar ? { top: v.top, left: v.left, right: v.right, bottom: Math.min(v.bottom, bar.getBoundingClientRect().top) } : v;
   },
+  // a menu with another control beside it in the same row (like the roster's search box and sort menu): left / right
+  // move there instead of changing the menu, and A opens its list. A menu alone on its row still steps with left / right.
+  beside(el, dir) {
+    const a = el.getBoundingClientRect(), sgn = dir === 'right' ? 1 : -1;
+    return this.list(this.scope()).some(o => { if (o === el || o.contains(el) || el.contains(o)) return false; const r = o.getBoundingClientRect(); if (!r.width) return false;
+      return Math.min(a.bottom, r.bottom) - Math.max(a.top, r.top) > Math.min(a.height, r.height) / 2 && (sgn > 0 ? r.left >= a.right - 4 : r.right <= a.left + 4); });
+  },
   // nearest focusable in a direction: along the axis, with a heavy price for drifting sideways
   move(dir) {
     const scope = this.scope(), els = this.list(scope); if (!els.length) return;
@@ -11819,7 +11826,7 @@ const PAD = {
     // a text box: A opens the on-screen keyboard, the D-pad moves on like anywhere else
     if (this.isText(el) && k === 'a' && !rep) return this.openKbd(el);
     if (k === 'up' || k === 'down') return this.move(k);
-    if (k === 'left' || k === 'right') { if (this.isStep(el) && !el.disabled) return void this.step(el, k === 'left' ? -1 : 1); return this.move(k); }
+    if (k === 'left' || k === 'right') { if (this.isStep(el) && !el.disabled && !(el.tagName === 'SELECT' && this.beside(el, k))) return void this.step(el, k === 'left' ? -1 : 1); return this.move(k); }
     if (rep) return;
     if (k === 'a') {
       if (!el || el === document.body || !el.isConnected || el.matches('main, .modal, .live, .modal-bg')) return this.move('down');
@@ -23541,7 +23548,7 @@ const MUSIC = (() => {
 document.addEventListener('visibilitychange', () => MUSIC.sync());
 
 // ---------- crash safety ----------
-const VERSION = '1.9.181';
+const VERSION = '1.9.182';
 const SUBREDDIT = 'https://www.reddit.com/r/BookItSim/'; // the player community on Reddit
 const subBtn = (cls = 'btn block') => `<a class="${cls}" href="${SUBREDDIT}" target="_blank" rel="noopener noreferrer" data-act="subreddit">${ic('message')} Join r/BookItSim on Reddit</a>`;
 const WHATS_NEW = [
