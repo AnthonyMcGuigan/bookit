@@ -1907,6 +1907,14 @@ html[data-style="pixel"] .fs-opt { box-shadow: none !important; }
 .live .lv-pay .mk-ch .w, .live .lv-pay .mk-trick .d, .live .lv-pay .mk-sec { color: rgba(255,255,255,.65); }
 .live .lv-pay .mk-ch .ico, .live .lv-pay .mk-lv, .live .lv-pay .mk-foot { background: rgba(255,255,255,.08); }
 
+.mk-fold { background: var(--card); border: 2px solid var(--accent); border-radius: 12px; margin: 0 0 12px; }
+.mk-fold-h { display: flex; align-items: center; gap: 10px; width: 100%; background: none; border: 0; padding: 10px 12px; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.mk-fold-h .sp { display: flex; flex-direction: column; min-width: 0; }
+.mk-fold-i { color: var(--accent-t); display: grid; place-items: center; }
+.mk-fold-c { font-size: 22px; font-weight: 700; color: var(--accent-t); width: 24px; text-align: center; }
+.mk-fold-b { padding: 0 8px 8px; }
+.mk-fold-b > .card { margin-bottom: 8px; }
+.mk-fold-b > .card.mk-gold { border-width: 1px !important; }
 /* company upgrades (Office → Upgrades) */
 .u-top { display: flex; gap: 8px; margin-bottom: 12px; }
 .u-top div { flex: 1; background: var(--card2); border-radius: 10px; padding: 8px 10px; font-size: 12px; color: var(--dim); min-width: 0; }
@@ -8607,7 +8615,7 @@ function roadPickBox(h) {
   const P = G.roadPick; if (!P || (h && P.wk !== h.wk)) return '';
   return `<div class="mk-sec">${ic('trophy')} Pick one reward</div><div class="mk-rw">${P.opts.map(k => `<button data-act="roadPick" data-id="${k}">${ic(ROAD_RW[k][1])}<b>${esc(rwTxt(k, P.s, 2))}</b><span class="muted">${esc(rwTxt(k, P.s, 3))}</span></button>`).join('')}</div>`;
 }
-function roadCard() {
+function roadPromCard() {
   const R = roadEnsure(), P = G.roadPick;
   ensureGoals();
   const g = G.booker.goals || [];
@@ -8623,7 +8631,13 @@ function roadCard() {
   const tonight = g.length || tips.length ? `<section class="card"><h3>${ic('target')}<span class="sp">Tonight</span>${nextBig() === G.week + 1 ? '<span class="tiny muted">go-home show</span>' : ''}</h3>
     ${g.length ? `<div class="goal-l">${g.map(x => `<div class="goal"><span>${ic('target')}</span><span class="sp">${esc(x.text)}</span><b>+${xpScaled(x.xp)} XP</b></div>`).join('')}</div>` : ''}
     ${tips.length ? `<div class="mk-sec" style="margin-top:12px">Tricks to try</div><div class="chips">${tips.map(t => `<button class="tag gold" data-act="playbook">${ic(t[1])} ${esc(t[2])}</button>`).join('')}<button class="tag" data-act="playbook">${ic('book')} Playbook · ${pbFound()} of ${TRICKS.length}</button></div>` : ''}</section>` : '';
-  return pend + road + tonight;
+  if (!road && !tonight) return pend;
+  // folded under the show name; tap to open (Anthony, 2026-12-30: calendar and show name stay at the top)
+  const sum = R && R.ps.length ? (() => { const on = R.ps.filter(p => { try { return ROAD_P[p.k].prog(p)[0] >= 0.999; } catch (e) { return false; } }).length, left = R.wk - G.week;
+    return `<b>Road to ${esc(R.nm)}</b><span class="tiny muted">${on} of ${R.ps.length} promises on track · grade ${gradeOf(on, R.ps.length)} · ${left <= 0 ? 'tonight' : left === 1 ? '1 week left' : left + ' weeks left'}</span>`; })()
+    : `<b>Tonight's goals</b><span class="tiny muted">${g.length} goal${g.length === 1 ? '' : 's'}${tips.length ? ' · tricks to try' : ''}</span>`;
+  const open = !!UI.roadOpen;
+  return pend + `<div class="mk-fold ${open ? 'on' : ''}"><button class="mk-fold-h" data-act="roadFold" aria-expanded="${open}"><span class="mk-fold-i">${ic('target')}</span><span class="sp">${sum}</span><span class="mk-fold-c" aria-hidden="true">${open ? '−' : '+'}</span></button>${open ? `<div class="mk-fold-b">${road}${tonight}</div>` : ''}</div>`;
 }
 
 // Booking tricks: creative booking the crowd notices. Each one adds to a segment's rating, more as you master it (bronze 1 use, silver 5, gold 15).
@@ -12757,13 +12771,15 @@ function viewBookCard() {
   // with the one-week strip (the default) the strip stays on top, so dates and tonight's card show together
   // after the tutorial, tonight's card sits right under the status bar: the week strip and the assistant's text go below it
   const lean = isNow && !tutOn() && G.week > 1;
-  const calTop = !isNow, stripTop = isNow && cs.size === 'week' && !lean, extras = (lean ? eventAlert() : '') + (isNow ? gigAlert() + dirtAlert() : '') + datesAlert() + (isNow ? bkBar : '');
+  const calTop = !isNow, stripTop = isNow && (cs.size === 'week' || lean), extras = (lean ? eventAlert() : '') + (isNow ? gigAlert() + dirtAlert() : '') + datesAlert() + (isNow ? bkBar : '');
   const head = quiet ? tutCard() + (stripTop ? calG : '') + eventAlert()
-    : (isNow && !lean ? eventAlert() : '') + (calTop ? extras + cal : stripTop ? calG : '') + (isNow ? (tutOn() ? tutCard() : teaseCard() || ppvFirst()) : '') + (isNow && !tutOn() ? (() => { try { return roadCard(); } catch (e) { return ''; } })() : '');
+    : (isNow && !lean ? eventAlert() : '') + (calTop ? extras + cal : stripTop ? calG : '') + (isNow && tutOn() ? tutCard() : '');
+  const underName = isNow && !tutOn() && !quiet ? (teaseCard() || ppvFirst()) + (() => { try { return roadPromCard(); } catch (e) { return ''; } })() : '';
   return `${statusBar}${spQuietBar()}${head}${big && !isNow ? `<div class="ppv-note"><b>This is the announced card.</b> ${spOnly() ? 'Book it as far ahead as you like: matches announced early build hype.' : 'Weekly shows build hype for these matches.'} Plans can change: swap a match any time before the show if another story gets hotter.</div>` : ''}
   <div class="show-h ${big ? 'big' : ''}"><div class="sp"><div class="show-k">${dayLabel(wk)} · Week ${wk}${isNow ? ' · Tonight' : ' · Booking ahead'}</div><h2>${esc(showTitle(wk))}</h2>
     <div class="small muted">${card.length ? `${card.length} of ${ideal[0]}–${ideal[1]} segments` : 'Nothing booked yet'}${big && !isNow ? ' · Announced card' : ''}</div></div>
     ${card.length ? `<div class="show-score"><b>${proj}</b><span class="stars">${starStr(proj)}</span><span class="tiny muted">projected</span></div>` : ''}</div>
+  ${underName}
   ${warn.length ? `<div class="warnline">${warn.map(esc).join('<br>')}</div>` : ''}
   ${sg ? `<div class="warnline row"><span class="sp">⭐ Signature match: <b>${esc(sigName(sg))}</b>. ${sgMiss ? (card.some(s => isSig(s, sg)) ? 'Fans expect it. Put wrestlers in it.' : 'Fans expect it. Leaving it off costs a little.') : 'Fans will love it.'}</span>${sgMiss && !card.some(s => isSig(s, sg)) && card.length < maxSegs(wk) ? '<button class="btn sm" data-act="addSig">Add it</button>' : ''}</div>` : ''}
   ${!big && tvOn() && !onEv() ? (d => `<button class="tv-line" data-act="faTabGo" data-id="tv">${ic('tv')}<span class="sp"><b>${esc(d.nw)}</b> · ${tvSlotLbl(curShow(), d)} · ${d.hrs} hr, ${TV_LENS[d.hrs].seg} segments · target <b>${d.tgt}+</b> for +${money(d.bon)}${d.str ? ` · <span style="color:var(--bad)">${d.str} strike${d.str > 1 ? 's' : ''}</span>` : ''}${curShow().tvO ? ' · <b>talks open</b>' : ''}</span>›</button>`)(tvOf(curShow())) : ''}
@@ -16441,6 +16457,7 @@ const A = {
   openStory(id) { openModal({ type: 'story', id }); },
   playbook() { openModal({ type: 'playbook' }); },
   moraleRules(id) { openModal({ type: 'mrule', id }); },
+  roadFold() { UI.roadOpen = !UI.roadOpen; render(); },
   roadPick(k) { const P = G.roadPick; if (!P || !P.opts.includes(k) || !ROAD_RW[k]) return; ROAD_RW[k][4](P.s); const t = rwTxt(k, P.s, 2); news(`${P.nm} reward: ${t}`, 'office'); delete G.roadPick;
     if (UI.modal?.type === 'live') { save(); document.querySelectorAll('.mk-rw').forEach(el => { el.outerHTML = `<div class="mk-foot">${ic('checkc')}<span class="sp">Reward taken: <b>${esc(t)}</b></span></div>`; }); toast(`Reward taken: ${t}`); }
     else commit(`Reward taken: ${t}`); },
@@ -24175,6 +24192,7 @@ const SUBREDDIT = 'https://www.reddit.com/r/BookItSim/'; // the player community
 const subBtn = (cls = 'btn block') => `<a class="${cls}" href="${SUBREDDIT}" target="_blank" rel="noopener noreferrer" data-act="subreddit">${ic('message')} Join r/BookItSim on Reddit</a>`;
 const WHATS_NEW = [
   ['🔔 BookIt 2.0: out of beta', 'BookIt is officially launched. Thank you to everyone who played the beta, sent feedback and shared rosters: almost every update since November started with one of your notes. Your saves carry over as they are. Keep the ideas and bug reports coming from Menu → Send feedback, and come say hi on r/BookItSim.'],
+  ['📅 Calendar back on top', 'The Shows page opens with the calendar and tonight\'s show name again. Your big event promises and tonight\'s goals now fold into one bar under the show name: tap it to open. The match hype card for your next big event is back too.'],
   ['🏢 Build up your company', 'Office → Upgrades replaces hiring staff. Build nine departments one tier at a time: Pyro & production, Video packages, Agents (seat retired stars, who add +1 to matches in their style), Venues, Medical, Training, Talent relations, Media and Creative. Each tier costs money once, then upkeep, and opens at a company level, so levelling up means something. On big events, Go big on pyro for a bigger main event. Your old staff moved into the matching department, at the same tier as their stars. Booker level 5 and 10 give new companies free upgrades.'],
   ['🏆 The road to every big event', 'Your Shows page now opens with three promises for your next big event, each with a reward and a progress bar: a feud to main event, tickets to sell, a star to build. At the big event you get a grade from C to S, and an A or S lets you pick a reward from three. After every show you also see the booking tricks you pulled off (Fresh match-up, Go-home cliffhanger, The blow-off and more) and what changed and why. Find and master all 22 tricks in your Booking playbook. Tap a wrestler\'s Mood, or open a storyline, to see exactly how morale and heat work. Wrestlers with 85+ morale are now fired up: +1 in every segment they\'re in.'],
   ['💼 A clearer Office', 'The Office opens on a page of tiles now, one for each part of running the company, with a line under each that says what needs you: deals ending, wrestlers unhappy, belts vacant, TV offers waiting. Tap one to open it, then use the strip along the top to jump between pages, or Office to go back. Awards & Prizes and the Record book have tiles of their own.'],
