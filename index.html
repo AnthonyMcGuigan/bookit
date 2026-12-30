@@ -2570,6 +2570,7 @@ function wizTew(z, pack, more) {
   G.promo.day = +z.day || 0; if (safeColor(z.color)) G.promo.color = z.color;
   if (more.rivals.length) { G.rivals = []; G.rivalPromos = []; G.wseed = 1; } // the mod's companies are the world: no made-up rivals
   const r = importPack(pack, 'replace'), said = [`${r.added} wrestlers`];
+  { const b = tewBonds(pack.bonds); if (b) said.push(b); }
   if (+z.m0 > 1) G.settings.wk0 = wk0For(+z.m0 - 1, 1); // the month the mod starts in
   if (pack.events?.some(Boolean)) said.push(tewEvents(pack.events));
   if (pack.brands?.length) said.push(tewBrands(pack));
@@ -2589,6 +2590,22 @@ function wizTew(z, pack, more) {
   applyBrand(G.promo.color); save(); render(); pageTop();
   toast(`${G.promo.name} is ready: ${said.join(' ')}`);
 }
+// lifting a mod's ratings (2026-12-30): mod makers often rate low, and players fixed it by hand with bulk stat boosts
+const TEW_LIFT = [[0, 'Keep the mod\'s ratings'], [10, 'A little (+10%)'], [20, 'More (+20%)'], [30, 'A lot (+30%)']];
+const TEW_DEEP_K = ['psych', 'sell', 'cons', 'safety', 'tech', 'brawl', 'air'];
+const tewLiftV = (v, L) => v == null || !isFinite(+v) ? v : Math.min(99, Math.round(+v + (99 - +v) * L / 100));
+function tewLift(ws, L, pop) {
+  if (!L) return; for (const w of ws) { for (const k of ['ring', 'mic', 'cha', 'stam', ...(pop ? ['pop'] : [])]) if (w[k] != null) w[k] = tewLiftV(w[k], L);
+    if (w.deep) for (const k of Object.keys(w.deep)) if (w.deep[k] != null) w.deep[k] = tewLiftV(w.deep[k], L); }
+}
+// relationships from a TEW mod: [name, name, value -100..100, why], for people on your roster
+function tewBonds(list) {
+  if (!Array.isArray(list) || !list.length) return '';
+  const by = new Map(signed().map(w => [nameKey(w.name), w])); let n = 0;
+  for (const x of list.slice(0, 4000)) { if (!Array.isArray(x)) continue; const a = by.get(nameKey(String(x[0] || ''))), b = by.get(nameKey(String(x[1] || '')));
+    if (a && b && bondSetTo(a, b, +x[2] || 0, cmText(String(x[3] || 'From the mod'), 40))) n++; }
+  return n ? `${n} relationship${n > 1 ? 's' : ''} from the mod.` : '';
+}
 function tewView(m) {
   const T = m.tew, a = TEWA;
   if (T.busy) return `<div class="card" style="text-align:center;padding:24px"><div class="small">${esc(T.busy)}</div></div>`;
@@ -2603,6 +2620,7 @@ function tewView(m) {
   const lines = [P.mine ? `Yours: ${P.mine.fed.name}, ${cnt(P.mine)} people.` : 'None picked as your company.',
     world ? `AI rivals: ${nRiv} of ${room} free spot${room === 1 ? '' : 's'}${P.rivals.length ? `, ${P.rivals.reduce((s, x) => s + Math.min(120, x.ids.size), 0)} people` : ''}.` : '',
     T.indies ? `Indie stars: ${cnt(P.indies)}.` : '',
+    a.rels?.length ? `Relationships: ${a.rels.length} found (friends, heat and family). They come in for people on your roster.` : '',
     ...a.missing.map(x => 'Not found in this mod: ' + x + '.'), ...a.notes];
   return `<div class="small" style="margin-bottom:8px"><span class="tag warn">TEST</span> <b>${esc(a.file)}</b>: ${a.fedList.length} compan${a.fedList.length === 1 ? 'y' : 'ies'}</div>
     <p class="tiny muted" style="margin-top:0">Pick one as your company${world ? ` and up to ${room} as AI rivals (a world holds ${RIV_CAP} rivals)` : ''}. Leave the rest out.${world ? ` Rivals keep their top 120 people.` : ''}</p>
@@ -2610,6 +2628,9 @@ function tewView(m) {
     <div class="card" style="padding:2px 12px;max-height:46vh;overflow:auto">${a.fedList.map(row).join('')}</div>
     ${world ? `<label class="f" style="display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" data-in="tewIndies" ${T.indies ? 'checked' : ''}> <span>Everyone else joins as indie stars${a.freeN ? ` (incl. ${a.freeN} with no contract)` : ''}</span></label>` : ''}
     <label class="f" style="display:flex;gap:8px;align-items:center;margin-top:6px"><input type="checkbox" data-in="tewDeep" ${T.deep ? 'checked' : ''}> <span>Bring their deep sim skills too</span></label>
+    <label class="f" style="margin-top:8px"><span>Lift ratings</span><select data-in="tewLift">${TEW_LIFT.map(([v, n]) => `<option value="${v}" ${+(T.lift || 0) === v ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+    <div class="tiny muted">Mod makers often rate low. A lift raises low ratings the most, so nobody passes 99.${T.lift ? ` Example: 50 becomes ${tewLiftV(50, T.lift)}, 80 becomes ${tewLiftV(80, T.lift)}.` : ''}</div>
+    ${T.lift ? `<label class="f" style="display:flex;gap:8px;align-items:center;margin-top:6px"><input type="checkbox" data-in="tewLiftPop" ${T.liftPop ? 'checked' : ''}> <span>Lift popularity too</span></label>` : ''}
     <div class="sec" style="margin-top:12px">Photos (optional)</div>
     <p class="tiny muted" style="margin-top:0">Mod pictures come as a separate folder (usually Pictures, with People inside).</p>
     <button class="btn block" data-act="tewPics">${ic('camera')} ${TEWPICS ? `Pictures folder: ${TEWPICS.size} pictures` : 'Choose the pictures folder'}</button>
@@ -13413,6 +13434,7 @@ function renderModal() {
     case 'bdraft': return modalBDraft(m);
     case 'bothPick': return modalBothPick(m);
     case 'bulk': return modalBulk(m);
+    case 'bondSet': return modalBondSet(m);
     case 'exPick': return modalExPick(m);
     case 'btrade': return modalBTrade(m.tr);
     case 'bcol': return modalBCol(m.id);
@@ -13769,7 +13791,7 @@ async function supResume() {
 const SUP_PERKS = [['upload', '3 more cloud save slots', 'Cloud saves live on our servers. Everyone gets 3 free, Supporters get 6.'], ['globe', 'More Community space', 'Up to 10 shared worlds (3 free), room for bigger photo-heavy worlds, and 10 photo slots (5 free).'], ['star', 'Supporter badge', 'A gold badge next to your name in Community. Just a thank-you.']];
 const SUP_FREE = 'The whole game, every booking feature, all the editors, Story Mode, saves on your device, and browsing and downloading anything in Community.';
 const CLOUD_SLOTS = [1, 2, 3, 4, 5, 6], CLOUD_FREE = 3;
-const cloudErr = e => e?.code === 'full' ? FULL_MSG : e?.code === 'big' ? 'This save is too big for the cloud. Download a backup instead (Menu → Backup & transfer): files have no size limit.' : e?.code === 'permission-denied' ? 'Cloud saves are not set up yet. Try again later.' : 'Could not reach the cloud. Check your connection.';
+const cloudErr = e => e?.code === 'full' ? FULL_MSG : e?.code === 'big' ? (e.need ? `This save needs ${e.need} cloud slots and you have ${e.have} free. Delete an old cloud save, or download a backup (Menu → Backup & transfer): files have no size limit.` : 'This save is too big for the cloud. Download a backup instead (Menu → Backup & transfer): files have no size limit.') : e?.code === 'permission-denied' ? 'Cloud saves are not set up yet. Try again later.' : 'Could not reach the cloud. Check your connection.';
 // a cloud save can be up to 380 KB once packed. Warn while there's still room, not only when it no longer fits.
 const CLOUD_MAX = 380000, CLOUD_WARN = 0.8;
 const cloudPct = len => Math.round(len / CLOUD_MAX * 100);
@@ -13779,26 +13801,67 @@ function cloudNear(len) {
   meta.cloudWarn = k + 4; ls.set(META, JSON.stringify(meta));
   toast(`This save uses ${k}% of the cloud save limit. Download a backup too (Menu → Backup & transfer) so you keep a copy if it outgrows the cloud.`);
 }
+// A save too big for one cloud slot (a big TEW world, 2026-12-30) first drops its photos, which stay on this device and come
+// back when the save loads here again. If it still doesn't fit, it spreads over the player's other empty cloud slots: the
+// main slot keeps the summary and part 1, each other slot holds { of: n, part: k, at, save } and shows as "Part of slot n".
+const CLOUD_PART = 330000; // part 1 shares its row with the career, templates and library
+const cloudNoPix = g => JSON.stringify(g, (k, v) => k === 'photo' && typeof v === 'string' && v.length > 200 ? undefined : v);
+function cloudPhotoMap(g, out = new Map()) {
+  const walk = (o, d) => { if (!o || typeof o !== 'object' || d > 6) return; if (Array.isArray(o)) { for (const x of o) walk(x, d + 1); return; }
+    if (o.id != null && typeof o.photo === 'string' && o.photo.length > 200 && !out.has(String(o.id))) out.set(String(o.id), o.photo);
+    for (const k in o) if (k !== 'photo' && o[k] && typeof o[k] === 'object') walk(o[k], d + 1); };
+  walk(g, 0); return out;
+}
+function cloudPhotoBack(g, map) {
+  let n = 0; if (!map?.size) return 0;
+  const walk = (o, d) => { if (!o || typeof o !== 'object' || d > 6) return; if (Array.isArray(o)) { for (const x of o) walk(x, d + 1); return; }
+    if (o.id != null && !o.photo && map.has(String(o.id))) { o.photo = map.get(String(o.id)); n++; }
+    for (const k in o) if (k !== 'photo' && o[k] && typeof o[k] === 'object') walk(o[k], d + 1); };
+  walk(g, 0); return n;
+}
+// how many parts a packed save needs
+const cloudParts = len => len <= CLOUD_MAX ? 1 : 1 + Math.ceil(Math.max(0, len - CLOUD_PART) / CLOUD_MAX);
+function cloudSplit(z) { if (z.length <= CLOUD_MAX) return [z]; const out = [z.slice(0, CLOUD_PART)]; for (let i = CLOUD_PART; i < z.length; i += CLOUD_MAX) out.push(z.slice(i, i + CLOUD_MAX)); return out; }
+// the cloud slots this player may write to
+const cloudMine = () => CLOUD_SLOTS.filter(k => k <= CLOUD_FREE || isSup());
+async function cloudRows() {
+  const rows = await sbFetch(`/rest/v1/docs?select=col,data->sum,data->at,data->libN,data->car,data->of,data->parts,data->nopix&col=in.(cloud1,cloud2,cloud3,cloud4,cloud5,cloud6)&id=eq.${sbQ(sbSess.user.id)}`);
+  const L = {}; for (const r of Array.isArray(rows) ? rows : []) { const k = +String(r.col).slice(5); if (CLOUD_SLOTS.includes(k)) L[k] = r; }
+  return L;
+}
 async function cloudPush(n) {
   await sbGuest(); if (!sbSess?.user?.id) throw { code: 'unavailable' };
-  const z = await gz(JSON.stringify({ ...G, savedAt: Date.now() }));
-  if (z.length > CLOUD_MAX) throw { code: 'big' };
-  cloudNear(z.length);
+  n = +n; const at = Date.now(), g = { ...G, savedAt: at };
+  let z = await gz(JSON.stringify(g)), nopix = false;
+  if (z.length > CLOUD_MAX) { const z2 = await gz(cloudNoPix(g)); if (z2.length < z.length) { z = z2; nopix = true; } }
+  const L = await cloudRows(), mine = cloudMine();
+  // slots this save may spread into: its own old parts first, then empty slots
+  const own = Array.isArray(L[n]?.parts) ? L[n].parts.map(Number) : [];
+  const free = mine.filter(k => k !== n && (own.includes(k) || !L[k] || (+L[k].of === n)));
+  free.sort((a, b) => (own.includes(b) - own.includes(a)) || a - b);
+  const parts = cloudSplit(z);
+  if (parts.length - 1 > free.length) throw { code: 'big', need: parts.length, have: free.length + 1 };
+  if (parts.length === 1) cloudNear(z.length);
   // pick up the career from the other cloud saves first, so this upload never drops another device's progress
-  await carPull(true); const car = carPack(), cl = JSON.stringify(car).length;
-  let tz = await tplPack(); if (z.length + cl + tz.length > 385000) tz = '';
-  const lz = await libPack(385000 - z.length - cl - tz.length);
-  await sbDb().doc(`cloud${n}/${sbSess.user.id}`).set({ v: 1, save: z, sum: saveSummary(G), at: Date.now(), car, ...(tz ? { tpl: tz } : {}), ...(lz ? { lib: lz, libN: LIB.length } : {}) });
+  await carPull(true); const car = carPack(), cl = JSON.stringify(car).length, z0 = parts[0];
+  let tz = await tplPack(); if (z0.length + cl + tz.length > 385000) tz = '';
+  const lz = await libPack(385000 - z0.length - cl - tz.length);
+  const use = free.slice(0, parts.length - 1), db = sbDb(), uid = sbSess.user.id;
+  for (let i = 1; i < parts.length; i++) await db.doc(`cloud${use[i - 1]}/${uid}`).set({ v: 1, of: n, part: i, at, save: parts[i] });
+  await db.doc(`cloud${n}/${uid}`).set({ v: 1, save: z0, sum: saveSummary(G), at, car, ...(use.length ? { parts: use } : {}), ...(nopix ? { nopix: 1 } : {}), ...(tz ? { tpl: tz } : {}), ...(lz ? { lib: lz, libN: LIB.length } : {}) });
+  // old parts this save no longer needs
+  for (const k of own) if (!use.includes(k) && +L[k]?.of === n) await db.doc(`cloud${k}/${uid}`).delete().catch(() => {});
   meta.cloudWk = { ...(meta.cloudWk || {}), [n]: G.week }; ls.set(META, JSON.stringify(meta));
+  return { parts: parts.length, nopix };
 }
 async function cloudList() {
   const m = UI.modal; if (m?.type !== 'cloud') return;
   // how much of the cloud limit this game would use, so the page can warn before it stops fitting
-  if (G && m.size == null) try { m.size = (await gz(JSON.stringify({ ...G, savedAt: Date.now() }))).length; if (UI.modal === m) render(); } catch (e) {}
+  if (G && m.size == null) try { const g = { ...G, savedAt: Date.now() }; m.size = (await gz(JSON.stringify(g))).length; if (m.size > CLOUD_MAX) m.sizeNp = (await gz(cloudNoPix(g))).length; if (UI.modal === m) render(); } catch (e) {}
   try {
     await sbGuest(); const id = sbSess?.user?.id; if (!id) throw 0;
-    const rows = await sbFetch(`/rest/v1/docs?select=col,data->sum,data->at,data->libN,data->car&col=in.(cloud1,cloud2,cloud3,cloud4,cloud5,cloud6)&id=eq.${sbQ(id)}`);
-    const list = {}; let ch = false; for (const r of Array.isArray(rows) ? rows : []) { const n = +String(r.col).slice(5); if (CLOUD_SLOTS.includes(n)) list[n] = { sum: r.sum && typeof r.sum === 'object' ? r.sum : {}, at: +r.at || 0, libN: +r.libN || 0, car: !!r.car }; ch = carMerge(r.car) || ch; }
+    const rows = Object.entries(await cloudRows());
+    const list = {}; let ch = false; for (const [k, r] of rows) { const n = +k; list[n] = r.of != null ? { of: +r.of, part: true, at: +r.at || 0 } : { sum: r.sum && typeof r.sum === 'object' ? r.sum : {}, at: +r.at || 0, libN: +r.libN || 0, car: !!r.car, parts: Array.isArray(r.parts) ? r.parts.map(Number) : [], nopix: !!r.nopix }; ch = carMerge(r.car) || ch; }
     if (ch) carPulled = Date.now();
     await supCheck();
     if (UI.modal === m) { m.list = list; m.err = ''; render(); }
@@ -13822,13 +13885,17 @@ function modalCloud(m) {
   const u = sbSess?.user, L = m.list;
   const sup = isSup();
   const rows = CLOUD_SLOTS.map(n => { const x = L?.[n], sm = x?.sum || {};
+    if (x?.part) return `<div class="item"><div class="av" style="background:var(--card2);color:var(--muted)">${n}</div><div class="main"><div class="t">Part of cloud slot ${x.of}</div><div class="d">The save in slot ${x.of} is too big for one slot, so it uses this one too. Delete slot ${x.of} to free it.</div></div></div>`;
     if (n > CLOUD_FREE && !sup && !x) return PLAY ? '' : `<div class="item"><div class="av" style="background:var(--card2);color:var(--muted)">${n}</div><div class="main"><div class="t">Supporter slot</div><div class="d">Cloud saves use server space, so slots 4 to 6 come with BookIt Supporter.</div></div><button class="btn sm" data-act="support">See Supporter</button></div>`;
-    return `<div class="item"><div class="av" style="background:${n === meta.slot ? 'var(--accent)' : 'var(--card2)'};color:${n === meta.slot ? 'var(--accent-ink)' : 'var(--ink)'}">${n}</div><div class="main"><div class="t">${x ? esc(Array.isArray(sm.cos) && sm.cos.length > 1 ? andList(sm.cos.map(String)) : String(sm.promo || 'Saved game')) : 'Empty'}</div><div class="d">${x ? `${Array.isArray(sm.cos) && sm.cos.length > 1 ? `${sm.cos.length} companies · booking ${esc(String(sm.promo || ''))} · ` : ''}Week ${+sm.week || '?'} · ${x.at ? new Date(x.at).toLocaleString() : ''}` : L ? '—' : 'Loading…'}</div></div>
+    return `<div class="item"><div class="av" style="background:${n === meta.slot ? 'var(--accent)' : 'var(--card2)'};color:${n === meta.slot ? 'var(--accent-ink)' : 'var(--ink)'}">${n}</div><div class="main"><div class="t">${x ? esc(Array.isArray(sm.cos) && sm.cos.length > 1 ? andList(sm.cos.map(String)) : String(sm.promo || 'Saved game')) : 'Empty'}</div><div class="d">${x ? `${Array.isArray(sm.cos) && sm.cos.length > 1 ? `${sm.cos.length} companies · booking ${esc(String(sm.promo || ''))} · ` : ''}Week ${+sm.week || '?'} · ${x.at ? new Date(x.at).toLocaleString() : ''}${x.parts?.length ? ` · uses slot${x.parts.length > 1 ? 's' : ''} ${andList(x.parts.map(String))} too` : ''}${x.nopix ? ' · photos stay on the device that uploaded it' : ''}` : L ? '—' : 'Loading…'}</div></div>
       <div class="row" style="gap:6px;flex-wrap:wrap;justify-content:flex-end">${x ? `<button class="btn sm" data-act="cloudGet" data-id="${n}">Load</button>` : ''}${G && (n <= CLOUD_FREE || sup) ? `<button class="btn sm" data-act="cloudUp" data-id="${n}">Upload</button>` : ''}${x ? `<button class="btn sm bad" data-act="cloudDel" data-id="${n}" aria-label="Delete cloud slot ${n}">🗑</button>` : ''}</div></div>`; }).join('');
   const body = `<p class="small muted" style="margin-top:0">Keep your games online, and load them on another phone or computer. Only you can see your cloud saves.</p>
     ${m.err ? `<div class="alert bad"><span class="ic">⚠️</span><div class="small">${esc(m.err)}</div></div>` : ''}
     <div class="list">${rows}</div>
-    ${G && m.size != null ? (m.size > CLOUD_MAX ? `<div class="alert bad" style="margin-top:10px"><span class="ic">⚠️</span><div class="small"><b>This ${multi() ? 'world' : 'game'} is too big for the cloud</b> (${cloudPct(m.size)}% of the limit). Download a backup instead from Menu → Backup & transfer. Files have no size limit.</div></div>`
+    ${G && m.size != null ? (m.size > CLOUD_MAX ? (() => { const z = m.sizeNp && m.sizeNp < m.size ? m.sizeNp : m.size, np = z !== m.size, k = cloudParts(z), have = cloudMine().length;
+        return k <= 1 ? `<div class="alert warn" style="margin-top:10px"><span class="ic">${ic('camera')}</span><div class="small"><b>This ${multi() ? 'world' : 'game'} fits in the cloud without its photos.</b> Uploads leave the photos out. They stay on this device and come back when you load the save here. Download a backup too (Menu → Backup & transfer) to keep a copy with photos.</div></div>`
+          : k <= have ? `<div class="alert warn" style="margin-top:10px"><span class="ic">${ic('layers')}</span><div class="small"><b>This ${multi() ? 'world' : 'game'} is big, so an upload uses ${k} cloud slots${np ? ' and leaves the photos on this device' : ''}.</b> The extra slots need to be empty. Download a backup too (Menu → Backup & transfer): files have no size limit.</div></div>`
+          : `<div class="alert bad" style="margin-top:10px"><span class="ic">${ic('alert')}</span><div class="small"><b>This ${multi() ? 'world' : 'game'} is too big for the cloud</b>: it needs ${k} slots and you have ${have}. Download a backup instead from Menu → Backup & transfer. Files have no size limit.</div></div>`; })()
       : m.size > CLOUD_MAX * CLOUD_WARN ? `<div class="alert warn" style="margin-top:10px"><span class="ic">⚠️</span><div class="small"><b>This ${multi() ? 'world' : 'game'} uses ${cloudPct(m.size)}% of the cloud save limit.</b> Big rosters, photos and more companies add up. Download a backup too (Menu → Backup & transfer) so you keep a copy if it outgrows the cloud.</div></div>`
       : `<div class="tiny muted" style="margin-top:8px">This ${multi() ? 'world' : 'game'} uses ${cloudPct(m.size)}% of the cloud save limit.</div>`) : ''}
     ${G && multi() ? `<div class="tiny muted" style="margin-top:6px">A cloud save holds the whole world: ${esc(andList(coNames(G)))}, plus the AI companies and indie stars.</div>` : ''}
@@ -15434,15 +15501,19 @@ const A = {
     ST_DEV_DEF[id]?.(); ls.set(META, JSON.stringify(meta)); render(); toast(`${x.t} back to the defaults.`); },
   cloud() { openModal({ type: 'cloud', list: null }); cloudList(); },
   async cloudUp(n) {
-    if (!G) return; const go = async () => { try { await cloudPush(+n); toast('Uploaded to cloud slot ' + n + '.'); cloudList(); } catch (e) { toast(+n > CLOUD_FREE && e?.code === 'permission-denied' ? 'Cloud slots 4 to 6 use extra server space, so they come with BookIt Supporter.' : cloudErr(e)); } };
+    if (!G) return; const go = async () => { try { const r = await cloudPush(+n); toast('Uploaded to cloud slot ' + n + '.' + (r.parts > 1 ? ` It's big, so it uses ${r.parts} slots.` : '') + (r.nopix ? ' Photos stay on this device.' : '')); cloudList(); } catch (e) { toast(+n > CLOUD_FREE && e?.code === 'permission-denied' ? 'Cloud slots 4 to 6 use extra server space, so they come with BookIt Supporter.' : cloudErr(e)); } };
     if (UI.modal?.list?.[n]) confirmBox('Replace cloud slot ' + n + '?', 'The game saved there is replaced with this one.', 'Replace', go); else go();
   },
   cloudGet(n) {
     const x = UI.modal?.list?.[n]; if (!x) return;
     confirmBox('Load this cloud save?', `${x.sum?.promo || 'This game'}, week ${x.sum?.week || '?'}, goes into slot ${meta.slot}, replacing the game there.`, 'Load it', async () => {
-      try { const d = (await sbDb().doc(`cloud${+n}/${sbSess.user.id}`).get()).data(); if (!d?.save) throw { code: 'gone' };
-        carMerge(d.car); const g = sanitizeGame(JSON.parse(await ungz(d.save))); G = g; save(); const nl = await libMerge(d.lib); await tplMerge(d.tpl); UI.modal = null; UI.tab = 'book'; UI.selWeek = G.week; render(); toast('Cloud save loaded into slot ' + meta.slot + '.' + (nl ? ` ${nl} wrestler${nl > 1 ? 's' : ''} added to your library.` : '')); }
-      catch (e) { toast(e?.code === 'gone' ? 'That cloud save is gone.' : 'Could not load it. Try again.'); }
+      try { const db = sbDb(), uid = sbSess.user.id, d = (await db.doc(`cloud${+n}/${uid}`).get()).data(); if (!d?.save) throw { code: 'gone' };
+        // a big save comes in parts from the player's other slots, all written by the same upload
+        let z = d.save; for (const [i, k] of (Array.isArray(d.parts) ? d.parts : []).entries()) { const p = (await db.doc(`cloud${+k}/${uid}`).get()).data(); if (!p?.save || +p.of !== +n || +p.part !== i + 1 || +p.at !== +d.at) throw { code: 'gone' }; z += p.save; }
+        const pics = d.nopix && G ? cloudPhotoMap(G) : null;
+        carMerge(d.car); const g = sanitizeGame(JSON.parse(await ungz(z, 96e6))); const back = cloudPhotoBack(g, pics); G = g; save(); const nl = await libMerge(d.lib); await tplMerge(d.tpl); UI.modal = null; UI.tab = 'book'; UI.selWeek = G.week; render();
+        toast('Cloud save loaded into slot ' + meta.slot + '.' + (d.nopix ? (back ? ` ${back} photo${back > 1 ? 's' : ''} put back from this device.` : ' It was uploaded without photos.') : '') + (nl ? ` ${nl} wrestler${nl > 1 ? 's' : ''} added to your library.` : '')); }
+      catch (e) { toast(e?.code === 'gone' ? 'That cloud save is gone, or a part of it is missing.' : 'Could not load it. Try again.'); }
     });
   },
   async cloudLib() {
@@ -15454,7 +15525,7 @@ const A = {
     } catch (e) { toast(cloudErr(e)); }
     m.libBusy = false; if (UI.modal === m) render();
   },
-  cloudDel(n) { confirmBox('Delete cloud slot ' + n + '?', 'Saves on this device are not touched.', 'Delete', async () => { try { await sbDb().doc(`cloud${+n}/${sbSess.user.id}`).delete(); toast('Deleted.'); cloudList(); } catch (e) { toast(cloudErr(e)); } }, true); },
+  cloudDel(n) { const ps = UI.modal?.list?.[n]?.parts || []; confirmBox('Delete cloud slot ' + n + '?', (ps.length ? `Its other part${ps.length > 1 ? 's' : ''} in slot${ps.length > 1 ? 's' : ''} ${andList(ps.map(String))} go too. ` : '') + 'Saves on this device are not touched.', 'Delete', async () => { try { const db = sbDb(), uid = sbSess.user.id; for (const k of ps) await db.doc(`cloud${+k}/${uid}`).delete(); await db.doc(`cloud${+n}/${uid}`).delete(); toast('Deleted.'); cloudList(); } catch (e) { toast(cloudErr(e)); } }, true); },
   cloudAuto() { meta.cloudAuto = !meta.cloudAuto; ls.set(META, JSON.stringify(meta)); if (meta.cloudAuto && G) cloudPush(meta.slot).then(() => cloudList(), e => toast(cloudErr(e))); render(); },
   help() { openModal({ type: 'help' }); },
   closeModal,
@@ -16210,6 +16281,8 @@ const A = {
     bar.replaceWith(t.querySelector('.bk-bar')); hd.replaceWith(t.querySelector('.bk-head')); },
   pgMore(k) { const st = UI.pg?.[k]; if (!st) return; st.n += PAGE * 2; render(); },
   bkAll(pg) { if (!bkOn(pg)) return; const l = bkShown(pg), all = l.length && l.every(w => UI.bk.sel[w.id]); for (const w of l) if (all) delete UI.bk.sel[w.id]; else UI.bk.sel[w.id] = 1; render(); },
+  bondSet(id) { openModal({ type: 'bondSet', id, other: '', back: UI.modal }); },
+  bondSetGo(k) { const m = UI.modal, w = W(m?.id), o = W(m?.other); if (!w || !o || !(k in BOND_SET)) return; bondSetTo(w, o, BOND_SET[k], k === 'none' ? '' : 'Set in Sandbox'); const L = BOND_LV.find(x => x.k === k); UI.modal = m.back || null; commit(`${w.name} and ${o.name}: ${L.n}.`); },
   bkAct(k) { if (!bkWs().length) return toast('Tick some wrestlers first.'); if (k === 'del') return A.bkDo('del'); openModal({ type: 'bulk', k }); },
   bkDo(code) {
     const ws = bkWs(), ring = ws.filter(inRing), i = String(code).indexOf(':'), k = i < 0 ? code : code.slice(0, i), v = i < 0 ? '' : code.slice(i + 1);
@@ -17802,11 +17875,11 @@ async function gz(str) {
   for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
   return btoa(bin);
 }
-async function ungz(b64) {
+async function ungz(b64, max = 8e6) {
   const bin = atob(b64), buf = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
   const rd = new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip')).getReader(), parts = [];
   let n = 0;
-  for (;;) { const { done, value } = await rd.read(); if (done) break; n += value.length; if (n > 8e6) { rd.cancel(); throw new Error('too big'); } parts.push(value); }
+  for (;;) { const { done, value } = await rd.read(); if (done) break; n += value.length; if (n > max) { rd.cancel(); throw new Error('too big'); } parts.push(value); }
   return new TextDecoder().decode(await new Blob(parts).arrayBuffer());
 }
 function shareableSave(g, keepNotes) {
@@ -19481,12 +19554,14 @@ const CREATOR_ACTIONS = {
     const parts = [...(P.mine ? [{ k: 'mine', r: mk(P.mine, P.mine.fed.id), name: P.mine.fed.name }] : []), ...P.rivals.map(x => ({ k: 'rival', r: mk(x, x.fed.id), name: x.fed.name })), ...(P.indies ? [{ k: 'free', r: mk(P.indies, 'free'), name: TEWA.file.replace(/\.\w+$/, '') + ' indie stars' }] : [])];
     if (!parts.length) return toast('Pick at least one company, or turn on indie stars.');
     for (const x of parts) if (x.k === 'rival') x.r.ws = x.r.ws.sort((a, b) => (b.pop ?? 0) - (a.pop ?? 0)).slice(0, 120); // a rival keeps its top 120
+    for (const x of parts) tewLift(x.r.ws, +T.lift || 0, !!T.liftPop);
     let ph = { added: 0, left: 0, used: 0 };
     if (TEWPICS) { T.busy = 'Adding photos...'; render();
       for (const x of parts) { const q = await B.photos(x.r, TEWPICS, ROSTER_FILE_MAX * 0.95, (i, n) => { if (tewHost() === m) { T.busy = `Adding photos for ${x.name}: ${i} of ${n}`; render(); } }, ph.used); ph = { added: ph.added + q.added, left: ph.left + q.left, used: q.used }; } }
     if (tewHost() !== m) return;
     const packs = parts.map(x => { const raw = B.toPack(x.r, x.name + (x.k === 'free' ? '' : ' (from TEW)'), x.name), pack = cleanPack(raw);
       if (pack && x.k === 'mine' && Array.isArray(raw.events) && raw.events.some(Boolean)) pack.events = cleanMonths(raw.events); // the company's big events, one a month
+      if (pack && x.k === 'mine' && Array.isArray(x.r.bonds) && x.r.bonds.length) pack.bonds = x.r.bonds.slice(0, 4000).filter(b => Array.isArray(b) && b.length >= 3).map(b => [String(b[0]).slice(0, 40), String(b[1]).slice(0, 40), clamp(Math.round(+b[2] || 0), -100, 100), String(b[3] || '').slice(0, 40)]); // who gets along
       if (pack && x.k === 'mine' && Array.isArray(raw.brands) && raw.brands.length >= 2) { // its brands, each a weekly show with its own roster
         pack.brands = raw.brands.slice(0, MAX_SHOWS).map(b => ({ name: cmText(String(b.name || ''), 40), show: cmText(String(b.show || b.name || ''), 40), ...(Number.isInteger(b.day) && b.day >= 0 && b.day <= 6 ? { day: b.day } : {}) })).filter(b => b.name);
         pack.brandOf = Object.fromEntries(raw.wrestlers.filter(w => w.brand).map(w => [nameKey(w.name), String(w.brand).slice(0, 40)]));
@@ -19528,7 +19603,7 @@ const CREATOR_ACTIONS = {
       if (!rivRoom()) return toast(`A world can have up to ${RIV_CAP} rival companies.`);
       const { r, skipped } = rivalFromPack(m.parsed), extra = more ? ' ' + tewMoreApply(more) : '';
       UI.tab = 'office'; UI.faTab = 'rivals'; UI.modal = { type: 'rival', id: r.id }; return commit(`${r.name} is now a rival.${skipped.length ? ` ${skipped.length} already at other companies were left out.` : ''}${extra}`);
-    } const go = () => { const r = importPack(m.parsed, m.mode), extra = (more ? ' ' + tewMoreApply(more) : '') + (m.mode === 'replace' && m.parsed.events?.some(Boolean) ? ' ' + tewEvents(m.parsed.events) : '') + (m.mode === 'replace' && m.parsed.brands?.length ? ' ' + tewBrands(m.parsed) : ''); UI.modal = null; UI.tab = 'roster';
+    } const go = () => { const r = importPack(m.parsed, m.mode), bnd = m.mode !== 'free' ? tewBonds(m.parsed.bonds) : '', extra = (bnd ? ' ' + bnd : '') + (more ? ' ' + tewMoreApply(more) : '') + (m.mode === 'replace' && m.parsed.events?.some(Boolean) ? ' ' + tewEvents(m.parsed.events) : '') + (m.mode === 'replace' && m.parsed.brands?.length ? ' ' + tewBrands(m.parsed) : ''); UI.modal = null; UI.tab = 'roster';
       const o = MON() && CON() && m.mode !== 'free' ? weekOutlook() : null, over = o && o.net < 0 && r.added >= 5;
       if (over) { news(`${ic('alert')} Payroll is now ${money(o.payroll)} a week, more than a normal week brings in. Fit it to your budget in Office → Money.`, 'office');
         try { asstText('Payroll is over budget', `Boss, that import puts payroll at ${money(o.payroll)} a week, and a normal week brings in ${money(o.income)}. A month in the red and an investor takes over the books. Fit payroll in Office → Money${G.fans < BUDGETS.major.fans ? ', or start this roster as a Major promotion (New company → budget step), which is made for big rosters' : ''}.`); } catch (e) { } }
@@ -20993,6 +21068,24 @@ function bondWarn(s) {
   }
   return out.slice(0, 3).map(([k, i, t]) => `<div class="warnline${k === 'good' ? ' ok' : ''}" style="margin-top:6px">${ic(i)} ${esc(t)}</div>`).join('');
 }
+// set how two people get along: by hand in Sandbox, or from a TEW mod (2026-12-30)
+const BOND_SET = { best: 75, friend: 40, none: 0, cold: -40, heat: -75 };
+function bondSetTo(a, b, v, why) {
+  if (!bondMine(a) || !bondMine(b) || a.id === b.id) return false;
+  ensureBonds(); const q = BOND_QUIET; BOND_QUIET = true; bondAdd(a, b, .1); BOND_QUIET = q;
+  const e = bondGet(a, b); if (!e) return false;
+  e.v = clamp(Math.round(v), -100, 100); e.wk = G.week; delete e.said;
+  if (why && e.v) { e.why = String(why).slice(0, 60); e.ws = Math.sign(e.v); } else delete e.why;
+  return true;
+}
+function modalBondSet(m) {
+  const w = W(m.id); if (!w || !bondMine(w)) return modal('Set how they get along', '<p class="small">Not on your roster.</p>');
+  const others = signed().filter(x => x !== w && bondMine(x)).sort((a, b) => a.name.localeCompare(b.name)), o = W(m.other), cur = o ? bondLvOf(bondV(w, o)).k : '';
+  const body = `<p class="small muted" style="margin-top:0">Sandbox: set a friendship or heat by hand, for a roster you're building. It keeps growing from feuds, wins and time on the road.</p>
+    <label class="f"><span>With</span><select data-in="bsWho"><option value="">Pick someone</option>${others.map(x => `<option value="${x.id}" ${x.id === m.other ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
+    ${o ? `<div class="list" style="margin-top:10px">${BOND_LV.map(L => `<button class="item${L.k === cur ? ' bk-on' : ''}" data-act="bondSetGo" data-id="${L.k}" aria-pressed="${L.k === cur}"><span style="color:${L.col}">${ic(L.ic)}</span><div class="main"><div class="t">${esc(L.n)}</div></div>${L.k === cur ? `<span class="tag">Now</span>` : ''}</button>`).join('')}</div>` : ''}`;
+  return modal(`${esc(w.name)}: who ${pn(w).they} get${pn(w).s} along with`, body);
+}
 // ---- the profile ----
 function bondBlock(w) {
   if (!bondMine(w)) return '';
@@ -21005,6 +21098,7 @@ function bondBlock(w) {
     <div class="small muted" style="margin:10px 0 2px">Friends and heat</div>
     ${bs.length ? bs.map(([o, e]) => { const L = bondLvOf(e.v); return `<button class="bond-row" data-act="openW" data-id="${o.id}">${av(o, 30)}<span class="sp"><b class="small">${esc(o.name)}</b><span class="tiny muted">${esc(bondWhy(e) || (e.v > 0 ? 'Get on well' : 'Never got along'))}</span></span><span class="tag" style="border-color:${L.col};color:${L.col}">${ic(L.ic)} ${L.n}</span></button>`; }).join('') : `<div class="tiny muted">No close friends or enemies on the roster yet.</div>`}
     <div class="tiny muted" style="margin-top:8px">Reputation is earned: how ${pn(w).they} take${pn(w).s} losses, who ${pn(w).they} help${pn(w).s} and ${PER() ? `${pn(w).their} personality. ` : 'how '}${PER() ? '' : `${pn(w).they} treat${pn(w).s} people. `}Bonds grow from feuds, wins together and time on the road.</div>
+    ${G.settings.sandbox ? `<button class="btn sm block" style="margin-top:8px" data-act="bondSet" data-id="${w.id}">${ic('pen')} Set how ${pn(w).they} get${pn(w).s} along with someone</button>` : ''}
   </div>`;
 }
 // ---- Office → Locker room: who gets along ----
@@ -24117,6 +24211,9 @@ document.addEventListener('change', e => {
       if (v) T.pick[id] = v; else delete T.pick[id]; if (tewNew(tewHost()) && v === 'mine') tewSize(tewHost()); render(); }
     else if (k === 'tewIndies' && tewHost()?.tew) { tewHost().tew.indies = el.checked; render(); }
     else if (k === 'tewDeep' && tewHost()?.tew) { tewHost().tew.deep = el.checked; render(); }
+    else if (k === 'tewLift' && tewHost()?.tew) { tewHost().tew.lift = +el.value || 0; render(); }
+    else if (k === 'tewLiftPop' && tewHost()?.tew) { tewHost().tew.liftPop = el.checked; render(); }
+    else if (k === 'bsWho' && UI.modal?.type === 'bondSet') { UI.modal.other = el.value; render(); }
     else if (k === 'rbWho' && UI.modal?.type === 'records') { UI.modal.wid = el.value; render(); }
     else if ((k === 'buzzW' || k === 'buzzR') && UI.modal?.type === 'buzz') { UI.modal[k === 'buzzW' ? 'wid' : 'rid'] = el.value; render(); }
     else if (k === 'rtBtTitle') { const b = UI.modal?.bbatch, it = b?.items[b.i]; if (it) { it.tid = G.titles.some(x => x.id === el.value) ? el.value : ''; render(); } }
@@ -24462,10 +24559,13 @@ const MUSIC = (() => {
 document.addEventListener('visibilitychange', () => MUSIC.sync());
 
 // ---------- crash safety ----------
-const VERSION = '2.0.4';
+const VERSION = '2.0.5';
 const SUBREDDIT = 'https://www.reddit.com/r/BookItSim/'; // the player community on Reddit
 const subBtn = (cls = 'btn block') => `<a class="${cls}" href="${SUBREDDIT}" target="_blank" rel="noopener noreferrer" data-act="subreddit">${ic('message')} Join r/BookItSim on Reddit</a>`;
 const WHATS_NEW = [
+  ['Big worlds fit in the cloud', 'A save too big for one cloud slot now uploads without its photos, which stay on your device and come back when you load it there. If it still doesn\'t fit, it spreads over your empty cloud slots, so even huge TEW worlds can be backed up and played on another device.'],
+  ['Relationships from TEW mods', 'TEW mod imports now bring who gets along: friendships, heat, family and couples come across for people on your roster. In Sandbox you can also set how any two wrestlers get along from the Backstage card on their profile.'],
+  ['Lift a mod\'s ratings', 'Mod makers often rate low. The TEW import has a Lift ratings choice that raises low ratings the most, so nobody passes 99, with popularity as an option.'],
   ['📜 The BookIt Universe has a past', 'Story Mode\'s six companies now start with 16 years of history behind them: owners with their own goals and eras, every World title change since the companies opened, wrestlers who jumped ship, three promotions that went under, retired legends in the Hall of Fame, tag teams, factions, feuds already running at the AI companies, and old friendships and grudges in your locker room. Read it all in Office → Titles → Record book.'],
   ['🎤 Great promos every week', 'Weekly staples in your Booking playbook no longer wear out: Mic drop, Ambush, Hot opener, Bookends, Tag team showcase, Something for everyone, Controlled chaos, Champion vs champion, Slow burn, On a roll and Instant classic count every show. Only surprise tricks like Shock upset, Big debut and Revenge get stale in back-to-back shows.'],
   ['🌍 Pick a world to play', 'The Play screen opens with a shelf of worlds: Story Mode\'s BookIt Universe first, then the most popular Community worlds. Tap one to take over a company. See all opens every shared world.'],
