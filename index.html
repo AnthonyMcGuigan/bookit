@@ -5980,7 +5980,7 @@ const BR = {
     const crew = BR.crew(wk), bShow = !onMain() && !splitOn();
     if (!bShow && crew.length >= 8) { const top = crew.slice().sort((a, b) => b.pop - a.pop).slice(0, 3).map(w => w.id), on = new Set(segs.flatMap(segPeople)); if (!top.some(id => on.has(id))) push(-3, 'Your biggest stars were missing'); }
     if (big && mi.filter(x => x >= 0).length >= 3 && avg(mi.filter(x => x >= 0)) < 58) push(-3, 'Big event felt like a weekly show');
-    if (live) { const tb = tutBoost(); if (tb) push(tb, 'Opening night crowd loved your main event'); }
+    if (live) { const tb = tutBoost(); if (tb) push(tb, `${tutNight(1)}: the crowd loved your main event`); }
     return { overall: clamp(Math.round(o), 1, 100), why };
   },
 
@@ -12510,31 +12510,41 @@ function homePlay(me) {
   const slots = [1, 2, 3].map(n => ({ n, info: slotInfo(n) })).filter(s => s.info).sort((a, b) => (b.info.savedAt || 0) - (a.info.savedAt || 0));
   const top = slots[0], rest = slots.slice(1), when = s => new Date(s.info.savedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
   const nStory = SU_COS.reduce((n, c) => n + c.roster.split('\n').length, SU_FA.split('\n').length);
+  // world shelf: Story Mode's BookIt Universe first, then the top Community worlds; offline or no worlds keeps the Story Mode row
+  const st = COMM.status, worlds = topWorlds(6), shelf = st !== 'off' && st !== 'error' && (worlds.length || st !== 'ready');
+  const suCard = `<button class="hs-card feat" data-act="story"><span class="hs-by">${ic('star')} Story Mode</span><span class="hs-t">The BookIt Universe</span><span class="hs-d">Six companies, ${nStory} original wrestlers and an owner who sets you goals every season.</span><span class="hs-m">${SU_COS.length} companies · ${nStory} wrestlers</span><span class="hs-s">${SU_COS.slice(0, 3).map(c => esc(c.name)).join(' · ')}</span><span class="hs-go">Play this ›</span></button>`;
   return `<div class="hero">${logoSVG()}<h1>Book<em>It</em></h1><div class="hero-sub">Wrestling Booking Sim</div>${top ? '' : '<p class="hero-pitch">Run your own wrestling promotion. Draft a roster, book the shows, build the feuds, crown the champions.</p>'}</div>
   <button class="hm-who" data-act="homeTab" data-id="${me.name || me.signed ? 'career' : 'acct'}" aria-label="${me.name ? esc(me.name) + ', ' : ''}booker level ${me.L}, ${me.rank}">${homeAv(me)}<b>${me.name ? esc(me.name) : 'Booker'}</b><span class="hm-lv">LV ${me.L}</span>${homeBar(me.pct, 'Progress to the next level')}${me.sup ? `<span class="hm-star">${ic('star')}</span>` : ''}</button>
   ${top ? `<button class="hs-cont" data-act="loadSlot" data-id="${top.n}"><span class="hs-k">Continue</span><span class="hs-ct">${esc(top.info.name)}</span><span class="hs-cd">Week ${top.info.week} · saved ${when(top)}</span><span class="hs-arrow">›</span></button>` : ''}
+  ${shelf ? `<div class="hs-sec"><div><b>Pick a world to play</b><div class="tiny muted">Take over a company and start booking tonight.</div></div>${worlds.length ? '<button class="link" data-act="homeComm">See all</button>' : ''}</div>
+  <div class="hs-shelf">${suCard}${worlds.length ? worlds.map(hsWorldCard).join('') : HS_SKEL}</div>` : ''}
   <div class="hm-list">
     ${mvRow()}
-    ${homeRow('story', 'book', 'Story Mode', `The BookIt Universe: six companies and ${nStory} original wrestlers. Take one over.`, { gold: true })}
+    ${shelf ? '' : homeRow('story', 'book', 'Story Mode', `The BookIt Universe: six companies and ${nStory} original wrestlers. Take one over.`, { gold: true })}
     ${homeRow('wzStart', 'home', 'New company', 'Name it, draft a roster, crown champions')}
     ${rest.map(s => homeRow('loadSlot', 'save', esc(s.info.name), `Slot ${s.n} · week ${s.info.week} · saved ${when(s)}`, { id: s.n })).join('')}
     ${homeRow('import', 'upload', 'Restore a backup', 'Load a save file or a pasted save')}
   </div>`;
 }
+// Community worlds, most popular first, as shelf cards (Play and Community tabs)
+const topWorlds = n => COMM.items.filter(i => i.kind === 'world' && !isHidden(i)).sort((a, b) => popScore(b) - popScore(a) || b.created - a.created).slice(0, n);
+const HS_SKEL = '<div class="hs-card skel"><span></span><span></span><span></span></div>';
+function hsWorldCard(i) {
+  const u = i.sum || {}, key = esc(i.author + '|' + i.id);
+  return `<button class="hs-card ${i.author === 'featured' ? 'feat' : ''}" data-act="cOpen" data-id="${key}">
+    <span class="hs-by">${i.author === 'featured' ? `${ic('star')} Featured` : 'by ' + esc(authorName(i.author))}</span>
+    <span class="hs-t">${esc(i.title)}</span>
+    <span class="hs-d">${esc(i.desc || String(u.promo || ''))}</span>
+    <span class="hs-m">${Array.isArray(u.cos) ? u.cos.length : 0} companies · ${+u.n || i.count || 0} wrestlers${i.nLikes ? ` · ${ic('heart')} ${i.nLikes}` : ''}${i.nUses ? ` · ${i.nUses} playing` : ''}</span>
+    ${Array.isArray(u.cos) && u.cos.length ? `<span class="hs-s">${u.cos.slice(0, 3).map(c => esc(String(c[0] || ''))).join(' · ')}</span>` : ''}
+    <span class="hs-go">Play this ›</span></button>`;
+}
 function homeComm() {
-  const st = COMM.status, saves = COMM.items.filter(i => i.kind === 'world' && !isHidden(i)).sort((a, b) => popScore(b) - popScore(a) || b.created - a.created).slice(0, 8);
+  const st = COMM.status, saves = topWorlds(8);
   const shelf = st === 'off' || st === 'error'
     ? `<div class="hs-off"><div class="small"><b>${hosted() ? 'Community worlds are loading or offline.' : 'Community worlds aren\'t in this version.'}</b> Got a save someone shared with you? Paste it in.</div><button class="btn sm" data-act="import">Paste a save</button></div>`
     : st === 'ready' && !saves.length ? `<div class="hs-off"><div class="small">No shared worlds yet. Be the first: build your world, then share it from Office → Companies.</div></div>`
-    : `<div class="hs-shelf">${saves.length ? saves.map(i => { const u = i.sum || {}, key = esc(i.author + '|' + i.id);
-        return `<button class="hs-card ${i.author === 'featured' ? 'feat' : ''}" data-act="cOpen" data-id="${key}">
-          <span class="hs-by">${i.author === 'featured' ? `${ic('star')} Featured` : 'by ' + esc(authorName(i.author))}</span>
-          <span class="hs-t">${esc(i.title)}</span>
-          <span class="hs-d">${esc(i.desc || String(u.promo || ''))}</span>
-          <span class="hs-m">${Array.isArray(u.cos) ? u.cos.length : 0} companies · ${+u.n || i.count || 0} wrestlers${i.nLikes ? ` · ${ic('heart')} ${i.nLikes}` : ''}${i.nUses ? ` · ${i.nUses} playing` : ''}</span>
-          ${Array.isArray(u.cos) && u.cos.length ? `<span class="hs-s">${u.cos.slice(0, 3).map(c => esc(String(c[0] || ''))).join(' · ')}</span>` : ''}
-          <span class="hs-go">Play this ›</span></button>`; }).join('')
-      : [0, 1].map(() => '<div class="hs-card skel"><span></span><span></span><span></span></div>').join('')}</div>`;
+    : `<div class="hs-shelf">${saves.length ? saves.map(hsWorldCard).join('') : HS_SKEL.repeat(2)}</div>`;
   return `<div class="hm-head"><h1>Community</h1><p>Worlds, rosters and wrestlers made by other players.</p></div>
   <div class="hs-sec"><div><b>Jump into a universe</b><div class="tiny muted">Run your own company or take one over, starting the month before its big one.</div></div>${st === 'ready' && saves.length ? '<button class="link" data-act="homeComm">See all</button>' : ''}</div>
   ${shelf}
@@ -18398,7 +18408,7 @@ function modalSuPick() {
   const slots = Array.from({ length: SLOTS }, (_, i) => ({ n: i + 1, info: slotInfo(i + 1) })), free = slots.find(s => !s.info)?.n || meta.slot || 1;
   const ros = c => c.roster.split('\n').length, champ = c => c.titles[0][5].join(' & ');
   return modal('Story Mode', `<p class="small" style="margin-top:0">The BookIt Universe: six companies, ${sum(SU_COS.map(ros)) + SU_FA.split('\n').length} original wrestlers and a world that keeps moving. Pick a company to run. The other five run themselves, and the owner sets you goals every season.</p>
-    <label class="f"><span>Save to</span><select id="su-slot">${slots.map(s => `<option value="${s.n}" ${s.n === free ? 'selected' : ''}>Slot ${s.n}${s.info ? ' (replaces ' + esc(s.info.name) + ')' : ' (empty)'}</option>`).join('')}</select></label>
+    <label class="f" ${slots.some(s => s.info) ? '' : 'style="display:none"'}><span>Save to</span><select id="su-slot">${slots.map(s => `<option value="${s.n}" ${s.n === free ? 'selected' : ''}>Slot ${s.n}${s.info ? ' (replaces ' + esc(s.info.name) + ')' : ' (empty)'}</option>`).join('')}</select></label>
     <div class="su-cos">${SU_COS.map(c => `<button class="su-co" data-act="storyGo" data-id="${c.id}" style="--co:${c.color}"><span class="su-co-top"><b>${esc(c.name)}</b><span class="tag ${c.diff === 'Hardest' ? 'bad' : c.diff === 'Hard' ? 'warn' : ''}">${c.diff}</span></span><span class="small">${esc(c.pitch)}</span><span class="tiny muted">🏆 ${esc(champ(c))} · ${ros(c)} wrestlers · ${esc(c.show)}</span></button>`).join('')}</div>`);
 }
 const STORY_ACTIONS = {
@@ -18411,7 +18421,7 @@ const STORY_ACTIONS = {
       wd.title = 'The BookIt Universe';
       const take = wd.cos.find(x => x.id === 'su-' + id);
       if (G) save();
-      UI.modal = null; wizStart(false);
+      UI.modal = null; wizStart(false); PLAYLOG.mile('setup');
       const z = UI.wiz; Object.assign(z, { step: 'company', world: wd, take: take?.id || null, slot: n, source: 'world', count: 1, nth: 1, every: wd.every, suMode: id });
       if (take) { wizTake(z, take); z.day = c.day; }
       render(); pageTop();
@@ -18442,7 +18452,7 @@ function wizTake(z, take) {
   z.extra = (take.wkShows || []).slice(0, MAX_SHOWS - 1).map(x => ({ name: x.name, day: clamp(+x.day || 0, 0, 6), ...exKeep(x), ...(safeColor(x.col) ? { col: x.col } : {}) })); z.split = !!take.split && z.extra.length > 0; z.showCol = safeColor(take.scol);
   z.sig = Object.fromEntries((take.sigs || []).map(x => [x.name, x.mt ? 'mt:' + x.mt : 'gm:' + x.gm]));
   if (take.house && typeof take.house === 'object') z.house = { n: take.house.n, crew: take.house.crew }; else delete z.house;
-  z.step = 'budget';
+  z.step = 'roster'; // one screen: who you're taking over, then Open for business. The rules start on the usual settings (Change opens them)
 }
 // a company taken over from a shared world keeps its brand rosters and title brands, which travel by show position.
 // Returns true when anyone was placed (so there's no brand draft); always clears the travel fields.
@@ -19637,7 +19647,7 @@ const CREATOR_ACTIONS = {
       const take = k ? wd.cos[k - 1] : null;
       if (G) save();
       markUsed(key); UI.modal = null;
-      wizStart(false);
+      wizStart(false); PLAYLOG.mile('setup');
       const z = UI.wiz; Object.assign(z, { step: 'company', world: wd, take: take?.id || null, slot: n, source: 'world', count: 1, nth: 1, every: wd.every });
       if (take) wizTake(z, take);
       render(); pageTop();
@@ -23076,7 +23086,7 @@ function wizFinish() {
   const held = host ? holdBehind() : [];
   if (held.length) news(`📅 ${held.map(u => u.name).join(' and ')} start${held.length > 1 ? '' : 's'} next week. ${held.length > 1 ? 'Those nights have' : 'That night has'} already gone by this week.`, 'office');
   { const u = nextUp(); if (u && u.c === G && !u.on) goUnit(u); }
-  if (!z.add) tutStart();
+  if (!z.add) { tutStart(); if (z.world && z.take) G.tutTake = 1; } // a takeover's first show is a first night in charge, not an opening night
   UI.wiz = null; UI.tab = z.source === 'import' ? 'roster' : z.world && !z.take && z.source === 'world' ? 'office' : 'book'; if (UI.tab === 'office') UI.faTab = 'fa'; UI.selWeek = G.week; UI.calMonth = UI.calWkv = null;
   // an empty roster lands on the Roster tab; Build, Import and Community are right there, so nothing pops up
   UI.modal = null;
@@ -23152,9 +23162,17 @@ function joinWorld(host, took) {
   if (took) { wnews(`🔁 ${G.promo.name} has a new owner: you. It now runs alongside ${was}.`, null, false); news(`🔁 You took over ${G.promo.name}. It runs in the same world as ${was}.`, 'office'); }
   else news(`🏟️ ${G.promo.name} opened in the same world as ${was}.`, 'office');
 }
+// "the World title": a title's short name read as a title, unless it already says so
+const tShortTitle = (t, d) => !t.short ? d : /title|belt|champ|crown|cup/i.test(t.short) ? t.short : t.short + ' title';
+// the takeover screen's one-line summary of the sim rules and bank
+function wzRulesLine(z) {
+  const on = [['money', 'money'], ['contracts', 'contracts'], ['persona', 'personalities'], ['deep', 'deep sim'], ['sandbox', 'sandbox']].filter(([k]) => z[k]).map(x => x[1]);
+  const ch = CHALLENGES.find(c => c[0] === (z.challenge || 'normal'))?.[1] || 'Normal';
+  return esc(`${ch} · ${on.length ? on.join(', ').replace(/^./, c => c.toUpperCase()) + ' on' : 'Everything off'}${z.money ? ` · ${money(BUDG(z.budget).money)} bank` : ''}`);
+}
 function wizSteps(cur) {
   const z = UI.wiz;
-  const steps = z.quick ? ['qname', 'qsize', 'draft', 'qchamp'] : z.rtake ? ['company', 'roster'] : z.source === 'draft' ? ['company', 'budget', 'roster', 'draft', 'titles'] : z.world && z.take ? ['budget', 'roster'] : ['company', 'budget', 'roster', 'titles'];
+  const steps = z.quick ? ['qname', 'qsize', 'draft', 'qchamp'] : z.rtake ? ['company', 'roster'] : z.source === 'draft' ? ['company', 'budget', 'roster', 'draft', 'titles'] : z.world && z.take ? ['roster'] : ['company', 'budget', 'roster', 'titles'];
   const i = steps.indexOf(cur);
   return `<div class="wz-steps">${steps.map((s, j) => `<span class="${j < i ? 'done' : j === i ? 'on' : ''}"></span>`).join('')}</div>${(z.count || 1) > 1 ? `<div class="tiny muted" style="margin:-6px 0 8px;font-weight:700;letter-spacing:.04em">COMPANY ${z.nth || 1} OF ${z.count}</div>` : ''}`;
 }
@@ -23269,9 +23287,9 @@ function viewWizard() {
       <div class="seg-ctl" style="margin-bottom:6px">${CHALLENGES.map(([k, l]) => `<button class="${(z.challenge || 'normal') === k ? 'on' : ''}" data-act="wzSet" data-f="challenge" data-id="${k}">${l}</button>`).join('')}</div>
       <p class="muted tiny" style="margin:0 0 14px">${CHALLENGES.find(c => c[0] === (z.challenge || 'normal'))[2]} You can change it later in Menu → Settings.</p>`}
       ${z.money ? `<div class="sec">Starting budget</div>
-      <p class="muted small" style="margin-top:0">This sets your bank balance${z.contracts ? ' and the weekly payroll you can spend in the draft' : ''}.</p>
+      <p class="muted small" style="margin-top:0">This sets your bank balance${z.contracts && !z.take ? ' and the weekly payroll you can spend in the draft' : ''}.</p>
       <div class="list">${Object.entries(BUDGETS).sort((a, b) => a[1].money - b[1].money).map(([k, b]) => `<button class="pick wz-opt ${z.budget === k ? 'sel' : ''}" data-act="wzSet" data-f="budget" data-id="${k}"><span class="ck">${z.budget === k ? '✓' : ''}</span><div><b>${b.label}</b> <span class="muted small">· ${money(b.money)} bank · ${money(b.cap)}/wk payroll</span><div class="small muted">${b.desc}</div></div></button>`).join('')}</div>` : `<div class="tip">Money is off: no budget to manage. ${z.contracts ? 'Contracts still matter, but you can pay whatever it takes.' : 'Just book the shows you want.'}</div>`}
-      <div class="wz-nav">${z.take ? '<button class="btn" data-act="wzCancel">Cancel</button>' : '<button class="btn" data-act="wzGo" data-id="company">Back</button>'}<button class="btn pri" data-act="wzGo" data-id="roster">Next</button></div></div>`;
+      <div class="wz-nav">${z.take ? '<button class="btn" data-act="wzGo" data-id="roster">Back</button>' : '<button class="btn" data-act="wzGo" data-id="company">Back</button>'}<button class="btn pri" data-act="wzGo" data-id="roster">${z.take ? 'Done' : 'Next'}</button></div></div>`;
   }
   if (z.step === 'roster' && z.rtake) {
     const r = RV(z.rtake); if (!r) return `<div class="app wz"><div class="empty">That company is gone.</div><div class="wz-nav"><button class="btn" data-act="wzCancel">Close</button></div></div>`;
@@ -23287,12 +23305,13 @@ function viewWizard() {
   if (z.step === 'roster' && z.world) {
     const tk = z.take && z.world.cos.find(c => c.id === z.take);
     return `<div class="app wz">${wizSteps('roster')}
-      <div class="wz-k">Step ${tk ? 2 : 3} · Your roster</div><h2 class="wz-h">${tk ? `Taking over ${esc(tk.name)}` : 'Where does your talent come from?'}</h2>
+      <div class="wz-k">${tk ? (z.suMode ? 'Story Mode' : 'Shared world') + ' · Take over' : 'Step 3 · Your roster'}</div><h2 class="wz-h">${tk ? `Taking over ${esc(tk.name)}` : 'Where does your talent come from?'}</h2>
       ${tk ? `<div class="card"><div class="row small"><span class="sp muted">📺 ${esc(DAYS[z.day])}</span><b>${esc(z.show)}</b></div>${(z.extra || []).map(x => `<div class="row small"><span class="sp muted">📺 ${esc(DAYS[x.day])}</span><b>${esc(x.name)}</b></div>`).join('')}${wzNames(z).length ? `<div class="small" style="margin-top:4px"><span class="muted">🎟️ Big events</span><div><b>${wzNames(z).map(esc).join(' · ')}</b></div></div>` : ''}<div class="tiny muted" style="margin-top:6px">Their shows and big events keep their names. Rename them any time in Office → Setup.</div></div>
       <div class="card"><div class="row small"><span class="sp muted">Roster</span><b>${tk.roster.length} wrestlers</b></div>${tk.titles.map(t => `<div class="row small"><span class="sp muted">🏆 ${esc(t.name)}</span><b>${esc(t.holder.map(id => tk.roster.find(w => w.id === id)?.name).filter(Boolean).join(' & ') || 'Vacant')}</b></div>`).join('')}<div class="tiny muted" style="margin-top:6px">Their contracts carry over. The other ${z.world.cos.length - 1} companies keep running on their own.</div></div>
-      <div class="tip small" style="margin-top:10px">📅 You start at the beginning of the month leading to ${tk.bigOne ? `<b>${esc(tk.bigOne)}</b>, their big one` : 'their big one, the biggest show of their year'}.</div>`
+      <div class="tip small" style="margin-top:10px">📅 You start at the beginning of the month leading to ${tk.bigOne ? `<b>${esc(tk.bigOne)}</b>, their big one` : 'their big one, the biggest show of their year'}.</div>
+      <div class="card wz-rules"><div class="row small"><span class="sp"><span class="muted">Rules</span><div><b>${wzRulesLine(z)}</b></div></span><button class="btn sm" data-act="wzGo" data-id="budget">Change</button></div><div class="tiny muted" style="margin-top:4px">The usual settings suit a first run. Change them later in Menu → Settings.</div></div>`
       : `<div class="tip small" style="margin-bottom:10px">📅 You start at the beginning of the month leading to your big one: ${ppvList(z.ppv).length ? `<b>${esc(ppvList(z.ppv).at(-1))}</b>, the last big event you named` : 'your last big event of the year'}. Pick a different big one later in Office → Setup.</div><div class="list">${[['world', '🌍 Sign from this world', `Start with nobody signed. ${z.world.fa.length} indie stars are waiting, and the other companies will let people go.`], ['starter', '⚡ Use the starter roster', '24 new wrestlers, champions and stories, alongside everyone in the world.']].map(([k, l, d]) => `<button class="pick wz-opt ${z.source === k ? 'sel' : ''}" data-act="wzSet" data-f="source" data-id="${k}"><span class="ck">${z.source === k ? '✓' : ''}</span><div><b>${l}</b><div class="small muted">${d}</div></div></button>`).join('')}</div>`}
-      <div class="wz-nav"><button class="btn" data-act="wzGo" data-id="budget">Back</button>${tk ? '<button class="btn pri" data-act="wzFinish">Open for business</button>' : '<button class="btn pri" data-act="wzGo" data-id="titles">Next</button>'}</div></div>`;
+      <div class="wz-nav">${tk ? '<button class="btn" data-act="wzCancel">Back</button><button class="btn pri" data-act="wzFinish">Open for business</button>' : '<button class="btn" data-act="wzGo" data-id="budget">Back</button><button class="btn pri" data-act="wzGo" data-id="titles">Next</button>'}</div></div>`;
   }
   if (z.step === 'roster') {
     return `<div class="app wz">${wizSteps('roster')}
@@ -23352,6 +23371,8 @@ const W2 = id => UI.wiz?.pool?.find(w => w.id === id);
 // ---------- guided first show: a coach that walks a new booker through booking and running one show ----------
 // G.tut is the step, G.tutWk the week it is for, G.tutReplay marks a replay (no opening-night bonus).
 // Steps with done() move on by themselves when the player does the thing; the rest have a Next button.
+// opening night for a new company; a company taken over has run for years, so it's your first night in charge
+const tutNight = cap => G.tutTake ? (cap ? 'Your first night in charge' : 'your first night in charge') : (cap ? 'Opening night' : 'opening night');
 const TUT_BONUS = { rating: 6, fans: 1500, money: 25000, xp: 15 };
 const tutCardSegs = () => (G.card || []).filter(s => segPeople(s).length);
 function tutMainOk() {
@@ -23361,11 +23382,11 @@ function tutMainOk() {
 }
 const TUT = [
   { k: 'main', t: '⭐ Book your main event', sel: '[data-act="addSeg"][data-id="match"]', done: () => tutCardSegs().some(s => s.kind === 'match'),
-    d: () => `${G.tutReplay ? '' : 'Opening night crowds are hot, so this one is set up to be a win. '}Tap <b>＋ Match</b> and pick two of your stars. A face against a heel works best. This match closes the show, and it counts the most.` },
+    d: () => `${G.tutReplay ? '' : G.tutTake ? 'The crowd is hot for your first night in charge, so this one is set up to be a win. ' : 'Opening night crowds are hot, so this one is set up to be a win. '}Tap <b>＋ Match</b> and pick two of your stars. A face against a heel works best. This match closes the show, and it counts the most.` },
   { k: 'fill', t: '✨ Fill out the card', sel: '[data-act="autoFill"]', done: () => { const c = tutCardSegs(); return c.length >= 4 && new Set(c.map(s => s.kind)).size >= 2; },
     d: () => 'Your main event is in. Tap <b>✨ Auto-fill</b> to book the rest of the show around it, or add segments yourself. You can tap any match to change it.' },
   { k: 'run', t: '🔔 Ring the bell', sel: '[data-act="runShow"]',
-    d: () => `Tap <b>Run</b> to go live and watch each segment play out.${G.tutReplay ? '' : ` The opening night crowd adds +${TUT_BONUS.rating} for the main event you booked.`}` },
+    d: () => `Tap <b>Run</b> to go live and watch each segment play out.${G.tutReplay ? '' : ` The ${tutNight()} crowd adds +${TUT_BONUS.rating} for the main event you booked.`}` },
   { k: 'win', t: '🏆 Your first show is in the books', btn: 'Finish',
     d: () => { const r = G.tutRes || {}, b = nextBig();
       return `${r.rating ? `It rated <b>${r.rating}</b> (${starStr(r.rating)}). ` : ''}Each week is the same: book, run, then tap <b>Briefing</b> at the top for what needs you.${b ? ` Next up: book the main event of <b>${esc(bigName(b))}</b>${b - G.week === 1 ? ' next week' : ` in ${b - G.week} weeks`}, then build your stories toward it.` : ''} Replay this from Menu → How to play.`; } }
@@ -23579,7 +23600,7 @@ function teaseMake(rec, card) {
   if (tt) {
     const h = W(tt.holder[0]), won = new Set(rec.results.filter(r => r.seg.kind === 'match' && r.seg.winner >= 0).flatMap(r => r.seg.sides?.[r.seg.winner] || []));
     const c = signed().filter(w => ok(w) && w.id !== h.id && w.align !== h.align && w.align !== 'tweener' && sameDiv(w, h) && divOk(tt, w)).sort((a, b) => (b.pop + (won.has(b.id) ? 12 : 0)) - (a.pop + (won.has(a.id) ? 12 : 0)))[0];
-    if (c) opts.push({ k: 'title', a: c.id, b: h.id, t: tt.id, w: 3, text: pick([`${c.name} stormed the ring after the show and demanded a shot at ${h.name}'s ${tt.name}.`, `${c.name} cut ${h.name} off on the way to the back: "That ${tt.short || 'title'} is mine. Next week."`, `${c.name} was caught staring down ${h.name}'s ${tt.short || tt.name} backstage. The fans want to see it.`]) });
+    if (c) opts.push({ k: 'title', a: c.id, b: h.id, t: tt.id, w: 3, text: pick([`${c.name} stormed the ring after the show and demanded a shot at ${h.name}'s ${tt.name}.`, `${c.name} cut ${h.name} off on the way to the back: "That ${tShortTitle(tt, 'title')} is mine. Next week."`, `${c.name} was caught staring down ${h.name}'s ${tShortTitle(tt, tt.name)} backstage. The fans want to see it.`]) });
   }
   // 2. the hottest feud that wasn't settled tonight
   const st = (G.stories || []).filter(x => x.status === 'active' && x.a?.length && x.b?.length && ok(W(x.a[0])) && ok(W(x.b[0]))).sort((a, b) => (b.heat || 0) - (a.heat || 0))[0];
@@ -23629,11 +23650,11 @@ function tutShowDone(rec) {
   PLAYLOG.ev('tutorial', 'first_show');
   G.fans += TUT_BONUS.fans; G.booker.xp += xpScaled(TUT_BONUS.xp); if (MON()) G.money += TUT_BONUS.money;
   G.tutRes.bonus = 1;
-  news(`🎉 Opening night bonus: +${kfmt(TUT_BONUS.fans)} fans${MON() ? `, +${money(TUT_BONUS.money)}` : ''} and +${xpScaled(TUT_BONUS.xp)} XP.`, 'office');
+  news(`🎉 ${G.tutTake ? 'First night' : 'Opening night'} bonus: +${kfmt(TUT_BONUS.fans)} fans${MON() ? `, +${money(TUT_BONUS.money)}` : ''} and +${xpScaled(TUT_BONUS.xp)} XP.`, 'office');
 }
 function tutWin(h) {
   const r = G.tutRes; if (!tutOn() || G.tut !== TUT_WIN || !r || r.wk !== h.wk) return '';
-  return `<div class="lv-tut"><b>🎉 First show in the books!</b>${r.bonus ? `<div class="small">Opening night bonus: +${kfmt(TUT_BONUS.fans)} fans${MON() ? ` · +${money(TUT_BONUS.money)}` : ''} · +${xpScaled(TUT_BONUS.xp)} XP</div>` : ''}</div>`;
+  return `<div class="lv-tut"><b>🎉 First show in the books!</b>${r.bonus ? `<div class="small">${G.tutTake ? 'First night' : 'Opening night'} bonus: +${kfmt(TUT_BONUS.fans)} fans${MON() ? ` · +${money(TUT_BONUS.money)}` : ''} · +${xpScaled(TUT_BONUS.xp)} XP</div>` : ''}</div>`;
 }
 const TUT_ACTIONS = {
   tutNext() { if (!tutOn()) return; if (G.tut >= TUT_WIN) { if (!G.tutReplay) PLAYLOG.ev('tutorial', 'done'); delete G.tut; delete G.tutRes; delete G.tutReplay; G.tutDone = 1; commit('Tutorial done. Have a great run!'); return; } G.tut++; commit(); },
@@ -24234,10 +24255,12 @@ const MUSIC = (() => {
 document.addEventListener('visibilitychange', () => MUSIC.sync());
 
 // ---------- crash safety ----------
-const VERSION = '2.0.1';
+const VERSION = '2.0.2';
 const SUBREDDIT = 'https://www.reddit.com/r/BookItSim/'; // the player community on Reddit
 const subBtn = (cls = 'btn block') => `<a class="${cls}" href="${SUBREDDIT}" target="_blank" rel="noopener noreferrer" data-act="subreddit">${ic('message')} Join r/BookItSim on Reddit</a>`;
 const WHATS_NEW = [
+  ['🌍 Pick a world to play', 'The Play screen opens with a shelf of worlds: Story Mode\'s BookIt Universe first, then the most popular Community worlds. Tap one to take over a company. See all opens every shared world.'],
+  ['⚡ Quicker start in Story Mode and shared worlds', 'Pick a company to take over and you land straight on its takeover screen: one tap on Open for business and you\'re booking. The sim rules start on the usual settings, and Change on that screen opens them. Your first show there is your first night in charge.'],
   ['🔔 BookIt 2.0: out of beta', 'BookIt is officially launched. Thank you to everyone who played the beta, sent feedback and shared rosters: almost every update since November started with one of your notes. Your saves carry over as they are. Keep the ideas and bug reports coming from Menu → Send feedback, and come say hi on r/BookItSim.'],
   ['🗑 Delete indie stars in Sandbox', 'With Sandbox on, Office → Indie Stars has a Select button: tick as many indie stars as you like and delete them from the game in one go, or turn them, change their division and nudge their stats. A single indie star can also be deleted from their Sign indie star sheet.'],
   ['📅 Calendar back on top', 'The Shows page opens with the calendar and tonight\'s show name again. Your big event promises and tonight\'s goals now fold into one bar under the show name: tap it to open. The match hype card for your next big event is back too.'],
