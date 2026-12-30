@@ -17398,6 +17398,21 @@ const PLAYLOG = (() => {
     return matchMedia('(display-mode: standalone)').matches || navigator.standalone ? 'app' : 'web';
   } catch (e) { return 'web'; } };
   const P = plat();
+  // where a new player came from: a ?ref= tag on the link (?ref=reddit), else the site that linked here (only its name, like reddit.com)
+  const SRC = (() => { try {
+    const q = new URLSearchParams(location.search), tag = (q.get('ref') || '').toLowerCase().replace(/[^a-z0-9._-]/g, '').slice(0, 24);
+    if (q.has('ref')) { q.delete('ref'); const rest = q.toString(); history.replaceState(history.state, '', location.pathname + (rest ? '?' + rest : '') + location.hash); }
+    if (tag) return tag;
+    if (P === 'play') return 'google-play';
+    if (!document.referrer) return 'direct';
+    const h = new URL(document.referrer).hostname.toLowerCase().replace(/^(www|m|l|lm|old|new|out|mobile)\./, '');
+    if (!h || h === location.hostname) return 'direct';
+    const known = [[/(^|\.)reddit\.com$|^redd\.it$/, 'reddit'], [/^t\.co$|(^|\.)(x|twitter)\.com$/, 'x'], [/(^|\.)bsky\.(app|social)$/, 'bsky'], [/^news\.ycombinator\.com$/, 'hn'],
+      [/(^|\.)google\./, 'google'], [/(^|\.)bing\.com$/, 'bing'], [/(^|\.)duckduckgo\.com$/, 'duckduckgo'], [/(^|\.)facebook\.com$|^fb\.me$/, 'facebook'], [/(^|\.)instagram\.com$/, 'instagram'],
+      [/(^|\.)tiktok\.com$/, 'tiktok'], [/(^|\.)youtube\.com$|^youtu\.be$/, 'youtube'], [/(^|\.)discord(app)?\.com$/, 'discord'], [/(^|\.)itch\.io$/, 'itch'], [/^github\.com$/, 'github']];
+    const k = known.find(([re]) => re.test(h));
+    return k ? k[1] : h.slice(0, 40);
+  } catch (e) { return ''; } })();
   const tick = () => { if (visAt) { secs += (Date.now() - visAt) / 1000; visAt = Date.now(); } };
   async function flush(leaving) {
     if (!on()) { Q.length = 0; for (const k in feats) delete feats[k]; return; }
@@ -17423,7 +17438,7 @@ const PLAYLOG = (() => {
       });
       addEventListener('pagehide', () => flush(true));
       timer = setInterval(() => { if (!document.hidden) flush(); }, 60000);
-      this.miles(); setTimeout(flush, 5000);
+      this.src(); this.miles(); setTimeout(flush, 5000);
     },
     // ev: 'show', 'new_game', 'tutorial', 'crash'. Features are counted and sent once a minute.
     ev(ev, x = '', n = 0) { if (!started || !on()) return; Q.push([ev, String(x).slice(0, 40), +n || 0]); if (Q.length > 200) Q.shift(); if (ev === 'crash') flush(true); },
@@ -17432,6 +17447,8 @@ const PLAYLOG = (() => {
     mile(k) { if (!started || !on()) return; let m; try { m = JSON.parse(ls.get('bookit.fun') || '{}'); } catch (e) { m = {}; } if (m[k]) return; m[k] = Date.now(); ls.set('bookit.fun', JSON.stringify(m)); this.feat('f:' + k); },
     // milestones that come from opening the game: first open, and coming back on a later day
     miles() { try { const m = JSON.parse(ls.get('bookit.fun') || '{}'); this.mile('open'); const f = m.open || Date.now(); if (new Date().toDateString() !== new Date(f).toDateString() && Date.now() > f) this.mile('back'); if (Date.now() - f >= 6 * 864e5) this.mile('wk1'); } catch (e) {} },
+    // once per device, on its very first open: where this player came from (players from before this was added aren't counted)
+    src() { try { if (ls.get('bookit.src')) return; const m = JSON.parse(ls.get('bookit.fun') || '{}'); ls.set('bookit.src', m.open ? 'before' : (SRC || 'direct')); if (!m.open && SRC) this.feat('f:src:' + SRC); } catch (e) {} },
     // called on every render: counts each screen or tab the player opens (not every redraw of it)
     seen(modal, tab) {
       const m = modal && modal !== 'confirm' ? modal : '';
@@ -18970,6 +18987,8 @@ function pstatHTML() {
   const bars = (rows, total) => `<div class="list">${rows.map(([l, v, extra]) => `<div class="pst-row"><div class="row small"><span class="sp">${esc(l)}</span><b>${n(v)}</b>${extra ? `<span class="tiny muted" style="margin-left:6px">${extra}</span>` : ''}</div><div class="pst-bar"><i style="width:${total ? Math.max(2, v / total * 100) : 0}%"></i></div></div>`).join('') || '<div class="empty">Nothing yet.</div>'}</div>`;
   const pl = d.plat || {}, ptot = (+pl.web || 0) + (+pl.app || 0) + (+pl.play || 0);
   h += `<div class="sec">Where they play (players)</div>` + bars([['Web browser', +pl.web || 0], ['Installed from the browser', +pl.app || 0], ['Google Play app', +pl.play || 0]].filter(x => x[1] || ptot === 0), Math.max(1, ...Object.values(pl).map(Number)));
+  const srcs = (Array.isArray(d.feat) ? d.feat : []).filter(x => String(x[0]).startsWith('f:src:')).map(x => [pstatSrc(String(x[0]).slice(6)), +x[1] || 0]).sort((a, b) => b[1] - a[1]);
+  h += `<div class="sec">Where new players came from</div><div class="tiny muted" style="margin-bottom:6px">From v2.0.1 on. Add ?ref= and a name to a link you post (…/bookit/?ref=reddit) and it shows here under that name.</div>` + (srcs.length ? bars(srcs, Math.max(1, ...srcs.map(x => x[1]))) : '<div class="empty">No new players counted yet.</div>');
   const ver = Array.isArray(d.ver) ? d.ver : [];
   h += `<div class="sec">Versions (players)</div>` + bars(ver.map(([v, c]) => ['v' + v, +c || 0]), Math.max(1, ...ver.map(x => +x[1] || 0)));
   const fm = Object.fromEntries((Array.isArray(d.feat) ? d.feat : []).filter(x => String(x[0]).startsWith('f:')).map(x => [String(x[0]).slice(2), +x[1] || 0]));
@@ -18984,6 +19003,8 @@ function pstatHTML() {
 }
 // Send feedback tabs: write a new one, or read your old ones with the maker's replies (hosted copy only, it needs your account)
 const fbTabs = m => sbOn() ? `<div class="seg-ctl" style="margin-bottom:12px"><button class="${m.tab !== 'mine' ? 'on' : ''}" data-act="fbTab" data-id="new">Write</button><button class="${m.tab === 'mine' ? 'on' : ''}" data-act="fbTab" data-id="mine">My feedback${fbUnread() ? ` <span class="cnt">${fbUnread()}</span>` : ''}</button></div>` : '';
+const PSTAT_SRC = { direct: 'Typed the address, a bookmark or an app', reddit: 'Reddit', x: 'X (Twitter)', bsky: 'Bluesky', hn: 'Hacker News', google: 'Google search', bing: 'Bing search', duckduckgo: 'DuckDuckGo search', facebook: 'Facebook', instagram: 'Instagram', tiktok: 'TikTok', youtube: 'YouTube', discord: 'Discord', itch: 'itch.io', github: 'GitHub', 'google-play': 'Google Play app' };
+const pstatSrc = k => PSTAT_SRC[k] || k;
 function modalFbMine(m) {
   const list = FBME.list.slice().sort((a, b) => Math.max(+b.at || 0, +fbLast(b)?.at || 0) - Math.max(+a.at || 0, +fbLast(a)?.at || 0));
   const seen = +m.seenBefore || 0;
@@ -24213,7 +24234,7 @@ const MUSIC = (() => {
 document.addEventListener('visibilitychange', () => MUSIC.sync());
 
 // ---------- crash safety ----------
-const VERSION = '2.0.0';
+const VERSION = '2.0.1';
 const SUBREDDIT = 'https://www.reddit.com/r/BookItSim/'; // the player community on Reddit
 const subBtn = (cls = 'btn block') => `<a class="${cls}" href="${SUBREDDIT}" target="_blank" rel="noopener noreferrer" data-act="subreddit">${ic('message')} Join r/BookItSim on Reddit</a>`;
 const WHATS_NEW = [
