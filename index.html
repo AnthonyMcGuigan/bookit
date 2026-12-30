@@ -12510,31 +12510,41 @@ function homePlay(me) {
   const slots = [1, 2, 3].map(n => ({ n, info: slotInfo(n) })).filter(s => s.info).sort((a, b) => (b.info.savedAt || 0) - (a.info.savedAt || 0));
   const top = slots[0], rest = slots.slice(1), when = s => new Date(s.info.savedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
   const nStory = SU_COS.reduce((n, c) => n + c.roster.split('\n').length, SU_FA.split('\n').length);
+  // world shelf: Story Mode's BookIt Universe first, then the top Community worlds; offline or no worlds keeps the Story Mode row
+  const st = COMM.status, worlds = topWorlds(6), shelf = st !== 'off' && st !== 'error' && (worlds.length || st !== 'ready');
+  const suCard = `<button class="hs-card feat" data-act="story"><span class="hs-by">${ic('star')} Story Mode</span><span class="hs-t">The BookIt Universe</span><span class="hs-d">Six companies, ${nStory} original wrestlers and an owner who sets you goals every season.</span><span class="hs-m">${SU_COS.length} companies · ${nStory} wrestlers</span><span class="hs-s">${SU_COS.slice(0, 3).map(c => esc(c.name)).join(' · ')}</span><span class="hs-go">Play this ›</span></button>`;
   return `<div class="hero">${logoSVG()}<h1>Book<em>It</em></h1><div class="hero-sub">Wrestling Booking Sim</div>${top ? '' : '<p class="hero-pitch">Run your own wrestling promotion. Draft a roster, book the shows, build the feuds, crown the champions.</p>'}</div>
   <button class="hm-who" data-act="homeTab" data-id="${me.name || me.signed ? 'career' : 'acct'}" aria-label="${me.name ? esc(me.name) + ', ' : ''}booker level ${me.L}, ${me.rank}">${homeAv(me)}<b>${me.name ? esc(me.name) : 'Booker'}</b><span class="hm-lv">LV ${me.L}</span>${homeBar(me.pct, 'Progress to the next level')}${me.sup ? `<span class="hm-star">${ic('star')}</span>` : ''}</button>
   ${top ? `<button class="hs-cont" data-act="loadSlot" data-id="${top.n}"><span class="hs-k">Continue</span><span class="hs-ct">${esc(top.info.name)}</span><span class="hs-cd">Week ${top.info.week} · saved ${when(top)}</span><span class="hs-arrow">›</span></button>` : ''}
+  ${shelf ? `<div class="hs-sec"><div><b>Pick a world to play</b><div class="tiny muted">Take over a company and start booking tonight.</div></div>${worlds.length ? '<button class="link" data-act="homeComm">See all</button>' : ''}</div>
+  <div class="hs-shelf">${suCard}${worlds.length ? worlds.map(hsWorldCard).join('') : HS_SKEL}</div>` : ''}
   <div class="hm-list">
     ${mvRow()}
-    ${homeRow('story', 'book', 'Story Mode', `The BookIt Universe: six companies and ${nStory} original wrestlers. Take one over.`, { gold: true })}
+    ${shelf ? '' : homeRow('story', 'book', 'Story Mode', `The BookIt Universe: six companies and ${nStory} original wrestlers. Take one over.`, { gold: true })}
     ${homeRow('wzStart', 'home', 'New company', 'Name it, draft a roster, crown champions')}
     ${rest.map(s => homeRow('loadSlot', 'save', esc(s.info.name), `Slot ${s.n} · week ${s.info.week} · saved ${when(s)}`, { id: s.n })).join('')}
     ${homeRow('import', 'upload', 'Restore a backup', 'Load a save file or a pasted save')}
   </div>`;
 }
+// Community worlds, most popular first, as shelf cards (Play and Community tabs)
+const topWorlds = n => COMM.items.filter(i => i.kind === 'world' && !isHidden(i)).sort((a, b) => popScore(b) - popScore(a) || b.created - a.created).slice(0, n);
+const HS_SKEL = '<div class="hs-card skel"><span></span><span></span><span></span></div>';
+function hsWorldCard(i) {
+  const u = i.sum || {}, key = esc(i.author + '|' + i.id);
+  return `<button class="hs-card ${i.author === 'featured' ? 'feat' : ''}" data-act="cOpen" data-id="${key}">
+    <span class="hs-by">${i.author === 'featured' ? `${ic('star')} Featured` : 'by ' + esc(authorName(i.author))}</span>
+    <span class="hs-t">${esc(i.title)}</span>
+    <span class="hs-d">${esc(i.desc || String(u.promo || ''))}</span>
+    <span class="hs-m">${Array.isArray(u.cos) ? u.cos.length : 0} companies · ${+u.n || i.count || 0} wrestlers${i.nLikes ? ` · ${ic('heart')} ${i.nLikes}` : ''}${i.nUses ? ` · ${i.nUses} playing` : ''}</span>
+    ${Array.isArray(u.cos) && u.cos.length ? `<span class="hs-s">${u.cos.slice(0, 3).map(c => esc(String(c[0] || ''))).join(' · ')}</span>` : ''}
+    <span class="hs-go">Play this ›</span></button>`;
+}
 function homeComm() {
-  const st = COMM.status, saves = COMM.items.filter(i => i.kind === 'world' && !isHidden(i)).sort((a, b) => popScore(b) - popScore(a) || b.created - a.created).slice(0, 8);
+  const st = COMM.status, saves = topWorlds(8);
   const shelf = st === 'off' || st === 'error'
     ? `<div class="hs-off"><div class="small"><b>${hosted() ? 'Community worlds are loading or offline.' : 'Community worlds aren\'t in this version.'}</b> Got a save someone shared with you? Paste it in.</div><button class="btn sm" data-act="import">Paste a save</button></div>`
     : st === 'ready' && !saves.length ? `<div class="hs-off"><div class="small">No shared worlds yet. Be the first: build your world, then share it from Office → Companies.</div></div>`
-    : `<div class="hs-shelf">${saves.length ? saves.map(i => { const u = i.sum || {}, key = esc(i.author + '|' + i.id);
-        return `<button class="hs-card ${i.author === 'featured' ? 'feat' : ''}" data-act="cOpen" data-id="${key}">
-          <span class="hs-by">${i.author === 'featured' ? `${ic('star')} Featured` : 'by ' + esc(authorName(i.author))}</span>
-          <span class="hs-t">${esc(i.title)}</span>
-          <span class="hs-d">${esc(i.desc || String(u.promo || ''))}</span>
-          <span class="hs-m">${Array.isArray(u.cos) ? u.cos.length : 0} companies · ${+u.n || i.count || 0} wrestlers${i.nLikes ? ` · ${ic('heart')} ${i.nLikes}` : ''}${i.nUses ? ` · ${i.nUses} playing` : ''}</span>
-          ${Array.isArray(u.cos) && u.cos.length ? `<span class="hs-s">${u.cos.slice(0, 3).map(c => esc(String(c[0] || ''))).join(' · ')}</span>` : ''}
-          <span class="hs-go">Play this ›</span></button>`; }).join('')
-      : [0, 1].map(() => '<div class="hs-card skel"><span></span><span></span><span></span></div>').join('')}</div>`;
+    : `<div class="hs-shelf">${saves.length ? saves.map(hsWorldCard).join('') : HS_SKEL.repeat(2)}</div>`;
   return `<div class="hm-head"><h1>Community</h1><p>Worlds, rosters and wrestlers made by other players.</p></div>
   <div class="hs-sec"><div><b>Jump into a universe</b><div class="tiny muted">Run your own company or take one over, starting the month before its big one.</div></div>${st === 'ready' && saves.length ? '<button class="link" data-act="homeComm">See all</button>' : ''}</div>
   ${shelf}
@@ -24249,6 +24259,7 @@ const VERSION = '2.0.2';
 const SUBREDDIT = 'https://www.reddit.com/r/BookItSim/'; // the player community on Reddit
 const subBtn = (cls = 'btn block') => `<a class="${cls}" href="${SUBREDDIT}" target="_blank" rel="noopener noreferrer" data-act="subreddit">${ic('message')} Join r/BookItSim on Reddit</a>`;
 const WHATS_NEW = [
+  ['🌍 Pick a world to play', 'The Play screen opens with a shelf of worlds: Story Mode\'s BookIt Universe first, then the most popular Community worlds. Tap one to take over a company. See all opens every shared world.'],
   ['⚡ Quicker start in Story Mode and shared worlds', 'Pick a company to take over and you land straight on its takeover screen: one tap on Open for business and you\'re booking. The sim rules start on the usual settings, and Change on that screen opens them. Your first show there is your first night in charge.'],
   ['🔔 BookIt 2.0: out of beta', 'BookIt is officially launched. Thank you to everyone who played the beta, sent feedback and shared rosters: almost every update since November started with one of your notes. Your saves carry over as they are. Keep the ideas and bug reports coming from Menu → Send feedback, and come say hi on r/BookItSim.'],
   ['🗑 Delete indie stars in Sandbox', 'With Sandbox on, Office → Indie Stars has a Select button: tick as many indie stars as you like and delete them from the game in one go, or turn them, change their division and nudge their stats. A single indie star can also be deleted from their Sign indie star sheet.'],
