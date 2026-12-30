@@ -7405,7 +7405,7 @@ function endLoans() {
 function rBout(r, a, b, o = {}) {
   const t = o.t, ch = t ? rW(r, t.holder[0]) : null;
   const sc = w => w.pop * 0.5 + (w.momentum || 0) * 0.5 + pushB(r, w) + (w === ch ? (o.big ? 8 : 16) + (G.week - (t.since || 0) < 12 ? 12 : 0) : 0) + rnd(0, 38);
-  const win = sc(a) >= sc(b) ? a : b, lose = win === a ? b : a;
+  const win = ch && t.hold >= G.week && (a === ch || b === ch) ? ch : sc(a) >= sc(b) ? a : b, lose = win === a ? b : a; // a Story Mode storyline can hold a title until its scripted change
   const heat = o.feud ? o.feud.heat : 0;
   const rating = Math.round(clamp((perfR(r, a) + perfR(r, b)) / 2 * 0.8 + heat / 6 + (t ? 3 : 0) + (o.big ? 4 : 0) + r.prestige * 0.12 + 4 + rnd(-6, 6), 15, 98));
   const gain = [0.5, 0.7, 0.9, 1.1][tierIx(r)] * (0.4 + (rating - 50) / 60 + (pushB(r, win) ? 0.5 : 0) + (o.big ? 0.3 : 0));
@@ -18255,6 +18255,7 @@ function suCheck(g, end) {
 function storyTick() {
   (G.stories || []).forEach(cmStoryHeat);
   const s = G?.story; if (!s) return;
+  try { suArcs(); } catch (e) { console.warn('universe stories', e); }
   const end = G.week >= s.sEnd;
   for (const g of s.goals) suCheck(g, end);
   if (!end) return;
@@ -18585,6 +18586,176 @@ const SU_EV = {
     choices: d => [['Sign the legend', 'A one-year deal. Huge for your fans.'], ['Politely decline', `${suP('Bruno Vale').They} will understand. Probably.`]],
     pick(i, d) { const w = suWho('Bruno Vale'); if (i || !w) return 'You turned down the legend.'; suSign(w, 52); suFans(.03); return `Bruno Vale is back, and ${pn(w).they} ${pn(w).are} yours.`; } },
 };
+// ---- the BookIt Universe's present: written storylines at the AI companies, one beat at a time ----
+// Each arc is one company's story for the first year. A beat is [weeks after the story starts, headline, who must still be there, what happens].
+// What happens: ['title', short, winner, loser?] / ['turn', name, 'face'|'heel'] / ['hurt', name, weeks] / ['move', name, to company]
+// / ['sign', name] (a free agent joins) / ['join', name, faction] / ['feud', a, b] / ['cash', dollars] / ['rename', name, new name].
+// {Name.they} in a headline is that wrestler's pronoun. An arc stops for good when someone it needs has left, so it never talks about people who aren't there.
+const SU_ARCS = [
+  { co: 'apex', nm: 'The Crown Prince', beats: [
+    [2, '📣 Conrad Kingsley told the press his son Dorian is "the future of Apex, starting now." Jax Calloway did not comment.', ['Dorian Kingsley', 'Jax Calloway']],
+    [5, '🔥 Dorian Kingsley\'s security team jumped Jax Calloway in the Apex Uprising parking lot. Calloway walked back into the building on {Jax Calloway.their} own two feet.', ['Dorian Kingsley', 'Jax Calloway'], ['hurt', 'Jax Calloway', 2]],
+    [9, '📣 Conrad Kingsley named himself special referee for Jax Calloway vs Dorian Kingsley. The Apex locker room is furious.', ['Dorian Kingsley', 'Jax Calloway']],
+    [11, '📣 Conrad Kingsley counted to three in two seconds. Fans threw garbage at the ring for ten minutes.', ['Dorian Kingsley', 'Jax Calloway'], ['title', 'World', 'Dorian Kingsley', 'Jax Calloway']],
+    [15, '📣 Cole Mercer refused to shake Dorian Kingsley\'s hand on Apex Uprising. "I don\'t work for the son."', ['Cole Mercer', 'Dorian Kingsley'], ['turn', 'Cole Mercer', 'face']],
+    [18, '📣 Jax Calloway and Cole Mercer, who haven\'t spoken in two years, were seen having breakfast in Pittsburgh.', ['Jax Calloway', 'Cole Mercer']],
+    [22, '📣 Jax Calloway says the Apex World title match at the next big event will be the last match of {Jax Calloway.their} career if {Jax Calloway.they} lose{Jax Calloway.s}.', ['Jax Calloway', 'Dorian Kingsley'], ['feud', 'Jax Calloway', 'Dorian Kingsley']],
+    [25, '📣 Cole Mercer stopped Conrad Kingsley at the curtain. The match was clean, and the Iron Saint won.', ['Jax Calloway', 'Dorian Kingsley', 'Cole Mercer'], ['title', 'World', 'Jax Calloway', 'Dorian Kingsley']],
+    [30, '📣 Jax Calloway handed Cole Mercer a contract for a World title match: "You earned it. Don\'t make me regret it."', ['Jax Calloway', 'Cole Mercer'], ['feud', 'Cole Mercer', 'Jax Calloway']],
+    [38, '📣 The torch is passed. Jax Calloway raised Cole Mercer\'s hand after the match and left the ring without {Jax Calloway.their} boots.', ['Jax Calloway', 'Cole Mercer'], ['title', 'World', 'Cole Mercer', 'Jax Calloway']],
+  ] },
+  { co: 'apex', nm: 'The Viper\'s nest', beats: [
+    [4, '📣 Vera Lockhart had Brooke Harlan banned from the Apex women\'s title picture "for life." The ban lasted nine days.', ['Vera Lockhart', 'Brooke Harlan']],
+    [8, '🔥 Brooke Harlan won a twenty-woman battle royal to earn a rematch with Vera Lockhart.', ['Vera Lockhart', 'Brooke Harlan'], ['feud', 'Brooke Harlan', 'Vera Lockhart']],
+    [13, '📣 No cheap shots this time. Golden Girl got the rematch, and the title back.', ['Vera Lockhart', 'Brooke Harlan'], ['title', "Women's", 'Brooke Harlan', 'Vera Lockhart']],
+    [19, '📣 Mia Torres pinned Vera Lockhart in a tag match. Vera blames Ivy Cross, who blames catering.', ['Mia Torres', 'Vera Lockhart']],
+    [27, '🔥 Ivy Cross turned on Vera Lockhart and wants Brooke Harlan\'s title.', ['Ivy Cross', 'Brooke Harlan'], ['feud', 'Ivy Cross', 'Brooke Harlan']],
+  ] },
+  { co: 'north', cos: ['apex'], nm: 'Raid on the North', beats: [
+    [7, '📣 Conrad Kingsley flew to Halifax to have dinner with Dev Sandhu. Peggy Doucet found out from the waiter.', ['Dev Sandhu']],
+    [12, '📣 Apex offered Dev Sandhu three times {Dev Sandhu.their} Northern Lights pay. Simon Pelletier called it "a bribe for a boy."', ['Dev Sandhu']],
+    [16, '✍️ Dev Sandhu left Northern Lights for Apex. Peggy Doucet: "We built {Dev Sandhu.them}. They bought {Dev Sandhu.them}."', ['Dev Sandhu'], ['move', 'Dev Sandhu', 'apex']],
+    [21, '📣 Dev Sandhu lost {Dev Sandhu.their} Apex debut in four minutes. In Halifax, the Northern Lights crowd sang {Dev Sandhu.their} old entrance music.', ['Dev Sandhu']],
+    [33, '📣 Dev Sandhu beat Andre Fontaine on Apex Uprising. Conrad Kingsley called it "money well spent."', ['Dev Sandhu', 'Andre Fontaine']],
+  ] },
+  { co: 'iron', nm: 'The Surgeon wants it back', beats: [
+    [3, '📣 Mateo Cruz arrived at the Iron Coast weigh-in with every tape of Ryo Takeda\'s title reign and a red pen.', ['Mateo Cruz', 'Ryo Takeda']],
+    [7, '🔥 Mateo Cruz attacked Ryo Takeda\'s left arm with a steel chair. Takeda says {Ryo Takeda.they} will still defend.', ['Mateo Cruz', 'Ryo Takeda'], ['hurt', 'Ryo Takeda', 2]],
+    [12, '📣 The referee stopped it. Ryo Takeda never tapped, but {Ryo Takeda.their} arm couldn\'t take any more.', ['Mateo Cruz', 'Ryo Takeda'], ['title', 'World', 'Mateo Cruz', 'Ryo Takeda']],
+    [16, '📣 Ingrid Halvorsen booked the rematch for Iron Coast\'s next big event: no time limit, no rope breaks.', ['Mateo Cruz', 'Ryo Takeda'], ['feud', 'Ryo Takeda', 'Mateo Cruz']],
+    [20, '📣 Forty-one minutes. Fans are already calling Ryo Takeda vs Mateo Cruz the match of the year.', ['Mateo Cruz', 'Ryo Takeda'], ['title', 'World', 'Ryo Takeda', 'Mateo Cruz']],
+    [24, '📣 Mateo Cruz shook Ryo Takeda\'s hand and left Tacoma. Nobody knows where {Mateo Cruz.they} went.', ['Mateo Cruz', 'Ryo Takeda'], ['hurt', 'Mateo Cruz', 10]],
+  ] },
+  { co: 'iron', nm: 'The Blade and the dojo', beats: [
+    [5, '📣 Hana Sato refused to bow to Kenzo Ishida\'s photo at the Iron Coast dojo. The roster noticed.', ['Hana Sato']],
+    [10, '🔥 Lena Kowalski called Hana Sato "a disgrace to the man who trained {Hana Sato.them}." Sato answered with a kick to the jaw.', ['Hana Sato', 'Lena Kowalski'], ['feud', 'Lena Kowalski', 'Hana Sato']],
+    [14, '📣 Sledge beat the Blade. Lena Kowalski is the new champion and Hana Sato hasn\'t left the dojo since.', ['Hana Sato', 'Lena Kowalski'], ['title', "Women's", 'Lena Kowalski', 'Hana Sato']],
+    [18, '📣 Hana Sato visited Kenzo Ishida\'s grave with Ryo Takeda. {Hana Sato.They} came back different.', ['Hana Sato'], ['turn', 'Hana Sato', 'face']],
+    [26, '📣 Hana Sato bowed to Lena Kowalski before their rematch. Tacoma gave them a standing ovation before the bell.', ['Hana Sato', 'Lena Kowalski'], ['feud', 'Hana Sato', 'Lena Kowalski']],
+  ] },
+  { co: 'iron', nm: 'The Old Lion', beats: [
+    [9, '📣 Hugo Strand, 46, says {Hugo Strand.they} {Hugo Strand.have} one more World title run left. Ingrid Halvorsen laughed, then booked it.', ['Hugo Strand']],
+    [28, '📣 Hugo Strand won a 30-man rumble at Iron Coast. The Old Lion gets a World title shot at the next big event.', ['Hugo Strand']],
+    [32, '📣 Hugo Strand came up short in what {Hugo Strand.they} called {Hugo Strand.their} last title match. The whole roster came out to applaud.', ['Hugo Strand']],
+  ] },
+  { co: 'neon', nm: 'Light and Shadow', beats: [
+    [3, '📣 Zane Nova posted a blurry photo that {Zane Nova.they} say{Zane Nova.s} shows El Relámpago without the mask. Neon City fans say it\'s a pizza delivery driver.', ['Zane Nova', 'El Relámpago']],
+    [7, '📣 La Sombra put up {La Sombra.their} mask against El Relámpago\'s Neon Championship. Rocco Valentine called it "the biggest bet in Las Vegas."', ['La Sombra', 'El Relámpago'], ['feud', 'La Sombra', 'El Relámpago']],
+    [11, '📣 Mask vs title: El Relámpago won. La Sombra unmasked in the ring. {La Sombra.They} {La Sombra.are} Rafael Ibarra, from Tijuana, who worked Neon\'s very first show under {La Sombra.their} real name.', ['La Sombra', 'El Relámpago'], ['title', 'Neon', 'El Relámpago'], ['rename', 'La Sombra', 'Rafael Ibarra']],
+    [15, '📣 Rafael Ibarra, the man who was La Sombra, came out without a mask to a standing ovation.', ['La Sombra'], ['turn', 'La Sombra', 'face']],
+    [23, '🔥 Zane Nova wants El Relámpago\'s mask next. Rocco Valentine has already printed the posters.', ['Zane Nova', 'El Relámpago'], ['feud', 'Zane Nova', 'El Relámpago']],
+    [27, '📣 The mask stays on. El Relámpago beat Zane Nova, and Glitch Mob walked out on their leader.', ['Zane Nova', 'El Relámpago'], ['title', 'Neon', 'El Relámpago']],
+  ] },
+  { co: 'neon', nm: 'Glitch in the System', beats: [
+    [5, '📣 Glitch Mob hacked the Neon City arena screens and played Kid Kaos\'s high school wrestling losses on a loop.', ['Zane Nova', 'Kid Kaos']],
+    [13, '📣 Zane Nova pinned Chico Fuego with {Zane Nova.their} feet on the ropes. Neon has a new Voltage Champion.', ['Zane Nova', 'Chico Fuego'], ['title', 'Voltage', 'Zane Nova', 'Chico Fuego']],
+    [19, '📣 Kid Kaos got {Kid Kaos.their} revenge: a ladder match, a broken scoreboard and the Voltage title.', ['Zane Nova', 'Kid Kaos'], ['title', 'Voltage', 'Kid Kaos', 'Zane Nova']],
+  ] },
+  { co: 'neon', nm: 'Queen V', beats: [
+    [4, '📣 Valentina Ortiz had a throne built for {Valentina Ortiz.their} entrance. It cost more than Neon\'s lighting rig.', ['Valentina Ortiz']],
+    [10, '📣 Valentina Ortiz beat Roxy Blaze. Queen V wears the crown again.', ['Valentina Ortiz', 'Roxy Blaze'], ['title', "Women's", 'Valentina Ortiz', 'Roxy Blaze']],
+    [17, '🔥 Pixie Moon turned on Roxy Blaze and carried Queen V\'s throne to the ring.', ['Pixie Moon', 'Roxy Blaze', 'Valentina Ortiz'], ['turn', 'Pixie Moon', 'heel']],
+    [24, '📣 Roxy Blaze set the throne on fire. Neon City Grappling has been fined by the arena.', ['Roxy Blaze', 'Valentina Ortiz'], ['cash', -15000]],
+  ] },
+  { co: 'neon', cos: [], nm: 'Rex in Vegas', beats: [
+    [17, '✍️ Rex Montana, a former Apex World Champion, signed with Neon City Grappling. "Vegas suits me."', [], ['sign', 'Rex Montana']],
+    [21, '📣 Rex Montana called Neon\'s luchadores "circus acts." Chico Fuego answered with a dive off the balcony.', ['Rex Montana', 'Chico Fuego'], ['feud', 'Chico Fuego', 'Rex Montana']],
+  ] },
+  { co: 'north', nm: 'The Ironman wants gold', beats: [
+    [3, '📣 Ronan Burke challenged Callum MacLeod to a sixty-minute Ironman match. Callum said yes before Peggy Doucet could stop {Callum MacLeod.them}.', ['Ronan Burke', 'Callum MacLeod']],
+    [9, '📣 Sixty minutes, 3 falls to 2. Ronan Burke is the NLW Champion.', ['Ronan Burke', 'Callum MacLeod'], ['title', 'NLW', 'Ronan Burke', 'Callum MacLeod']],
+    [13, '📣 Northern Lights sold out the Halifax Forum for the first time in six years. Peggy Doucet cried on the mic.', [], ['cash', 40000]],
+    [20, '📣 Callum MacLeod took Ronan Burke to the Highlands rules: no countouts, no ropes, no mercy. The Highlander is champion again.', ['Ronan Burke', 'Callum MacLeod'], ['title', 'NLW', 'Callum MacLeod', 'Ronan Burke']],
+  ] },
+  { co: 'north', cos: ['apex'], nm: 'Maddie stays home', beats: [
+    [14, '📣 Apex offered Madeleine Roy a contract on live TV. {Madeleine Roy.They} tore it up: "I\'m from here. I stay here."', ['Madeleine Roy']],
+    [18, '🔥 Sadie Fraser called Madeleine Roy "a big fish in a small pond." The Maritime Menace wants the title.', ['Madeleine Roy', 'Sadie Fraser'], ['feud', 'Sadie Fraser', 'Madeleine Roy']],
+    [29, '📣 Madeleine Roy beat Sadie Fraser in a lumberjack match in front of the loudest crowd Halifax has heard in years.', ['Madeleine Roy', 'Sadie Fraser']],
+  ] },
+  { co: 'north', nm: 'The Blueprint', beats: [
+    [6, '📣 Simon Pelletier unveiled The Blueprint\'s newest member: Malik Osei, the Machine.', ['Simon Pelletier', 'Malik Osei'], ['join', 'Malik Osei', 'The Blueprint']],
+    [11, '📣 The Blueprint ambushed Liam Doucette after the main event. Simon Pelletier says "the Acadian is next on the drawing board."', ['Simon Pelletier', 'Liam Doucette'], ['feud', 'Liam Doucette', 'Simon Pelletier']],
+    [25, '📣 Liam Doucette pinned Simon Pelletier and burned the Blueprint\'s notebook in the ring.', ['Simon Pelletier', 'Liam Doucette']],
+  ] },
+  { co: 'bayou', nm: 'The Reaper comes for the Gator', beats: [
+    [2, '📣 Mortis Graves sent Boone Tucker a coffin with {Boone Tucker.their} name on it. Boone used it as a cooler at the post-show cookout.', ['Mortis Graves', 'Boone Tucker']],
+    [6, '📣 Jesse Marchand missed a Steel Bayou Pro show without calling in. Earl Thibodeaux went looking for {Jesse Marchand.them}.', ['Jesse Marchand']],
+    [9, '🔥 Jesse Marchand turned on Boone Tucker and knelt in front of Mortis Graves. The Hollow Congregation has a new member.', ['Jesse Marchand', 'Boone Tucker', 'Mortis Graves'], ['turn', 'Jesse Marchand', 'heel'], ['join', 'Jesse Marchand', 'The Hollow Congregation']],
+    [14, '📣 The lights went out. When they came back on, Mortis Graves was standing over Boone Tucker with the Heavyweight title.', ['Mortis Graves', 'Boone Tucker'], ['title', 'Heavyweight', 'Mortis Graves', 'Boone Tucker']],
+    [18, '📣 Earl Thibodeaux dragged Jesse Marchand out of the Hollow Congregation\'s church by {Jesse Marchand.their} collar. Jesse wouldn\'t say a word.', ['Earl Thibodeaux', 'Jesse Marchand']],
+    [22, '📣 A Bayou street fight through the swamp behind the arena. Boone Tucker is the Heavyweight Champion again.', ['Mortis Graves', 'Boone Tucker'], ['title', 'Heavyweight', 'Boone Tucker', 'Mortis Graves']],
+    [26, '📣 Jesse Marchand came back to Boone Tucker\'s side. "They told me lies about my family." The Cajun Kid is home.', ['Jesse Marchand', 'Boone Tucker'], ['turn', 'Jesse Marchand', 'face']],
+  ] },
+  { co: 'bayou', nm: 'Moonshine and witchcraft', beats: [
+    [5, '📣 Raven LeBeau says {Raven LeBeau.they} put a curse on Jolene Briggs. Jolene lost {Jolene Briggs.their} car keys, {Jolene Briggs.their} voice and a tag match the same night.', ['Raven LeBeau', 'Jolene Briggs']],
+    [16, '📣 Raven LeBeau beat Jolene Briggs. The Swamp Witch is the Steel Bayou Women\'s Champion.', ['Raven LeBeau', 'Jolene Briggs'], ['title', "Women's", 'Raven LeBeau', 'Jolene Briggs']],
+  ] },
+  { co: 'bayou', cos: ['harbor'], nm: 'Beau goes north', beats: [
+    [12, '💼 Beau Fontenot offered to buy Harborline and make it Steel Bayou Pro\'s northern brand. Ray Corrigan said no, twice.', []],
+  ] },
+  { co: 'harbor', nm: 'Saving the hall', beats: [
+    [4, '📣 Harborline\'s landlord gave Ray Corrigan sixty days to pay last year\'s back rent on the hall.', []],
+    [8, '📣 Danny Shore spent a week painting the Harborline hall. Two hundred fans showed up to help.', ['Danny Shore']],
+    [11, '📣 Harborline paid the rent. A Port Haven fish plant sponsors the company for a year, and the ring apron now has a giant mackerel on it.', [], ['cash', 25000]],
+    [15, '📣 The Dockside Kid did it. Danny Shore beat Mel Carver in front of a packed hall and {Danny Shore.their} whole family.', ['Danny Shore', 'Mel Carver'], ['title', 'Harborline', 'Danny Shore', 'Mel Carver']],
+    [24, '📣 Annie Wells beat Lucy Fenwick. Lady Luck finally ran out.', ['Annie Wells', 'Lucy Fenwick'], ['title', "Women's", 'Annie Wells', 'Lucy Fenwick']],
+  ] },
+  { co: 'iron', cos: [], nm: 'Kat\'s second chance', beats: [
+    [19, '✍️ Kat Navarro, released by Apex last year, signed with Iron Coast. "I have something to prove, and Ingrid Halvorsen gave me the chance."', [], ['sign', 'Kat Navarro']],
+  ] },
+];
+const suArcTxt = t => t.replace(/\{([^}.]+)\.(\w+)\}/g, (m, n, k) => { const f = pn(suWho(n)); return f[k] ?? m; });
+// how far each arc has got: the next beat's number, -1 when it's over
+function suArcs() {
+  const s = G?.story; if (!s) return;
+  const el = G.week - s.w0;
+  if (!s.arc || typeof s.arc !== 'object') s.arc = {};
+  SU_ARCS.forEach((a, i) => {
+    let n = s.arc[i];
+    if (n == null) { n = a.beats.findIndex(b => b[0] >= el); if (n < 0) n = -1; } // a save from before these stories joins them where it is
+    const r = suRV(a.co), cos = [a.co, ...(a.cos || [])];
+    if (cos.includes(s.co) || cos.some(c => suGone(suRV(c)))) n = -1; // never your company, and never a company that closed
+    const ids = cos.map(c => suRV(c)?.id).filter(Boolean);
+    while (n >= 0 && n < a.beats.length && a.beats[n][0] <= el) {
+      const [, text, need, ...acts] = a.beats[n];
+      if (!need.every(nm => { const w = suWho(nm); return w && ids.includes(w.rival) && !w.retired; })) { n = -1; break; } // someone it needs has gone: the story ends quietly
+      const own = SU_LORE.cos[a.co]?.own[0];
+      if (!(own && text.includes(own) && r.own?.nm !== own)) { // the company changed hands: skip the lines that name the old owner
+        let ok = true;
+        for (const x of acts) ok = suArcDo(r, x) && ok;
+        if (ok) { const t = suArcTxt(text); wnews(t, r, true); }
+      }
+      n++;
+      break; // one beat a week per story
+    }
+    s.arc[i] = n >= a.beats.length ? -1 : n;
+    // the champion a storyline needs keeps the title until the week it's written to change
+    for (let j = s.arc[i]; j >= 0 && j < a.beats.length; j++) {
+      const x = a.beats[j].slice(3).find(x => x[0] === 'title'); if (!x) continue;
+      const lose = suWho(x[3] || x[2]), R = lose && RV(lose.rival), t = R && (R.titles || []).find(t => t.short === x[1]); // no loser named: the champion keeps it until then
+      if (t && t.holder.includes(lose.id)) t.hold = s.w0 + a.beats[j][0];
+      break;
+    }
+  });
+}
+function suArcDo(r, [k, a, b, c]) {
+  const w = a ? suWho(a) : null;
+  if (k === 'cash') { r.money += a; return true; }
+  if (k === 'title') {
+    const win = suWho(b); r = RV(win?.rival); const t = (r?.titles || []).find(t => t.short === a); if (!t) return false; if (t.holder.includes(win.id)) return !c; // no loser named: the champion keeps it
+    const lose = c && suWho(c), beat = lose && t.holder.includes(lose.id);
+    win.injury = 0; crownR(r, t, win, beat ? `beat ${lose.name} for` : 'won'); return true;
+  }
+  if (!w) return false;
+  if (k === 'turn') { w.align = b; return true; }
+  if (k === 'hurt') { w.injury = Math.max(w.injury || 0, b); return true; }
+  if (k === 'rename') { w.name = b; return true; }
+  if (k === 'feud') { const B = suWho(b); if (!B || B.rival !== w.rival) return false; r = RV(w.rival); r.feuds = (r.feuds || []).filter(f => !(f.a === w.id && f.b === B.id) && !(f.a === B.id && f.b === w.id)); r.feuds.push({ id: uid(), a: w.id, b: B.id, heat: 35, start: G.week }); return true; }
+  if (k === 'join') { const R = RV(w.rival), f = (R?.facs || []).find(f => f.name === b); if (f && !f.members.includes(w.id)) { for (const g of R.facs) if (g !== f) g.members = g.members.filter(id => id !== w.id); f.members.push(w.id); } return true; }
+  if (k === 'move') { const to = suRV(b), fr = RV(w.rival); if (suGone(to) || !fr || fr === to) return false; outOfRival(w, fr); for (const g of [...(fr.facs || []), ...(fr.teams || [])]) g.members = g.members.filter(id => id !== w.id); to.roster.push(rivWrestler(w, to)); ctAdd(w, 'jump', { f: fr.name, c: to.name }); setRivalChamp(to); return true; }
+  if (k === 'sign') { if (w.contract || w.rival || w.retired || !G.wrestlers.includes(w)) return false; G.wrestlers = G.wrestlers.filter(x => x !== w); r.roster.push(rivWrestler(w, r)); ctAdd(w, 'sign', { c: r.name }); setRivalChamp(r); return true; }
+  return false;
+}
 const suWhoId = id => W(id) || (G.rivalPromos || []).flatMap(r => r.roster).find(w => w.id === id) || null;
 // a written event that's due now, if any
 function storyEvent() {
@@ -18608,6 +18779,7 @@ function suClean(g) {
   g.story = { u: 1, co: s.co, w0: num(s.w0, 1, wk, 1), season: num(s.season, 1, 999, 1), sStart: num(s.sStart, 1, wk, 1), sEnd: num(s.sEnd, 1, wk + SU_SEASON, wk + SU_SEASON),
     ev: Object.fromEntries(Object.entries(s.ev && typeof s.ev === 'object' ? s.ev : {}).filter(([k, v]) => Object.hasOwn(SU_EV, k) && (v === 'done' || v === 'skip'))),
     goals: (Array.isArray(s.goals) ? s.goals : []).slice(0, 5).filter(x => x && ['fans', 'prest', 'avg', 'big', 'keep', 'beat'].includes(x.k)).map(x => ({ k: x.k, T: +x.T || 0, done: !!x.done, fail: !!x.fail, text: String(x.text || '').slice(0, 120), ...(Array.isArray(x.ids) ? { ids: x.ids.map(String).slice(0, 4) } : {}), ...(x.rid ? { rid: String(x.rid).slice(0, 40) } : {}) })),
+    ...(s.arc && typeof s.arc === 'object' ? { arc: Object.fromEntries(Object.entries(s.arc).filter(([k, v]) => SU_ARCS[+k] && Number.isInteger(v) && v >= -1 && v <= SU_ARCS[+k].beats.length)) } : {}),
     past: (Array.isArray(s.past) ? s.past : []).slice(-50).map(p => ({ season: num(p?.season, 1, 999, 1), n: num(p?.n, 0, 5, 0), of: num(p?.of, 0, 5, 0) })) };
 }
 // the Story Mode picker: one of the six companies, which save slot
@@ -24462,10 +24634,11 @@ const MUSIC = (() => {
 document.addEventListener('visibilitychange', () => MUSIC.sync());
 
 // ---------- crash safety ----------
-const VERSION = '2.0.4';
+const VERSION = '2.0.5';
 const SUBREDDIT = 'https://www.reddit.com/r/BookItSim/'; // the player community on Reddit
 const subBtn = (cls = 'btn block') => `<a class="${cls}" href="${SUBREDDIT}" target="_blank" rel="noopener noreferrer" data-act="subreddit">${ic('message')} Join r/BookItSim on Reddit</a>`;
 const WHATS_NEW = [
+  ['🔥 Storylines across the BookIt Universe', 'The other companies in Story Mode now run their own written storylines through your first year: a crown prince buying his way to the World title, a luchador unmasked live, a star raided from a small company, a feud that ends in a swamp, a broke company saving its hall, and more. Every beat makes the Universe headlines and the World history. A story stops if you sign away someone it needs.'],
   ['📜 The BookIt Universe has a past', 'Story Mode\'s six companies now start with 16 years of history behind them: owners with their own goals and eras, every World title change since the companies opened, wrestlers who jumped ship, three promotions that went under, retired legends in the Hall of Fame, tag teams, factions, feuds already running at the AI companies, and old friendships and grudges in your locker room. Read it all in Office → Titles → Record book.'],
   ['🎤 Great promos every week', 'Weekly staples in your Booking playbook no longer wear out: Mic drop, Ambush, Hot opener, Bookends, Tag team showcase, Something for everyone, Controlled chaos, Champion vs champion, Slow burn, On a roll and Instant classic count every show. Only surprise tricks like Shock upset, Big debut and Revenge get stale in back-to-back shows.'],
   ['🌍 Pick a world to play', 'The Play screen opens with a shelf of worlds: Story Mode\'s BookIt Universe first, then the most popular Community worlds. Tap one to take over a company. See all opens every shared world.'],
