@@ -91,6 +91,17 @@ async function run(name, fn) {
     await tap(p, '[data-act="wzQuick"]', 'Use the starter roster');
     await playShows(p, 'Skip setup');
   });
+  // 4. Story Mode: pick a company and it opens on one Taking over screen, then Open for business
+  await run('Story Mode', async p => {
+    await p.getByText('Story Mode', { exact: true }).click(); await p.waitForTimeout(400);
+    await tap(p, '[data-act="storyGo"]', 'pick a company');
+    if (await has(p, '[data-act="wzRule"]')) throw new Error('Story Mode opened on the Sim settings screen, not the takeover screen');
+    await tap(p, '[data-act="wzFinish"]', 'Open for business');
+    const tk = await p.evaluate(() => window.__rb.G.tutTake);
+    if (!tk) throw new Error('the takeover tutorial wording is off');
+    step('company open');
+    await playShows(p, 'Story Mode');
+  });
   if (fails.length) { console.error('\nFAILED\n' + fails.map(f => ' - ' + f).join('\n')); process.exit(1); }
   console.log('\nAll new-player checks passed.');
 })();
