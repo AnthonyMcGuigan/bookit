@@ -321,3 +321,38 @@ begin
 end $$;
 revoke all on function public.delete_my_account() from public, anon;
 grant execute on function public.delete_my_account() to authenticated;
+
+-- Owner without limits (added in v1.9.179, safe to run again). Moderators in public.admins can fill Community:
+-- photo slots pix1 to pix50 and rows up to 2.4 MB (docs_size is the hard ceiling). Players keep their limits:
+-- 5 photo slots free (pix1-5) and 10 for supporters, rows of 400 KB free and 800 KB for supporters.
+alter table public.docs drop constraint if exists docs_col_check;
+alter table public.docs add constraint docs_col_check check (col in ('creations', 'reports', 'feedback', 'cloud1', 'cloud2', 'cloud3', 'cloud4', 'cloud5', 'cloud6')
+  or col ~ '^pix([1-9]|[1-4][0-9]|50)$');
+drop policy if exists docs_read on public.docs;
+create policy docs_read on public.docs for select to anon, authenticated
+  using (col = 'creations' or col like 'pix%' or id = (select auth.uid())::text or (select public.is_admin()));
+drop policy if exists docs_insert on public.docs;
+create policy docs_insert on public.docs for insert to authenticated
+  with check ((id = (select auth.uid())::text and (col in ('creations', 'reports', 'feedback', 'cloud1', 'cloud2', 'cloud3', 'pix1', 'pix2', 'pix3', 'pix4', 'pix5')
+    or ((select public.is_supporter()) and col in ('cloud4', 'cloud5', 'cloud6', 'pix6', 'pix7', 'pix8', 'pix9', 'pix10')))) or (select public.is_admin()));
+drop policy if exists docs_update on public.docs;
+create policy docs_update on public.docs for update to authenticated
+  using (id = (select auth.uid())::text or (select public.is_admin()))
+  with check ((id = (select auth.uid())::text and (col in ('creations', 'reports', 'feedback', 'cloud1', 'cloud2', 'cloud3', 'pix1', 'pix2', 'pix3', 'pix4', 'pix5')
+    or ((select public.is_supporter()) and col in ('cloud4', 'cloud5', 'cloud6', 'pix6', 'pix7', 'pix8', 'pix9', 'pix10')))) or (select public.is_admin()));
+alter table public.docs drop constraint if exists docs_text_size;
+create or replace function public.docs_rowsize() returns trigger
+language plpgsql set search_path = ''
+as $$
+declare n int := octet_length(new.data::text);
+begin
+  if public.is_admin() then
+    if n >= 2400000 then raise exception 'bookit_big' using errcode = '23514'; end if;
+    return new;
+  end if;
+  if n >= 800000 or (n >= 400000 and not ((new.col = 'creations' or new.col like 'pix%') and public.is_supporter())) then
+    raise exception 'bookit_big' using errcode = '23514';
+  end if;
+  return new;
+end $$;
+revoke all on function public.docs_rowsize() from public, anon, authenticated;
