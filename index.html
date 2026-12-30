@@ -8651,6 +8651,8 @@ function roadPromCard() {
 
 // Booking tricks: creative booking the crowd notices. Each one adds to a segment's rating, more as you master it (bronze 1 use, silver 5, gold 15).
 // Use one in back-to-back shows and the crowd tires of it: it costs a little that week instead.
+// Weekly staples never wear out (Anthony, 2026-12-30: shows have promos every week, so a great promo every week
+// shouldn't be punished). Only the surprises (upsets, debuts, run-it-backs, big-night payoffs) get stale.
 const TRICKS = [ // id, icon, name, what it is, hint
   ['fresh', 'swap', 'Fresh match-up', 'Two wrestlers who have never met, one on one, in a 72+ match.', 'A match-up the crowd has never seen'],
   ['opener', 'bolt', 'Hot opener', 'Open a show of 4+ segments with a 75+ match.', 'Start strong'],
@@ -8676,6 +8678,9 @@ const TRICKS = [ // id, icon, name, what it is, hint
   ['classic', 'star', 'Instant classic', 'A main event rated 90+.', 'The very best']
 ];
 const TK = id => TRICKS.find(t => t[0] === id);
+const TK_STAPLE = new Set(['mic', 'ambush', 'opener', 'bookends', 'tag', 'variety', 'chaos', 'champs', 'slow', 'streak', 'classic']);
+// worn out: a surprise trick that also landed on both of the last two shows
+const tkTired = (id, e, lastWks) => !TK_STAPLE.has(id) && !!e && lastWks.length === 2 && lastWks.every(w => (e.wk || []).includes(w));
 const pbOf = () => (G.pb && typeof G.pb === 'object' && !Array.isArray(G.pb)) ? G.pb : (G.pb = {});
 const pbFound = () => Object.keys(pbOf()).filter(k => TK(k)).length;
 const pbTier = n => n >= 15 ? 3 : n >= 5 ? 2 : n >= 1 ? 1 : 0;
@@ -8736,7 +8741,7 @@ function trickApply(results, big, before) {
   let plus = 0;
   for (const { id, i } of trickHits(results, big, before)) {
     const e = pb[id], r = results[i]; if (!r) continue;
-    const tired = !!e && lastWks.length === 2 && lastWks.every(w => (e.wk || []).includes(w));
+    const tired = tkTired(id, e, lastWks);
     let b;
     if (tired) b = -2;
     else { b = [2, 2, 3, 4][pbTier(e?.n || 0)]; if (plus + b > 6) b = Math.max(0, 6 - plus); plus += b; }
@@ -8750,7 +8755,7 @@ function trickApply(results, big, before) {
 // a couple of tricks worth trying this week
 function trickTips() {
   const pb = pbOf(), own = G.history.filter(ownRec), lastWks = own.slice(-2).map(h => h.wk);
-  const fresh = id => { const e = pb[id]; return !(e && lastWks.length === 2 && lastWks.every(w => (e.wk || []).includes(w))); };
+  const fresh = id => !tkTired(id, pb[id], lastWks);
   let goHome = false; try { goHome = nextBig() === G.week + 1; } catch (e) { }
   const big = isBig(G.week);
   const pool = (goHome ? ['cliff'] : []).concat(big ? ['blowoff', 'guard', 'happy', 'gimmick'] : []).concat(shuffle(['fresh', 'opener', 'bookends', 'mic', 'ambush', 'tag', 'variety', 'chaos', 'upset', 'revenge']));
@@ -8762,9 +8767,9 @@ function modalPlaybook() {
   const pips = n => `<span class="mk-pips" aria-label="${PB_TIER[n] || 'Not found'}">${['b', 's', 'g'].map((c, i) => `<i class="${i < n ? c : ''}"></i>`).join('')}</span>`;
   const body = `<p class="small muted" style="margin-top:0">Creative booking gets noticed. Each trick adds to a segment's rating, and more as you master it: <b>bronze</b> at 1 use (+2), <b>silver</b> at 5 (+3), <b>gold</b> at 15 (+4). Tricks add up to +6 a show.</p>
     <div class="mk-lv">${ic('book')}<span class="sp"><b>${found.length} of ${TRICKS.length}</b> tricks found</span><span class="bar" style="max-width:120px"><i style="width:${Math.round(found.length / TRICKS.length * 100)}%"></i></span></div>
-    ${found.length ? `<div class="mk-sec">Found</div><div class="mk-pb">${found.map(t => { const e = pb[t[0]], tired = lastWks.length === 2 && lastWks.every(w => (e.wk || []).includes(w)); return `<div>${pips(pbTier(e.n))}${ic(t[1])}<b>${esc(t[2])}</b><span class="muted">${esc(t[3])} Used ${e.n} time${e.n === 1 ? '' : 's'}.${tired ? ' <span style="color:var(--bad)">Worn out: rest it a week.</span>' : ''}</span></div>`; }).join('')}</div>` : ''}
+    ${found.length ? `<div class="mk-sec">Found</div><div class="mk-pb">${found.map(t => { const e = pb[t[0]], tired = tkTired(t[0], e, lastWks); return `<div>${pips(pbTier(e.n))}${ic(t[1])}<b>${esc(t[2])}</b><span class="muted">${esc(t[3])} Used ${e.n} time${e.n === 1 ? '' : 's'}.${TK_STAPLE.has(t[0]) ? ' Weekly staple: never wears out.' : ''}${tired ? ' <span style="color:var(--bad)">Worn out: rest it a week.</span>' : ''}</span></div>`; }).join('')}</div>` : ''}
     ${left.length ? `<div class="mk-sec">Still to find</div><div class="mk-pb">${left.map(t => `<div class="lock">${ic('lock')}<b>???</b>${esc(t[4])}…</div>`).join('')}</div>` : ''}
-    <div class="mk-foot">${ic('tired')}<span class="sp">Use a trick in back-to-back shows and the crowd tires of it: it costs 2 that week. Rest it a week and it works again.</span></div>`;
+    <div class="mk-foot">${ic('tired')}<span class="sp">Weekly staples like Mic drop, Ambush, Hot opener and Tag team showcase work every week. Surprises like Shock upset, Big debut or Revenge get stale: pull the same one in back-to-back shows and it costs 2 that week. Rest it a week and it works again.</span></div>`;
   return modal('Booking playbook', body, '<button class="btn pri" data-act="closeModal">Close</button>');
 }
 
@@ -24255,10 +24260,11 @@ const MUSIC = (() => {
 document.addEventListener('visibilitychange', () => MUSIC.sync());
 
 // ---------- crash safety ----------
-const VERSION = '2.0.2';
+const VERSION = '2.0.3';
 const SUBREDDIT = 'https://www.reddit.com/r/BookItSim/'; // the player community on Reddit
 const subBtn = (cls = 'btn block') => `<a class="${cls}" href="${SUBREDDIT}" target="_blank" rel="noopener noreferrer" data-act="subreddit">${ic('message')} Join r/BookItSim on Reddit</a>`;
 const WHATS_NEW = [
+  ['🎤 Great promos every week', 'Weekly staples in your Booking playbook no longer wear out: Mic drop, Ambush, Hot opener, Bookends, Tag team showcase, Something for everyone, Controlled chaos, Champion vs champion, Slow burn, On a roll and Instant classic count every show. Only surprise tricks like Shock upset, Big debut and Revenge get stale in back-to-back shows.'],
   ['🌍 Pick a world to play', 'The Play screen opens with a shelf of worlds: Story Mode\'s BookIt Universe first, then the most popular Community worlds. Tap one to take over a company. See all opens every shared world.'],
   ['⚡ Quicker start in Story Mode and shared worlds', 'Pick a company to take over and you land straight on its takeover screen: one tap on Open for business and you\'re booking. The sim rules start on the usual settings, and Change on that screen opens them. Your first show there is your first night in charge.'],
   ['🔔 BookIt 2.0: out of beta', 'BookIt is officially launched. Thank you to everyone who played the beta, sent feedback and shared rosters: almost every update since November started with one of your notes. Your saves carry over as they are. Keep the ideas and bug reports coming from Menu → Send feedback, and come say hi on r/BookItSim.'],
