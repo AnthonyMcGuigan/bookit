@@ -3920,6 +3920,8 @@ function crown(t, ids) {
 }
 const reignLen = r => Math.max(1, (r.to || G.week) - r.from);
 const reignDef = (t, r) => r.to ? (r.d || 0) : (t.defenses || 0);
+// when a reign ran: weeks in this story, years for reigns from before week 1
+const reignSpan = r => { if (r.from > 0) return `Week ${r.from}${r.to ? '–' + r.to : ' to now'}`; const a = whYrName(whYear(r.from)), b = r.to ? (r.to > 0 ? `week ${r.to}` : whYrName(whYear(r.to))) : 'now'; return a === b ? a : `${a} to ${b}`; };
 function reignsOfW(id) { return G.titles.flatMap(t => ensureReigns(t).filter(r => r.rh.includes(id)).map(r => ({ t, r }))); }
 
 // ---------- tag teams and stables ----------
@@ -7007,7 +7009,7 @@ function pressAnswer(i, d) {
 function whView(m) {
   const L = Array.isArray(G.wh) ? G.wh : [], cur = whYear(G.week);
   const ys = [...new Set([cur, ...L.map(e => whYear(e.wk)), ...(G.wy || []).map(x => x.yr)])].filter(y => y <= cur).sort((a, b) => b - a);
-  const yr = ys.includes(+m.wy) ? +m.wy : cur, rows = L.filter(e => whYear(e.wk) === yr);
+  const yr = ys.includes(+m.wy) ? +m.wy : L.some(e => whYear(e.wk) === cur) ? cur : (ys.find(y => L.some(e => whYear(e.wk) === y)) ?? cur), rows = L.filter(e => whYear(e.wk) === yr);
   const chips = `<div class="filters" role="group" aria-label="Pick a year">${ys.map(y => `<button class="${y === yr ? 'on' : ''}" aria-pressed="${y === yr}" data-act="whYr" data-id="${y}">${esc(whYrName(y))}</button>`).join('')}</div>`;
   const tl = rows.length ? `<div class="card"><div class="wh-tl">${rows.slice(0, 80).map(e => `<div class="e ${WH_DOT[e.k] || ''}${e.me ? ' me' : ''}"><span class="y">WK ${whWkIn(e.wk)}</span>${esc(whPlain(e.t))}</div>`).join('')}</div></div>`
     : `<div class="empty">${yr === cur ? 'Nothing big has happened yet this year. Title changes, openings, closings, big moves and new eras land here.' : 'Nothing on record for that year.'}</div>`;
@@ -14370,7 +14372,7 @@ function modalWrestler(m) {
    ${h2hBlock(w)}
    ${(() => { const fcs = factionsOfW(w.id); return fcs.length ? `<div class="sec">Faction</div><div class="list">${fcs.map(f => `<button class="item" data-act="editFaction" data-id="${f.id}"><div class="main"><div class="t">👑 ${esc(f.name)}${f.leader === w.id ? ' <span class="tag gold">Leader</span>' : ''}</div><div class="d">${f.members.length} members · ${teamRec(f)}</div></div></button>`).join('')}</div>` : ''; })()}
    ${(() => { const rs = reignsOfW(w.id), tms = (G.teams || []).filter(t => t.members.includes(w.id));
-     return (rs.length ? `<div class="sec">Title reigns (${rs.length})</div><div class="card" style="padding:4px 12px">${rs.map(({ t, r }) => `<div class="news"><span class="sp">🏆 <b>${esc(t.name)}</b>${r.to ? '' : ' <span class="tag gold">Now</span>'}<br><span class="tiny muted">${r.old ? 'Before the takeover' : `Week ${r.from}${r.to ? '–' + r.to : ' to now'} · ${reignLen(r)} wk · ${reignDef(t, r)} defenses`}</span></span></div>`).join('')}</div>` : '')
+     return (rs.length ? `<div class="sec">Title reigns (${rs.length})</div><div class="card" style="padding:4px 12px">${rs.map(({ t, r }) => `<div class="news"><span class="sp">🏆 <b>${esc(t.name)}</b>${r.to ? '' : ' <span class="tag gold">Now</span>'}<br><span class="tiny muted">${r.old ? 'Before the takeover' : `${reignSpan(r)} · ${reignLen(r)} wk · ${reignDef(t, r)} defenses`}</span></span></div>`).join('')}</div>` : '')
        + (tms.length ? `<div class="sec">Teams</div><div class="list">${tms.map(t => `<button class="item" data-act="editTeam" data-id="${t.id}"><div class="main"><div class="t">👥 ${esc(t.name)}</div><div class="d">${t.members.filter(x => x !== w.id).map(x => esc(nameOf(x))).join(' & ')} · ${teamRec(t)}</div></div></button>`).join('')}</div>` : ''); })()}
    ${sts.length ? `<div class="sec">Storylines</div><div class="list">${sts.map(s => `<button class="item" data-act="openStory" data-id="${s.id}"><div class="main"><div class="t">${esc(s.title)}</div>${heatBar(s.heat)}</div></button>`).join('')}</div>` : ''}
    ${recent.length ? `<div class="sec">Recent appearances</div><div class="card" style="padding:4px 14px">${recent.map(x => `<div class="news"><span class="wk">WK ${x.wk}</span><span class="sp">${esc(x.r.text)}</span><span class="stars tiny">${starStr(x.r.rating)}</span></div>`).join('')}</div>` : ''}
@@ -14630,7 +14632,7 @@ function lineage(t) {
   const most = Object.entries(cnt).sort((a, b) => b[1] - a[1])[0];
   return `<div class="sec">Title history (${rs.length} reign${rs.length > 1 ? 's' : ''})</div>
     ${lineagePre(t)}${long || most[1] > 1 ? `<div class="tiny muted" style="margin-bottom:6px">${long ? `Longest: <b>${esc(long.nm)}</b>, ${reignLen(long)} wk` : ''}${most[1] > 1 ? `${long ? ' · ' : ''}Most reigns: <b>${esc(most[0])}</b> (${most[1]})` : ''}</div>` : ''}
-    <div class="card lineage" style="padding:4px 12px">${rs.map((r, i) => [r, i]).reverse().map(([r, i]) => `<div class="news"><span class="wk">#${i + 1}</span><span class="sp"><b>${esc(r.nm)}</b>${r.to ? '' : ' <span class="tag gold">Champion</span>'}<br><span class="tiny muted">${r.old ? 'Before the takeover' : `Week ${r.from}${r.to ? '–' + r.to : ' to now'} · ${reignLen(r)} wk · ${reignDef(t, r)} defense${reignDef(t, r) === 1 ? '' : 's'}`}</span></span></div>`).join('')}</div>`;
+    <div class="card lineage" style="padding:4px 12px">${rs.map((r, i) => [r, i]).reverse().map(([r, i]) => `<div class="news"><span class="wk">#${i + 1}</span><span class="sp"><b>${esc(r.nm)}</b>${r.to ? '' : ' <span class="tag gold">Champion</span>'}<br><span class="tiny muted">${r.old ? 'Before the takeover' : `${reignSpan(r)} · ${reignLen(r)} wk · ${reignDef(t, r)} defense${reignDef(t, r) === 1 ? '' : 's'}`}</span></span></div>`).join('')}</div>`;
 }
 
 // ----- rankings, history, teams, tournaments -----
@@ -18268,9 +18270,209 @@ function storyBegin(co) {
   const c = suCo(co); if (!c) return;
   G.story = { u: 1, co, w0: G.week, season: 1, ev: {} };
   suSeasonGoals();
+  let boss = ''; try { boss = suLore(co); } catch (e) { console.warn('universe past', e); }
   for (const [a, b, title, t] of c.feuds) suFeud(suHere(a), suHere(b), title, t);
   news(`📖 Story Mode: you run ${G.promo.name}. ${c.pitch}`, 'office');
-  try { asstText(`Welcome to ${G.promo.name}`, `Boss, welcome aboard. ${c.pitch} The owner has set three goals for the season. They're on the Shows screen.`); } catch (e) { }
+  try { asstText(`Welcome to ${G.promo.name}`, `Boss, welcome aboard. ${c.pitch} ${boss ? `${boss}, the owner,` : 'The owner'} has set three goals for the season. They're on the Shows screen. The whole history of the Universe is in Office → Titles → Record book.`); } catch (e) { }
+}
+// ---- the BookIt Universe's past: owners, eras, title histories, careers, legends and grudges, written by hand ----
+// ya = years before the story starts (1 = last year), wk = week of that year (1-52)
+const SU_LORE = {
+  cos: {
+    apex: { own: ['Conrad Kingsley', 'suit', 68, 22], home: 'New York', eras: [['The Ballroom Years', 22, 14], ['The Vale Years', 14, 6], ['The Calloway Era', 6, 3]], era: ['The Network era', 3],
+      teams: [['The Pike Brothers', 'Wade Pike', 'Luke Pike'], ['Thunder & Smooth', 'Kofi Mensah', 'Rico Valdez'], ['Mercer Inc.', 'Cole Mercer', 'Sloane Mercer'], ['Hardtack & The Engine', 'Duke Ramsey', 'Ben Okafor']],
+      facs: [['The Kingsley Court', 'Dorian Kingsley', 'Victor Crane', 'Jules Laurent', 'Lana Price'], ['The Young Guns', 'Reese Calder', 'Tommy Rivers', 'Eli Vance', 'Kendra Blake']] },
+    iron: { own: ['Ingrid Halvorsen', 'vet', 59, 16], home: 'Tacoma', eras: [['The Union Hall Years', 16, 7]], era: ['The Pacific Exchange era', 7],
+      teams: [['The Long Winter', 'Bear Hollis', 'Cody Grimm'], ['Typhoon Season', 'Aiko Mori', 'Yuki Tanaka']],
+      facs: [['Nordic Iron', 'Gunnar Voss', 'Bastian Kroll', 'Kira Lund', 'Marco Ferri'], ['The Strand Dojo', 'Hugo Strand', 'Nico Brandt', 'Toby Reyes', 'Pia Castellano']] },
+    neon: { own: ['Rocco Valentine', 'showman', 46, 6], home: 'Las Vegas', eras: [['The Warehouse Years', 6, 3]], era: ['The Afterglow era', 3],
+      teams: [['Signal Lost', 'Static', 'Feedback'], ['The Showstoppers', 'Ricky Dazzle', 'Trey Lomax']],
+      facs: [['Glitch Mob', 'Zane Nova', 'Myles Banks', 'Nikki Jinx', 'Lenny Lux'], ['La Familia Relámpago', 'El Relámpago', 'Luna Vega', 'Mariposa', 'El Hijo del Trueno']] },
+    north: { own: ['Peggy Doucet', 'fan', 63, 13], home: 'Halifax', eras: [['The Forum Years', 13, 6]], era: ['The Academy era', 6],
+      teams: [['The Dock Workers', 'Mike Leblanc', 'Gus Leblanc'], ['Polar Vortex', 'Erik Thorsen', 'Malik Osei']],
+      facs: [['The Blueprint', 'Simon Pelletier', 'Caleb Snow', 'Kit Fairweather', 'Jared Cole'], ['Bellerose Academy', 'Claude Bellerose', 'Amelie Gagnon', 'Josie Arcand', 'Noah Arsenault', 'Dev Sandhu']] },
+    bayou: { own: ['Beau Fontenot', 'promoter', 67, 10], home: 'Houma', eras: [['The Floodwater Years', 10, 4]], era: ['The Barbed Wire Revival', 4],
+      teams: [['The Ketch Brothers', 'Saul Ketch', 'Abel Ketch']],
+      facs: [['The Hollow Congregation', 'Mortis Graves', 'Raven LeBeau', 'Saul Ketch', 'Abel Ketch', 'Eli Crowley', 'Lucien Batiste'], ['Gator Country', 'Boone Tucker', 'Jesse Marchand', 'Ox Mahoney']] },
+    harbor: { own: ['Ray Corrigan', 'vet', 47, 4], home: 'Port Haven', eras: [], era: ['The Garage Years', 4],
+      teams: [], facs: [['The Fish Market', 'Mel Carver', 'Brick Logan', 'Sal Fiorini', 'Hal Burgess']] }
+  },
+  // companies that came and went before the story
+  // title changes: [ya, wk, company, title short, champion (A & B for teams), note]
+  titles: [
+    [16, 15, 'iron', 'World', 'Hugo Strand', 'the first ICC World Champion'], [14, 8, 'apex', 'World', 'Bruno Vale'], [14, 20, 'apex', "Women's", 'Lorraine Duval'],
+    [13, 24, 'north', 'NLW', 'Rusty Gallant', 'the first NLW Champion'], [12, 18, 'apex', 'World', 'Rex Montana', 'six weeks after jumping from the Great Lakes'],
+    [11, 30, 'apex', 'World', 'Bruno Vale', 'in a steel cage at Final Ascent'], [10, 14, 'bayou', 'Heavyweight', 'Hoyt Barlow', 'the first Steel Bayou champion'], [10, 28, 'north', 'NLW', 'Claude Bellerose'],
+    [10, 40, 'apex', 'World', 'Jax Calloway', 'his first Apex World title'], [9, 10, 'apex', 'World', 'Rex Montana'], [9, 16, 'iron', 'World', 'Theo Lindqvist'], [9, 24, 'apex', "Women's", 'Lana Price'],
+    [8, 12, 'apex', 'World', 'Jax Calloway'], [8, 30, 'north', 'NLW', 'Rusty Gallant'], [7, 6, 'apex', 'World', 'Bruno Vale', "Bruno's last reign"], [7, 20, 'iron', 'World', 'Hugo Strand'],
+    [7, 30, 'bayou', 'Heavyweight', 'Earl Thibodeaux'], [7, 48, 'north', "Women's", 'Grace Tremblay', "the first NLW Women's Champion"], [6, 10, 'apex', 'World', 'Jax Calloway'],
+    [6, 20, 'apex', "Women's", 'Nadia Petrova'], [6, 22, 'north', 'NLW', 'Claude Bellerose'], [6, 26, 'bayou', "Women's", 'Cora Hatch'], [6, 32, 'neon', 'Neon', 'La Sombra', 'the first Neon Champion'],
+    [5, 12, 'iron', "Women's", 'Lena Kowalski', "the first ICC Women's Champion"], [5, 18, 'iron', 'World', 'Theo Lindqvist'], [5, 22, 'neon', "Women's", 'Gemma Starr'],
+    [4, 6, 'apex', 'National', 'Rico Valdez'], [4, 12, 'harbor', 'Harborline', 'Ray Corrigan', 'in his own garage'], [4, 20, 'apex', "Women's", 'Lana Price'], [4, 24, 'north', 'Maritime', 'Liam Doucette'],
+    [4, 30, 'north', "Women's", 'Sadie Fraser'], [4, 38, 'neon', 'Voltage', 'Myles Banks'], [3, 8, 'apex', 'Tag', 'Kofi Mensah & Rico Valdez'], [3, 10, 'iron', 'World', 'Mateo Cruz'],
+    [3, 12, 'north', 'NLW', 'Ronan Burke'], [3, 14, 'iron', "Women's", 'Iris Wolfe'], [3, 16, 'bayou', 'Heavyweight', 'Mortis Graves'], [3, 18, 'north', "Women's", 'Jade Whitlock', 'the youngest champion in NLW history'],
+    [3, 20, 'iron', 'Pacific', 'Jun Park'], [3, 22, 'neon', 'Neon', 'Zane Nova', 'live on his own stream'], [3, 26, 'neon', "Women's", 'Valentina Ortiz'], [3, 28, 'bayou', "Women's", 'Raven LeBeau'],
+    [3, 30, 'neon', 'Tag', 'Ricky Dazzle & Trey Lomax'], [3, 34, 'bayou', 'Tag', 'Dale Pruitt & Buck Lawson'], [3, 40, 'harbor', 'Harborline', 'Big Mac MacIsaac'],
+    [2, 6, 'iron', "Women's", 'Lena Kowalski'], [2, 8, 'apex', 'World', 'Cole Mercer', 'by beating his own mentor'], [2, 10, 'north', 'NLW', 'Callum MacLeod'], [2, 12, 'neon', 'Voltage', 'Kid Kaos'],
+    [2, 14, 'apex', "Women's", 'Brooke Harlan'], [2, 16, 'north', 'Maritime', 'Brody Lachance'], [2, 18, 'iron', 'Pacific', 'Silas Varga'], [2, 20, 'bayou', 'Heavyweight', 'Earl Thibodeaux', 'at 39, to the loudest pop the territory ever heard'],
+    [2, 24, 'iron', 'Tag', 'Rafe Okoro & Silas Varga'], [2, 28, 'north', 'Tag', 'Erik Thorsen & Malik Osei'], [2, 30, 'apex', 'National', 'Shane Doyle'], [2, 36, 'harbor', "Women's", 'Annie Wells', "the first Harborline Women's Champion"],
+    [2, 44, 'neon', 'Neon', 'El Relámpago', 'at Overload, in front of a sold-out crowd'],
+    [1, 6, 'north', "Women's", 'Madeleine Roy'], [1, 8, 'iron', "Women's", 'Hana Sato'], [1, 10, 'apex', 'National', 'Andre Fontaine'], [1, 10, 'neon', "Women's", 'Roxy Blaze'],
+    [1, 14, 'bayou', 'Heavyweight', 'Boone Tucker'], [1, 16, 'harbor', 'Harborline', 'Mel Carver'], [1, 18, 'iron', 'World', 'Ryo Takeda', 'and Mateo Cruz has wanted it back ever since'], [1, 18, 'neon', 'Voltage', 'Chico Fuego'],
+    [1, 20, 'apex', 'Tag', 'Wade Pike & Luke Pike'], [1, 20, 'bayou', "Women's", 'Jolene Briggs'], [1, 20, 'north', 'Maritime', 'Ronan Burke'], [1, 22, 'iron', 'Pacific', 'Dante Rook'],
+    [1, 26, 'north', 'Tag', 'Mike Leblanc & Gus Leblanc'], [1, 26, 'bayou', 'Tag', 'Saul Ketch & Abel Ketch'], [1, 28, 'neon', 'Tag', 'Static & Feedback'], [1, 30, 'iron', 'Tag', 'Bear Hollis & Cody Grimm'],
+    [1, 30, 'apex', "Women's", 'Vera Lockhart', 'with a cheap shot Brooke Harlan has not forgiven'], [1, 32, 'harbor', "Women's", 'Lucy Fenwick', 'and says she won it in a card game'], [1, 40, 'apex', 'World', 'Jax Calloway', 'for the eighth time']
+  ],
+  // moves: [ya, wk, wrestler, from (company name or ''), to (company name or ''), why, whole line (optional)]
+  moves: [
+    [12, 12, 'Rex Montana', 'Great Lakes Wrestling Federation', 'Apex Pro Wrestling', 'for the biggest contract in wrestling'],
+    [7, 26, 'Mateo Cruz', 'Pacific Rim Pro', 'Iron Coast Championship', 'when Pacific Rim Pro folded'], [7, 26, 'Ravi Desai', 'Pacific Rim Pro', 'Iron Coast Championship', 'when Pacific Rim Pro folded'],
+    [6, 15, 'Ryo Takeda', 'Kobe Pro', 'Iron Coast Championship', 'through the Pacific Exchange'], [5, 16, 'Hana Sato', 'Kobe Pro', 'Iron Coast Championship', 'through the Pacific Exchange'],
+    [5, 20, 'Andre Fontaine', 'Northern Lights Wrestling', 'Apex Pro Wrestling', 'in the first of the Apex raids'], [4, 40, 'Felix Grant', 'Northern Lights Wrestling', 'Apex Pro Wrestling', 'in the second Apex raid'],
+    [3, 24, 'Vera Lockhart', 'Neon City Grappling', 'Apex Pro Wrestling', "taking Neon's biggest women's star with her"], [3, 4, 'Damon Holt', 'Apex Pro Wrestling', '', 'to wrestle overseas'],
+    [2, 2, 'Aiko Mori', 'Kobe Pro', 'Iron Coast Championship', 'through the Pacific Exchange'], [2, 40, 'Buck Lawson', '', '', 'walked out on Dale Pruitt and knelt in front of Mortis Graves'],
+    [1, 50, 'Kat Navarro', 'Apex Pro Wrestling', '', '', 'Apex released Kat Navarro with no reason given.']
+  ],
+  // everything else: [ya, wk, kind, text, company id]
+  events: [
+    [22, 10, 'open', '🏟️ Conrad Kingsley opened Apex Pro Wrestling in a New York ballroom with 400 seats and one camera.', 'apex'],
+    [20, 6, 'open', '🏟️ Black Jack Moody opened the Great Lakes Wrestling Federation in a Detroit armory.'],
+    [18, 30, 'open', '🏟️ Sergio Montoya and three partners opened Gulf Coast Championship Wrestling in Mobile.'],
+    [16, 14, 'open', '🏟️ Ingrid Halvorsen opened Iron Coast Championship in a Tacoma union hall, built around Hugo Strand.', 'iron'],
+    [15, 40, 'biz', '📺 Apex Uprising signed its first national TV deal. Apex left the ballroom for arenas.', 'apex'],
+    [13, 22, 'open', '🏟️ Peggy Doucet opened Northern Lights Wrestling at the Halifax Forum with Rusty Gallant as her top star.', 'north'],
+    [11, 9, 'open', '🏟️ Pacific Rim Pro opened in San Francisco, promising Japanese-style wrestling in America.'],
+    [11, 35, 'close', '🏚️ Gulf Coast Championship Wrestling closed after Hurricane Delphine flooded its arena.'],
+    [10, 12, 'open', '🏟️ Beau Fontenot opened Steel Bayou Pro in Houma with the old Gulf Coast ring, pulled out of the floodwater.', 'bayou'],
+    [10, 45, 'story', '🔥 Bruno Vale and Jax Calloway wrestled 60 minutes to a draw at Final Ascent. Fans still call it the best match in Apex history.', 'apex'],
+    [9, 33, 'close', '🏚️ The Great Lakes Wrestling Federation closed. Apex bought its tape library the next morning, and Black Jack Moody has never forgiven them.'],
+    [8, 44, 'story', '🔥 Hugo Strand and Theo Lindqvist went 45 minutes in a Tacoma union hall. Iron Coast sold out every show for a year.', 'iron'],
+    [7, 25, 'close', '🏚️ Pacific Rim Pro folded. Iron Coast signed half its roster the same week.'],
+    [7, 40, 'era', '✨ Iron Coast signed a talent exchange with Kobe Pro in Japan. The Pacific Exchange era begins.', 'iron'],
+    [6, 30, 'open', '🏟️ Rocco Valentine opened Neon City Grappling in an empty Las Vegas warehouse and streamed every show for free.', 'neon'],
+    [6, 40, 'era', '✨ Claude Bellerose opened the NLW Academy in a Dartmouth hockey rink. The Academy era begins.', 'north'],
+    [5, 47, 'retire', '🎤 Bruno Vale retired after a farewell tour of every Apex city. Fifty thousand people came to the last stop.', 'apex'],
+    [4, 10, 'open', '🏟️ Ray Corrigan opened Harborline Wrestling in his garage in Port Haven. Twelve people came.', 'harbor'],
+    [4, 26, 'era', '✨ Steel Bayou brought back barbed wire and blood. The Barbed Wire Revival begins.', 'bayou'],
+    [4, 44, 'hof', '👑 Bruno Vale was inducted into the Hall of Fame by Jax Calloway.'],
+    [3, 2, 'era', '✨ Apex Uprising moved to a bigger network, and the network started sitting in on creative. The Network era begins.', 'apex'],
+    [3, 8, 'era', '✨ Afterglow passed a million views a week. The Afterglow era begins at Neon City.', 'neon'],
+    [3, 36, 'story', '🔥 Mortis Graves started preaching about the swamp after his title win. Raven LeBeau was the first to follow him.', 'bayou'],
+    [3, 45, 'story', '🔥 Callum MacLeod turned down an Apex contract for the first time.', 'north'],
+    [2, 4, 'hurt', '🚑 Lexi Caine tore her knee in a match in Indianapolis. Doctors said she might never wrestle again.'],
+    [2, 9, 'story', '🔥 Cole Mercer said Jax Calloway was "holding the whole company hostage" and beat him for the Apex World title.', 'apex'],
+    [2, 22, 'story', '🔥 The Ketch twins, Lucien Batiste and Eli Crowley joined Mortis Graves. Fans named them the Hollow Congregation.', 'bayou'],
+    [2, 48, 'story', '🔥 Callum MacLeod turned down Apex a second time, live on Aurora, and the Halifax Forum chanted his name for ten minutes.', 'north'],
+    [1, 4, 'biz', '📈 Harborline drew 300 people for High Tide, the most the hall has ever held.', 'harbor'],
+    [1, 24, 'story', '🔥 Dorian Kingsley debuted on Apex Uprising and told the crowd the World title "belongs in the family".', 'apex'],
+    [1, 34, 'story', '🔥 Zane Nova called El Relámpago "a mask with no man under it" on his stream. Two million people watched.', 'neon'],
+    [1, 38, 'story', '🔥 Apex scouts were seen at every Northern Lights show for a month. Madeleine Roy and Dev Sandhu are at the top of their list.', 'north'],
+    [1, 44, 'biz', '📉 Apex Uprising ratings fell for a sixth straight month.', 'apex'],
+    [1, 46, 'story', '🔥 Jesse Marchand was seen leaving Mortis Graves\'s house at 3 a.m.', 'bayou'],
+    [1, 49, 'biz', '💸 Harborline missed its hall rent for the first time. Ray Corrigan paid it out of his own pocket.', 'harbor'],
+    [1, 52, 'press', '📰 The Turnbuckle Report named Hana Sato its Wrestler of the Year and Bruno Vale vs Jax Calloway its match of the decade.']
+  ],
+  // the Hall of Fame before the story: [name, company, record]
+  hof: [['Big Tom Bellamy', 'Apex Pro Wrestling', 'First Apex World Champion'], ['Lorraine Duval', 'Apex Pro Wrestling', "600 days as Apex Women's Champion"], ['Black Jack Moody', 'Great Lakes Wrestling Federation', '9 Great Lakes title reigns'],
+    ['Sergio Montoya', 'Gulf Coast Championship Wrestling', 'The Gulf Coast\'s greatest'], ['Kenzo Ishida', 'Kobe Pro', 'Trained Ryo Takeda and Hana Sato'], ['El Fantasma', 'Neon City Grappling', 'Lucha legend, never unmasked'], ['Bruno Vale', 'Apex Pro Wrestling', '5 Apex World title reigns']],
+  // retired legends who can be talked into one more match
+  leg: `Big Tom Bellamy|Big Tom|f|P|M|60 70 78 75 30 66|Brooklyn|Bellamy Bomb||The first Apex World Champion. Still sits in the front row at Final Ascent.
+Lorraine Duval|The Lioness|f|T|W|66 72 80 74 35 58|New Orleans|Lioness Lock||Held the Apex Women's title for 600 days. Trains girls in a church basement now.
+Black Jack Moody|Black Jack|h|B|M|58 82 76 72 28 63|Detroit|Ace of Spades||Ran the Great Lakes for a decade. Still says Apex stole his tapes.
+Sergio Montoya|El Toro de Mobile|f|B|M|60 66 74 70 30 60|Mobile|Montoya Driver||The Gulf Coast's greatest. Lost his arena to a hurricane.
+Kenzo Ishida|The Iron Monk|f|T|M|70 55 68 70 35 61|Kobe|Monk Lock||Japanese legend who trained Ryo Takeda and Hana Sato.
+El Fantasma|The Ghost|f|H|M|64 60 82 76 34 55|Mexico City|Fantasma Spin||Lucha legend. Never unmasked. Neon City's first special guest.`,
+  // friendships (+) and grudges (-) between wrestlers: [a, b, value, why]
+  bonds: [
+    ['Jax Calloway', 'Duke Ramsey', 70, 'Came up together on the Apex undercard'], ['Kofi Mensah', 'Rico Valdez', 60, 'Former tag champions'], ['Aiko Mori', 'Yuki Tanaka', 80, 'Best friends since the Kobe dojo'],
+    ['Ryo Takeda', 'Hana Sato', 55, 'Came over from Japan together'], ['Theo Lindqvist', 'Nico Brandt', 60, 'Teacher and student'], ['Hugo Strand', 'Joe Halloran', 55, 'Two old lions'],
+    ['El Relámpago', 'Luna Vega', 60, 'Her hero, now her friend'], ['Callum MacLeod', 'Claude Bellerose', 70, 'Trained him'], ['Claude Bellerose', 'Amelie Gagnon', 75, 'Has trained her since she was fourteen'],
+    ['Boone Tucker', 'Jesse Marchand', 65, 'Mentor and protege'], ['Danny Shore', 'Big Mac MacIsaac', 70, 'Big Mac taught him to wrestle'], ['Ray Corrigan', 'Big Mac MacIsaac', 80, 'Best friends for thirty years'],
+    ['Earl Thibodeaux', 'Ox Mahoney', 50, 'Earl feeds him every week'], ['Rusty Gallant', 'Brody Lachance', 50, 'Maritime boys'],
+    ['Jax Calloway', 'Cole Mercer', -60, 'The protege who got tired of waiting'], ['Kofi Mensah', 'Cole Mercer', -50, 'The Franchise Problem'], ['Brooke Harlan', 'Vera Lockhart', -75, 'The cheap shot'],
+    ['Jax Calloway', 'Dorian Kingsley', -55, 'The owner\'s son wants his title'], ['Mateo Cruz', 'Ryo Takeda', -60, 'Took his title'], ['Lena Kowalski', 'Hana Sato', -70, 'Sledge vs The Blade'],
+    ['Makoa Reed', 'Gunnar Voss', -45, 'Nobody knocks down The Wall'], ['El Relámpago', 'La Sombra', -70, 'Light and Shadow'], ['Zane Nova', 'Kid Kaos', -55, 'Glitch in the System'],
+    ['Roxy Blaze', 'Valentina Ortiz', -60, 'Queen V wants her crown'], ['Madeleine Roy', 'Sadie Fraser', -80, 'Have hated each other since high school'], ['Callum MacLeod', 'Ronan Burke', -50, 'The Ironman wants gold'],
+    ['Simon Pelletier', 'Dev Sandhu', -55, 'Blueprint for a Prodigy'], ['Dale Pruitt', 'Buck Lawson', -65, 'Walked out on him for the cult'], ['Boone Tucker', 'Mortis Graves', -65, 'The Reaper comes for the Gator'],
+    ['Jolene Briggs', 'Raven LeBeau', -60, 'Moonshine and witchcraft'], ['Mel Carver', 'Danny Shore', -60, 'The Hometown Kid'], ['Lucy Fenwick', 'Annie Wells', -50, 'Luck runs out'], ['Bruno Vale', 'Rex Montana', -60, 'A rivalry that ended careers']
+  ]
+};
+const suWk = (ya, wk) => -(ya - 1) * 52 - (52 - clamp(wk, 1, 52));
+// writes the universe's past into a new Story Mode game: run once, from storyBegin
+function suLore(co) {
+  const L = SU_LORE, coName = id => suCo(id)?.name || id, mine = id => id === co;
+  const rOf = id => (G.rivalPromos || []).find(r => r.id === 'su-' + id);
+  const tag = id => id ? (mine(id) ? { me: 1 } : rOf(id) ? { r: 'su-' + id } : {}) : {};
+  const own = suCo(co) && L.cos[co];
+  // owners, home towns and eras for the AI companies
+  for (const [id, x] of Object.entries(L.cos)) {
+    const r = rOf(id); if (!r) continue;
+    r.own = { nm: x.own[0], ty: x.own[1], since: suWk(x.own[3], 10), age: x.own[2] }; r.home = x.home;
+    r.eras = x.eras.map(([nm, a, b]) => ({ nm, from: suWk(a, 20), to: suWk(b, 20) })); r.era = { nm: x.era[0], from: suWk(x.era[1], 20), ph: r.phil };
+    try { ownGoal(r); } catch (e) {}
+  }
+  // tag teams and factions, at your company and theirs
+  const idsOf = names => names.map(n => suWho(n)).filter(Boolean);
+  for (const [id, x] of Object.entries(L.cos)) {
+    const r = rOf(id), here = mine(id); if (!r && !here) continue;
+    const onRoster = w => here ? !!(w && W(w.id) && W(w.id).contract) : !!(w && r.roster.includes(w));
+    for (const [name, ...ms] of x.teams) { const ws = idsOf(ms); if (ws.length !== 2 || !ws.every(onRoster)) continue;
+      const t = { id: uid(), name, members: ws.map(w => w.id), w: 0, l: 0, d: 0 }; if (here) G.teams.push(t); else (r.teams ||= []).push(t); }
+    for (const [name, ...ms] of x.facs) { const ws = idsOf(ms).filter(onRoster); if (ws.length < 2) continue;
+      const f = { id: uid(), name, members: ws.map(w => w.id), leader: ws[0].id, w: 0, l: 0, d: 0 };
+      if (here) { f.tms = G.teams.filter(t => t.members.every(m => f.members.includes(m))).map(t => t.id); G.factions.push(f); } else (r.facs ||= []).push(f); }
+  }
+  // the AI companies' own feuds are already running
+  for (const c of SU_COS) { const r = rOf(c.id); if (!r) continue; r.feuds ||= [];
+    for (const [a, b] of c.feuds) { const A = suWho(a), B = suWho(b); if (!A || !B || !r.roster.includes(A) || !r.roster.includes(B)) continue;
+      const t = (r.titles || []).find(t => t.holder?.includes(A.id) || t.holder?.includes(B.id));
+      r.feuds.push({ id: uid(), a: (t && t.holder.includes(B.id) ? B : A).id, b: (t && t.holder.includes(B.id) ? A : B).id, ...(t ? { tid: t.id } : {}), heat: 30, start: G.week }); } }
+  for (const [ya, wk, k, t, id] of L.events) whAdd(t, k, { wk: suWk(ya, wk), ...tag(id) });
+  // title histories: world history lines, each champion's career and the title's list of reigns
+  const reigns = {};
+  for (const [ya, wk, id, short, who, note] of L.titles) {
+    const c = suCo(id), tn = c?.titles.find(t => t[1] === short)?.[0] || `${short} Championship`, at = suWk(ya, wk), top = short === c?.titles[0][1];
+    if (top || /first/.test(note || '')) whAdd(`🏆 ${who} won the ${tn}${note ? `, ${note}` : ''}.`, 'title', { wk: at, ...tag(id) });
+    for (const n of who.split(' & ')) { const w = suWho(n); if (w) ctAdd(w, 'title', { t: tn, c: coName(id), wk: at }); }
+    (reigns[id + '|' + short] ||= []).push({ nm: who, from: at });
+  }
+  for (const [key, rs] of Object.entries(reigns)) {
+    const [id, short] = key.split('|'), t = mine(id) ? G.titles.find(t => t.short === short) : (rOf(id)?.titles || []).find(t => t.short === short); if (!t) continue;
+    rs.sort((a, b) => a.from - b.from); const list = rs.map((x, i) => ({ ...(mine(id) ? { rh: x.nm.split(' & ').map(suId) } : {}), nm: x.nm, from: x.from, to: rs[i + 1]?.from ?? 0, d: 0 }));
+    const cur = list.at(-1), hold = (t.holder || []).map(h => (mine(id) ? W(h) : rW(rOf(id), h))?.name).filter(Boolean).join(' & ');
+    if (cur && hold && cur.nm === hold) { cur.to = 0; if (mine(id)) cur.rh = t.holder.slice(); t.reigns = list; } else t.reigns = [...list.map(x => ({ ...x, to: x.to || G.week })), ...(t.reigns || []).filter(x => !x.to)];
+    if (!mine(id)) t.past = rs.slice(0, -1).map(x => x.nm).slice(-20);
+  }
+  // champions at the end of each year, and the biggest company
+  const tops = Object.fromEntries(SU_COS.map(c => [c.id, c.titles[0][1]]));
+  const G_wy = [];
+  for (let ya = 16; ya >= 1; ya--) {
+    const ch = [];
+    for (const c of SU_COS) { const h = L.titles.filter(x => x[2] === c.id && x[3] === tops[c.id] && (x[0] > ya || (x[0] === ya))).sort((a, b) => b[0] - a[0] || a[1] - b[1]).at(-1); if (h) ch.push([c.name, h[4], 0]); }
+    if (ch.length) G_wy.push({ yr: 1 - ya, ch, top: 'Apex Pro Wrestling' });
+  }
+  G.wy = [...G_wy, ...(Array.isArray(G.wy) ? G.wy : []).filter(y => y.yr > 0)];
+  // careers: debuts, moves and where everyone is now
+  const founded = Object.fromEntries(Object.entries(L.cos).map(([id, x]) => [coName(id), x.own[3]]));
+  const moved = new Set(L.moves.map(m => m[2]));
+  for (const [ya, wk, n, f, to, why, line] of L.moves) { const w = suWho(n); if (!w) continue; const at = suWk(ya, wk);
+    if (to) ctAdd(w, f ? 'jump' : 'sign', { c: to, f, wk: at }); else if (f) ctAdd(w, line ? 'cut' : 'left', { c: f, wk: at });
+    whAdd(`✍️ ${line || `${n} ${to ? (f ? `left ${f} for ${to}` : `signed with ${to}`) : f ? `left ${f}` : ''}${why ? (to || f ? ', ' : '') + why : ''}.`}`, 'move', { wk: at }); }
+  for (const c of SU_COS) for (const row of c.roster.split('\n')) {
+    const w = suWho(row.split('|')[0]); if (!w || (w.ct || []).some(e => e.k === 'deb')) continue;
+    const dya = clamp(Math.round((+w.age || 25) - 20 - (w.age % 3)), 1, 24), age = founded[c.name] || 0, at = suWk(dya, 6 + (w.age * 7) % 40);
+    const m0 = L.moves.find(m => m[2] === w.name), home = !m0 && dya <= age; ctAdd(w, 'deb', { c: home ? c.name : m0 ? m0[3] : '', wk: Math.min(at, m0 ? suWk(m0[0], m0[1]) - 30 : at) });
+    if (!home && !moved.has(w.name)) ctAdd(w, 'sign', { c: c.name, wk: suWk(Math.max(1, Math.min(dya - 1, age)), 8 + (w.age * 5) % 36) });
+  }
+  // legends and the Hall of Fame
+  for (const row of L.leg.split('\n')) { const w = suW(row); if (G.wrestlers.some(x => x.id === w.id)) continue; G.wrestlers.push({ ...w, contract: null, retired: 1, hof: 0.5 }); ctAdd(w, 'ret', { wk: suWk(clamp(w.age - 52, 2, 14), 30) }); }
+  G.hof = [...L.hof.map(([nm, c, rec]) => ({ id: suId(nm), nm, yr: 0, wk: 0, co: c, rec, by: 'past', sc: 0 })), ...(G.hof || [])];
+  // friendships and grudges inside your locker room
+  BOND_QUIET = true;
+  for (const [a, b, v, why] of L.bonds) { const A = suHere(a), B = suHere(b); if (A && B) try { bondAdd(A, B, v, why); const x = bondGet(A, B); if (x) { x.v = v; x.why = why; x.ws = Math.sign(v); x.wk = suWk(1, 40); } } catch (e) {} }
+  BOND_QUIET = false;
+  G.whPast = 22;
+  return own ? own.own[0] : '';
 }
 function storyCard() {
   const s = G?.story; if (!s) return '';
@@ -24260,10 +24462,11 @@ const MUSIC = (() => {
 document.addEventListener('visibilitychange', () => MUSIC.sync());
 
 // ---------- crash safety ----------
-const VERSION = '2.0.3';
+const VERSION = '2.0.4';
 const SUBREDDIT = 'https://www.reddit.com/r/BookItSim/'; // the player community on Reddit
 const subBtn = (cls = 'btn block') => `<a class="${cls}" href="${SUBREDDIT}" target="_blank" rel="noopener noreferrer" data-act="subreddit">${ic('message')} Join r/BookItSim on Reddit</a>`;
 const WHATS_NEW = [
+  ['📜 The BookIt Universe has a past', 'Story Mode\'s six companies now start with 16 years of history behind them: owners with their own goals and eras, every World title change since the companies opened, wrestlers who jumped ship, three promotions that went under, retired legends in the Hall of Fame, tag teams, factions, feuds already running at the AI companies, and old friendships and grudges in your locker room. Read it all in Office → Titles → Record book.'],
   ['🎤 Great promos every week', 'Weekly staples in your Booking playbook no longer wear out: Mic drop, Ambush, Hot opener, Bookends, Tag team showcase, Something for everyone, Controlled chaos, Champion vs champion, Slow burn, On a roll and Instant classic count every show. Only surprise tricks like Shock upset, Big debut and Revenge get stale in back-to-back shows.'],
   ['🌍 Pick a world to play', 'The Play screen opens with a shelf of worlds: Story Mode\'s BookIt Universe first, then the most popular Community worlds. Tap one to take over a company. See all opens every shared world.'],
   ['⚡ Quicker start in Story Mode and shared worlds', 'Pick a company to take over and you land straight on its takeover screen: one tap on Open for business and you\'re booking. The sim rules start on the usual settings, and Change on that screen opens them. Your first show there is your first night in charge.'],
