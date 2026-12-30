@@ -1906,6 +1906,39 @@ html[data-style="pixel"] .fs-opt { box-shadow: none !important; }
 .live .lv-pay .card, .live .lv-pay .mk-trick, .live .lv-pay .mk-rw button { background: rgba(255,255,255,.06); border-color: rgba(255,255,255,.14); }
 .live .lv-pay .mk-ch .w, .live .lv-pay .mk-trick .d, .live .lv-pay .mk-sec { color: rgba(255,255,255,.65); }
 .live .lv-pay .mk-ch .ico, .live .lv-pay .mk-lv, .live .lv-pay .mk-foot { background: rgba(255,255,255,.08); }
+
+/* company upgrades (Office → Upgrades) */
+.u-top { display: flex; gap: 8px; margin-bottom: 12px; }
+.u-top div { flex: 1; background: var(--card2); border-radius: 10px; padding: 8px 10px; font-size: 12px; color: var(--dim); min-width: 0; }
+.u-top b { display: block; font-size: 15px; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.u-dep { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin-bottom: 10px; }
+.u-dep .hd { display: flex; align-items: center; gap: 10px; width: 100%; background: none; border: 0; padding: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.u-dep .hd .ic { width: 40px; height: 40px; flex: none; border-radius: 10px; background: var(--card2); display: grid; place-items: center; color: var(--accent-t); }
+.u-dep .hd .ic .i { width: 22px; height: 22px; }
+.u-dep .hd b { font-size: 15.5px; }
+.u-dep .nm { flex: 1; min-width: 0; }
+.u-pips { display: flex; gap: 4px; margin-top: 4px; }
+.u-pips i { width: 22px; height: 7px; border-radius: 3px; background: var(--line); }
+.u-pips i.on { background: var(--accent); }
+.u-eff { font-size: 13px; color: var(--dim); margin: 8px 0; }
+.u-eff b { color: var(--ink); }
+.u-next { display: flex; align-items: center; gap: 8px; background: var(--card2); border-radius: 10px; padding: 8px 10px; font-size: 13px; }
+.u-next .sp { flex: 1; min-width: 0; }
+.u-next b { color: var(--ink); }
+.u-lock { color: var(--dim); }
+.u-lock .i { width: 16px; height: 16px; flex: none; }
+.u-lad { border-left: 3px solid var(--line); margin: 6px 0 6px 10px; padding-left: 16px; }
+.u-t { position: relative; padding: 8px 0 10px; }
+.u-t::before { content: ""; position: absolute; left: -24px; top: 12px; width: 13px; height: 13px; border-radius: 50%; background: var(--line); border: 2px solid var(--bg); }
+.u-t.on::before { background: var(--good); }
+.u-t.next::before { background: var(--accent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 30%, transparent); }
+.u-t b { font-size: 14.5px; }
+.u-t .d { font-size: 13px; color: var(--dim); }
+.u-t .c { margin-top: 3px; }
+.u-ag { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.u-ag > button, .u-ag > div { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 6px; text-align: center; font-size: 12px; line-height: 1.3; color: inherit; font-family: inherit; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.u-ag > button b { font-size: 13px; }
+.u-ag > div.empty { border-style: dashed; color: var(--dim); justify-content: center; }
 </style>
 </head>
 <body>
@@ -5639,7 +5672,9 @@ function simSegment(seg, ctx) {
   if (ctx.main) r += seg.kind === 'match' ? add(3, 'Main event spot') : add(-5, 'Fans wanted a main event match');
   r += BR.placement(seg, people, ctx, add);
   r += BR.soften(why, add, seg, r);
-  if (staffQ('agent')) r += add(agentBonus(seg, ctx), 'Road agent: ' + staffOf('agent').n);
+  if (staffQ('agent')) r += add(agentBonus(seg, ctx), (deptT('agents') ? 'Agents: ' : 'Road agent: ') + staffOf('agent').n);
+  if (seg.kind === 'match') { const [ab, an] = agentStyleBonus(people); if (ab) r += add(ab, 'Agent ' + an + ' knows this style'); }
+  { const pb = pyroBonus(seg, ctx); if (pb) r += add(pb, goBigOn(ctx.wk ?? G.week) && ctx.main ? 'Pyro: going big' : 'Pyro and production'); }
   { const bb = badgeBonus(seg, ctx, people); if (bb) r += add(bb, 'Training badges: ' + people.filter(w => (w.badges || []).some(k => hasBadge(w, k))).map(w => shortOf(w.id)).join(', ')); }
   { const re = relEffort(people); if (re) r += add(re, re > 0 ? 'Working hard for you' : 'Coasting: unhappy with you'); }
   if (!ctx.proj) { const luck = BR.luck(people); r += add(luck, luck > 0 ? 'Crowd was hot' : 'Crowd was flat'); }
@@ -6085,7 +6120,7 @@ function showFin(card, wk = G.week, o = {}) {
   const special = isSpecial(wk) && !big;
   const sg = big && sigOf(wk), sgOn = sg && sigBooked(card, sg);
   const merchFn = live ? merchRun : merchEst;
-  const attendance = Math.round(Math.min((big ? 22000 : bShow ? 4000 : 9000) * (special ? 1.5 : 1) * sizeF(), G.fans * (big ? 0.16 : bShow ? 0.035 : 0.07) * hype * (special ? 1.4 : 1) * (perk('crowd') ? 1.1 : 1)) * (live ? rnd(.93, 1.07) : 1) * (G.buzzShow?.wk === wk ? G.buzzShow.x : 1));
+  const attendance = Math.round(Math.min((big ? 22000 : bShow ? 4000 : 9000) * (special ? 1.5 : 1) * sizeF() * venF(), G.fans * (big ? 0.16 : bShow ? 0.035 : 0.07) * hype * (special ? 1.4 : 1) * (perk('crowd') ? 1.1 : 1)) * (live ? rnd(.93, 1.07) : 1) * (G.buzzShow?.wk === wk ? G.buzzShow.x : 1));
   const tvd = !big && tvOn() ? tvOf(curShow()) : null; // this show's network deal: its fee, plus a bonus for hitting the target
   let MS = null;
   // specials only: an indie special pays the people on the card (per show), runs a merch table and costs less to put on than a TV company's big event
@@ -6095,7 +6130,7 @@ function showFin(card, wk = G.week, o = {}) {
     // a big event is an extra night: pay, merch and TV money come in with the weekly shows
     // each wrestler's products sell at the merch table (see merchRun); their contract cut comes off after
     merch: sp ? Math.round((MS = merchFn(spAll, w => w.contract ? 1 : 0.5, 1)).gross) /* indie talent sells their own gear: the company's table gets half */ : big ? 0 : Math.round((MS = merchFn(crew, wsh, share)).gross),
-    payroll: sp ? (CON() ? -sum(spCrew.map(spPay)) : 0) : CON() && !big ? -Math.round(sum(crew.map(w => w.contract.salary * wsh(w))) * share) : 0, production: -Math.round((sp ? 18000 : big ? 75000 : bShow ? 25000 : 14000) + prodFans() * (sp ? 0.9 : big ? 1.8 : bShow ? 0.4 : 0.6) /* bigger crowds cost more to serve, so the gate can't outrun costs as fans grow */),
+    payroll: sp ? (CON() ? -sum(spCrew.map(spPay)) : 0) : CON() && !big ? -Math.round(sum(crew.map(w => w.contract.salary * wsh(w))) * share) : 0, production: -Math.round((sp ? 18000 : big ? 75000 : bShow ? 25000 : 14000) + prodFans() * (sp ? 0.9 : big ? 1.8 : bShow ? 0.4 : 0.6) + (big && goBigOn(wk) ? goBigCost() : 0) /* bigger crowds cost more to serve, so the gate can't outrun costs as fans grow */),
     staff: MON() && sp ? -Math.round(staffCost() * SP_PAY) : MON() && !big ? -Math.round(staffCost() / nS) : 0,
     guests: -guestFees(card)
   };
@@ -6261,7 +6296,7 @@ function endOfWeek(card, world = true) {
   // stories cool down when ignored
   for (const st of G.stories.filter(x => x.status === 'active')) {
     if (st._touched !== G.week) {
-      st.heat = clamp(st.heat - (spOnly() ? 1.5 : 6), 0, 100); // a specials-only company's feuds wait between shows
+      st.heat = clamp(st.heat - (spOnly() ? 1.5 : 6) * (1 - deptT('video') * 0.08), 0, 100); // a specials-only company's feuds wait between shows
       if (st.heat <= 0) { st.status = 'ended'; st.ended = G.week; news(`🧊 The "${st.title}" storyline fizzled out from neglect.`, 'story'); }
     }
     // a feud never ends on its own at a big event: the booker blows it off (a classic feud runs about 3 months)
@@ -8375,7 +8410,7 @@ const coLvlOf = xp => { let L = 1; while (L < CO_MAX && xp >= coXpAt(L + 1)) L++
 const coLvl = () => G && G.booker ? coLvlOf(G.booker.cxp || 0) : 1;
 // coUnlocks(): the list as the save's era reads it (pre-2007 saves get magazine highlights, not viral moments)
 const coUnlocks = () => oldEra() ? CO_UNLOCKS.map(u => u[4] === 'viral' ? [u[0], '🗞️', 'Magazine highlights', 'A great segment can make the wrestling magazines.'] : u) : CO_UNLOCKS;
-const CO_UNLOCKS = [[2, '🎓', 'Training school', 'Open a school in Office → Training and train your own rookies.'], [2, '👥', 'Talent Relations', 'Hire someone in Office → Staff to keep the locker room happy and re-sign contracts for you.'], [3, '💼', 'More staff', 'Hire a Media Manager, Scout and Writer in Office → Staff.'], [3, '💼', 'Sponsorship offers', 'Sponsors pay weekly while your shows hit their mark.'], [4, '🎆', 'Bigger big events', 'Big event cards hold 11 segments.'], [5, '⭐', 'Promotion perk', 'Pick a perk for this company.'], [6, '📱', 'Viral moments', 'A great segment can blow up online.', 'viral'], [8, '📺', 'TV specials', 'Turn a weekly show into a one-off special every 8 weeks. Book it from the show\'s card. Miss the network\'s target and your reputation suffers.'], [10, '🎆', 'Bigger big events', 'Big event cards hold 12 segments.'], [10, '⭐', 'Promotion perk', 'Pick a second perk.'], [15, '⭐', 'Promotion perk', 'Pick a third perk.'], [16, '🎆', 'Bigger big events', 'Big event cards hold 13 segments.'], [20, '⭐', 'Promotion perk', 'Pick a fourth perk.'], [25, '⭐', 'Promotion perk', 'Pick a fifth perk.']];
+const CO_UNLOCKS = [[2, '🎓', 'Training school', 'Open a school in Office → Training and train your own rookies.'], [2, '👥', 'Talent Relations', 'Build it in Office → Upgrades to keep the locker room happy and re-sign contracts for you.'], [3, '💼', 'More upgrades', 'Media opens, and every department can reach tier 2, in Office → Upgrades.'], [3, '💼', 'Sponsorship offers', 'Sponsors pay weekly while your shows hit their mark.'], [4, '🎆', 'Bigger big events', 'Big event cards hold 11 segments.'], [5, '⭐', 'Promotion perk', 'Pick a perk for this company.'], [6, '📱', 'Viral moments', 'A great segment can blow up online.', 'viral'], [8, '📺', 'TV specials', 'Turn a weekly show into a one-off special every 8 weeks. Book it from the show\'s card. Miss the network\'s target and your reputation suffers.'], [10, '🎆', 'Bigger big events', 'Big event cards hold 12 segments.'], [10, '⭐', 'Promotion perk', 'Pick a second perk.'], [15, '⭐', 'Promotion perk', 'Pick a third perk.'], [16, '🎆', 'Bigger big events', 'Big event cards hold 13 segments.'], [20, '⭐', 'Promotion perk', 'Pick a fourth perk.'], [25, '⭐', 'Promotion perk', 'Pick a fifth perk.']];
 const PERKS = {
   deals: ['💼', 'Contract discount', 'Wrestlers ask 10% less.'],
   tv: ['📺', 'Network friends', 'TV deals renew 10% bigger.'],
@@ -8436,7 +8471,7 @@ function scoreShow(rec) {
   if (newChamps.length) award('champ', trophies);
   if (newChamps.length >= 2) award('guard', trophies);
   if (newChamps.some(r => { const win = r.winners || [], lose = entrants(r.seg).filter(id => !win.includes(id)); return win.length && lose.length && popOf(win) + 15 <= popOf(lose); })) award('upset', trophies);
-  if (rec.attendance >= (rec.big ? 22000 : 9000) * .96) award('sellout', trophies);
+  if (rec.attendance >= (rec.big ? 22000 : 9000) * sizeF() * venF() * .96) award('sellout', trophies);
   if (h.length >= 3 && h.slice(-3).every(x => x.rating >= 70)) award('streak', trophies);
   if (h.length >= 5 && h.slice(-5).every(x => x.rating >= 75)) award('onfire', trophies);
   if (h.length >= 2 && rec.rating >= 75 && h.at(-2).rating < 50) award('bounce', trophies);
@@ -8473,7 +8508,7 @@ function scoreShow(rec) {
 // ---------- the progression loop: the road to each big event, booking tricks, and what changed and why ----------
 // Road: three promises for the next big event, each with a reward. At the big event: a grade (S, A, B, C) and, for A or S, a reward from three.
 const stBy = id => G.stories.find(s => s.id === id);
-const bigCap = () => Math.round(22000 * sizeF());
+const bigCap = () => Math.round(22000 * sizeF() * venF());
 const hypeNow = () => { const top = G.stories.filter(s => s.status === 'active').map(s => s.heat).sort((a, b) => b - a).slice(0, 3); return 1 + avg(top.length ? top : [0]) / 250 + (G.promo.prestige - 50) / 250; };
 const roadCash = () => Math.round((6000 + 2000 * coLvl()) / 1000) * 1000;
 const roadRwTxt = p => MON() ? '+$' + (p.rw >= 1e6 ? kfmt(p.rw) : Math.round(p.rw / 1000) + 'k') : `+${kfmt(p.rw)} fans`;
@@ -12620,6 +12655,14 @@ function bigCountdown() {
   return `<button class="cal-cd" data-act="bookBig" data-id="${nb}"><span class="cal-cd-n">${left ? left : '🎆'}</span><span class="sp"><b>${esc(bigName(nb))}</b> ${left ? `in ${left} week${left === 1 ? '' : 's'}` : 'is this week'}<span class="tiny muted"> · ${d} · ${ms ? ms + ' match' + (ms === 1 ? '' : 'es') + ' announced' : 'nothing announced yet'}</span></span><span class="cal-cd-go">${onEv() ? '' : 'Open ›'}</span></button>`;
 }
 // the TV special line on a weekly show's card: book it, see it, or see when the next one is allowed
+// big events: the venue and the pyro budget, with a Go big switch once Pyro is tier 3
+function pyroStrip(wk) {
+  try {
+    const t = deptT('pyro'), v = deptT('venue'); if (!t && !v) return '';
+    const on = goBigOn(wk), vn = v ? DEPTS.venue[4][v - 1] : '';
+    return `<div class="warnline row sp-line"><span class="sp">${ic('sparkles')} ${vn ? `At your <b>${esc(vn)}</b>. ` : ''}${t ? `${esc(DEPTS.pyro[4][t - 1])}: main event +${pyroBonus({ kind: 'match' }, { main: true, big: true, wk }) }.` : ''}${t >= 3 ? (on ? ` Going big: ${MON() ? money(goBigCost()) + ' extra' : 'on'}.` : ` Go big for +2 more${MON() ? ` (${money(goBigCost())})` : ''}.`) : ''}</span>${t >= 3 ? `<button class="btn sm ${on ? '' : 'pri'}" data-act="goBig" data-id="${wk}" aria-pressed="${on}">${on ? 'Standard' : 'Go big'}</button>` : ''}</div>`;
+  } catch (e) { return ''; }
+}
 function specialStrip(wk, card) {
   if (coLvl() < 8 || onEv()) return '';
   const done = wk === G.week && showRanNow();
@@ -12724,7 +12767,7 @@ function viewBookCard() {
   ${warn.length ? `<div class="warnline">${warn.map(esc).join('<br>')}</div>` : ''}
   ${sg ? `<div class="warnline row"><span class="sp">⭐ Signature match: <b>${esc(sigName(sg))}</b>. ${sgMiss ? (card.some(s => isSig(s, sg)) ? 'Fans expect it. Put wrestlers in it.' : 'Fans expect it. Leaving it off costs a little.') : 'Fans will love it.'}</span>${sgMiss && !card.some(s => isSig(s, sg)) && card.length < maxSegs(wk) ? '<button class="btn sm" data-act="addSig">Add it</button>' : ''}</div>` : ''}
   ${!big && tvOn() && !onEv() ? (d => `<button class="tv-line" data-act="faTabGo" data-id="tv">${ic('tv')}<span class="sp"><b>${esc(d.nw)}</b> · ${tvSlotLbl(curShow(), d)} · ${d.hrs} hr, ${TV_LENS[d.hrs].seg} segments · target <b>${d.tgt}+</b> for +${money(d.bon)}${d.str ? ` · <span style="color:var(--bad)">${d.str} strike${d.str > 1 ? 's' : ''}</span>` : ''}${curShow().tvO ? ' · <b>talks open</b>' : ''}</span>›</button>`)(tvOf(curShow())) : ''}
-  ${memStrip(wk)}${!big ? specialStrip(wk, card) : ''}
+  ${memStrip(wk)}${!big ? specialStrip(wk, card) : pyroStrip(wk)}
   ${bestIx >= 0 ? `<div class="warnline row"><span class="sp">⭐ Close the show with your best match.</span><button class="btn sm" data-act="segMain" data-id="${card[bestIx].id}">Make it the main event</button></div>` : ''}
   <div class="mcard">
     ${card.length > 1 && !UI.reorder ? '<p id="grip-help" class="sr-only">Drag to move it. Or use the up and down arrow keys. Press Enter for move buttons.</p>' : ''}
@@ -13047,13 +13090,13 @@ function weekOutlook() {
   let gate = 0, tv = 0, prod = 0;
   shs.forEach((sh, i) => {
     const b = i > 0 && !splitOn();
-    gate += Math.min((b ? 4000 : 9000) * sizeF(), G.fans * (b ? 0.035 : 0.07) * hype * crowd) * 20 * tixF();
+    gate += Math.min((b ? 4000 : 9000) * sizeF() * venF(), G.fans * (b ? 0.035 : 0.07) * hype * crowd) * 20 * tixF();
     tv += sh && tvOn() ? (tvOf(sh)?.fee || 0) : (+G.tv || 0) * (b ? 0.5 : 1);
     prod += (b ? 25000 : 14000) + prodFans() * (b ? 0.4 : 0.6);
   });
   const merch = sum(signed().filter(w => !w.away).map(w => mDemand(w))) * sizeF() * (perk('merch') ? 1.15 : 1);
   const every = G.settings.bigMode === 'months' ? 4.3 : Math.max(1, +G.settings.bigEvery || 4);
-  const bigIn = Math.min(22000 * sizeF(), G.fans * 0.16 * hype * crowd) * 35 * tixF() + G.fans * 0.05 * hype * 12 * (perk('ppv') ? 1.1 : 1);
+  const bigIn = Math.min(22000 * sizeF() * venF(), G.fans * 0.16 * hype * crowd) * 35 * tixF() + G.fans * 0.05 * hype * 12 * (perk('ppv') ? 1.1 : 1);
   const big = (bigIn * inc - (75000 + prodFans() * 1.8)) / every;
   const income = Math.round((gate + tv + merch) * inc + big), costs = Math.round(prod + staffCost()), payroll = CON() ? sum(signed().map(w => +w.contract.salary || 0)) : 0;
   return { income, costs, payroll, room: Math.max(0, income - costs), net: income - costs - payroll };
@@ -13171,7 +13214,7 @@ function officePages() {
     ['Business', [
       MON() ? p('money', 'coin', 'Money', `${money(G.money)}${last && last.net != null ? ` · last show ${last.net >= 0 ? '+' : ''}${money(last.net)}` : ''}`, G.money < 0 ? '!' : '', G.money < 0) : null,
       MON() ? p('merch', 'shirt', 'Merch', 'Shirts, sales and designs') : null,
-      p('staff', 'user', 'Staff', staff ? `${staff} hired` : 'Hire help for the week'),
+      p('staff', 'trend', 'Upgrades', (() => { const n = Object.keys(DEPTS).filter(k => deptT(k)).length; return n ? `${n} department${n > 1 ? 's' : ''} built · ${Object.values(G.dept || {}).reduce((a, b) => a + (+b || 0), 0)} tiers` : 'Build up your company'; })(), G.upFree ? G.upFree : ''),
       p('rivals', 'globe', 'Companies', cos ? `${cos} other compan${cos > 1 ? 'ies' : 'y'} in the world` : 'Rivals and your companies'),
       p('setup', 'pen', 'Setup', 'Names, shows and calendar')]]
   ].map(([n, ps]) => [n, ps.filter(Boolean)]);
@@ -13203,7 +13246,7 @@ function viewOffice() {
   ${t === 'teams' ? teamsView() : ''}
   ${t === 'setup' ? setupView() : ''}
   ${t === 'media' ? mediaView() : ''}
-  ${t === 'staff' ? staffView() : ''}
+  ${t === 'staff' ? upgradesView() : ''}
   ${t === 'training' ? trainingView() : ''}
   ${t === 'medical' ? medView() : ''}
   ${t === 'locker' ? lockerView() : ''}
@@ -13334,6 +13377,7 @@ function renderModal() {
     case 'media': return modalMedia(m);
     case 'house': return modalHouse(m);
     case 'staff': return modalStaff(m);
+    case 'dept': return modalDept(m);
     case 'tgoal': return modalGoal(m);
     case 'trainee': return modalTrainee(m);
     case 'mentor': return modalMentor(m);
@@ -21698,7 +21742,7 @@ function medRow(w, prof) {
       <div class="tiny muted" style="margin-top:3px">Out about <b>${w.injury}</b> more week${w.injury === 1 ? '' : 's'} of ${m.tot}${m.why ? ` · ${esc(m.why)}` : ''}${booked ? ' · <b style="color:var(--bad)">still booked</b>' : ''}</div>
       <div class="med-bar" role="img" aria-label="${Math.round(done * 100)}% healed"><i style="width:${Math.round(done * 100)}%"></i></div></div></div>
       <div class="chips" style="margin-top:8px" role="group" aria-label="Recovery plan">${Object.keys(MED_PLANS).map(chip).join('')}</div>
-      <div class="tiny muted" style="margin-top:4px">${esc(pr)}${!rehabOk() && m.plan !== 'surg' ? ' Hire a Doctor or Physio for rehab.' : ''}</div>
+      <div class="tiny muted" style="margin-top:4px">${esc(pr)}${!rehabOk() && m.plan !== 'surg' ? ' Upgrade Medical to tier 2 for rehab.' : ''}</div>
       ${rushOk(w) ? `<button class="btn sm" style="margin-top:8px" data-act="medRush" data-id="${w.id}">${ic('alert')} Rush back now</button><div class="tiny muted" style="margin-top:4px">About ${Math.round(rushRisk(w) * 100)}% more injury risk each match for ${w.injury * 2 + 2} weeks after.</div>` : sev === 3 ? `<div class="tiny muted" style="margin-top:6px">Too hurt to rush back until 4 weeks are left.</div>` : ''}</div>`;
   }
   if (frailOn(w)) {
@@ -21726,7 +21770,7 @@ function medView() {
   const J = sjobs(), dq = staffQ('doctor');
   const job = `<label class="todo" ${dq ? '' : 'style="opacity:.55"'}><input type="checkbox" data-in="sjob" data-id="med" ${J.med && dq ? 'checked' : ''} ${dq ? '' : 'disabled'}><span><b>${ic('medical')} Doctor runs the medical room</b><div class="tiny muted">${dq ? `${esc(staffName('doctor'))} picks a plan for each new injury (surgery for major ones, rehab when you can afford it, never a rush back) and warns you about anyone injured or overworked who is still booked.` : '🔒 Hire a Doctor.'}</div></span></label>`;
   const tip = '<div class="tiny muted" style="margin-top:8px">Hardcore matches, big spots, stiff opponents, tired or older wrestlers and more than one match a week all raise the risk. Wrestling hurt rates badly and can make it worse.</div>';
-  return `<div class="list">${sRow('doctor')}${sRow('physio')}</div>
+  return `<div class="list">${deptRow('medical')}</div>
     <div class="card" style="margin-top:8px">${job}</div>
     <div class="sec">${ic('medical')} Injured <span class="cnt">${hurt.length}</span></div>${hurt.map(w => medRow(w)).join('') || '<div class="empty">Nobody is injured right now.</div>'}
     ${frail.length ? `<div class="sec">${ic('alert')} Back, still healing</div>${frail.map(w => medRow(w)).join('')}` : ''}
@@ -21803,7 +21847,7 @@ const staffOf = role => G && G.staff && G.staff[role] && Object.hasOwn(STAFF_ROL
 // 0 means nobody is hired; 1-5 stars otherwise
 const staffQ = role => { const s = staffOf(role); return s ? clamp(Math.round(+s.q) || 0, 0, 5) : 0; };
 const roleOpen = role => coLvl() >= STAFF_ROLES[role][3];
-const staffCost = () => !G || !G.staff ? 0 : Object.keys(STAFF_ROLES).reduce((s, r) => s + (staffOf(r) ? +staffOf(r).pay || 0 : 0), 0) + schoolCost() + medCost();
+const staffCost = () => !G || !G.staff ? 0 : Object.keys(STAFF_ROLES).reduce((s, r) => s + (staffOf(r) ? +staffOf(r).pay || 0 : 0), 0) + schoolCost() + medCost() + (G.dept ? DEPT_UP[deptT('pyro')] + DEPT_UP[deptT('venue')] : 0);
 function staffPool() {
   if (!G.staffPool || !Array.isArray(G.staffPool.list) || G.week - (G.staffPool.wk || 0) >= 12) {
     const list = [];
@@ -22337,6 +22381,157 @@ function talentResign() {
   }
 }
 
+
+// ---------- company upgrades: departments you build up (the old hired staff are folded in) ----------
+// Each department has 5 tiers. A tier costs money once, then upkeep every week, and opens at a company level.
+// Departments that run a staff role write it into G.staff (name, stars = tier, pay = upkeep), so everything that reads staff keeps working.
+const DEPTS = { // key: [icon, name, staff roles [role, tier it starts at], company level it opens, tier names, tier lines, summary]
+  pyro: ['sparkles', 'Pyro & production', [], 1, ['Sparklers', 'Pyro rig', 'Full pyro', 'Arena spectacle', 'Stadium show'],
+    ['Main event +1.', 'Main event +2. Big event matches +1.', 'Main event +2, big event matches +1. Go big on a big event for +2 more.', 'Main event +3. Big event matches +2. Go big for +2 more.', 'Main event +4. Big event matches +2. Go big for +2 more.'], 'Entrances, lights and fire. Lifts your main events and big events.'],
+  video: ['camera', 'Video packages', [['writer', 1]], 1, ['Recaps', 'Hype videos', 'Sit-down interviews', 'Documentary crew', 'Streaming series'],
+    ['Feuds cool 8% slower on quiet weeks. Storylines heat up a little faster.', 'Feuds cool 16% slower. Storylines heat up faster.', 'Feuds cool 24% slower. Storylines heat up faster still.', 'Feuds cool 32% slower. Heat builds much faster.', 'Feuds cool 40% slower. Heat builds fastest.'], 'Recaps and hype packages. Keeps feuds hot and builds heat faster. Runs the old Writer job.'],
+  agents: ['wrestle', 'Agents', [['agent', 1]], 1, ['Road agent', 'Agents room', 'Head of production', "Legends' table", 'Production office'],
+    ['Lays out matches: about +0.5 a match. 1 retired star can join.', 'About +0.9 a match, more in the main event. 1 retired star.', 'About +1.4 a match. 2 retired stars.', 'About +1.8 a match. 2 retired stars.', 'About +2.3 a match. 3 retired stars.'], 'Retired stars lay out your matches. A retired agent adds +1 to matches with wrestlers of their style. Runs the old Road Agent job.'],
+  venue: ['ticket', 'Venues', [], 1, ['Civic arena', 'Coliseum', 'Big arena', 'Dome', 'Stadium'],
+    ['Crowds can grow 8% past your size limit.', 'Crowds can grow 16% past your size limit.', 'Crowds can grow 25% past your size limit.', 'Crowds can grow 35% past your size limit.', 'Crowds can grow 50% past your size limit.'], 'Bigger buildings. When you sell out, more seats means more ticket money.'],
+  medical: ['medical', 'Medical', [['doctor', 1], ['physio', 2]], 1, ["Trainer's room", 'Physio and rehab', 'Rehab centre', 'Sports science', 'Surgery partner'],
+    ['A doctor: fewer injuries, faster recovery, can run the medical room.', 'Adds a physio for rehab. Fewer injuries again.', 'Fewer injuries, faster recovery.', 'Fewer injuries, faster recovery.', 'The best care in wrestling.'], 'Fewer injuries and faster recovery. Runs the old Doctor and Physio jobs.'],
+  training: ['target', 'Training', [['trainer', 1], ['scout', 2]], 1, ['Head trainer', 'Scouting', 'Training centre', 'Performance centre', 'Elite academy'],
+    ['Everyone grows a little faster.', 'Adds a scout: better rookies at tryouts.', 'Faster growth, better rookies.', 'Faster growth, better rookies.', 'The fastest growth and the best rookies.'], 'Faster growth in training and at the school, and better tryouts. Runs the old Head Trainer and Scout jobs.'],
+  talent: ['coffee', 'Talent relations', [['talent', 1]], 2, ['Liaison', 'Talent office', 'Wellness team', 'Locker room leaders', 'Family atmosphere'],
+    ['A happier locker room, an extra sit-down a week, can re-sign deals for you.', 'Happier again.', 'Happier again.', 'Happier again.', 'The happiest locker room.'], 'Keeps the locker room happy and can re-sign contracts for you.'],
+  media: ['mic', 'Media', [['pr', 1]], 3, ['Media manager', 'PR team', 'Press office', 'Media network', 'Global PR'],
+    ['Books media every week. Fewer slip-ups.', 'Better spots, tours and trips.', 'Better again.', 'Better again.', 'The best media team.'], 'Books media spots, tours and trips. Runs the old Media Manager job.'],
+  creative: ['book', 'Creative', [['booker', 1]], 1, ['Head booker', 'Writers room', 'Creative team', 'Story department', 'Creative empire'],
+    ['Auto-fill books smarter, in the style you pick.', 'Smarter picks.', 'Smarter picks.', 'Smarter picks.', 'The smartest auto-fill.'], 'Makes Auto-fill smarter. Runs the old Head Booker job.']
+};
+const DEPT_LV = [0, 1, 3, 6, 10, 15];
+const DEPT_COST = [0, 15000, 40000, 90000, 180000, 320000];
+const DEPT_UP = [0, 900, 1600, 2600, 4000, 6000];
+const VENUE_F = [1, 1.08, 1.16, 1.25, 1.35, 1.5];
+const venF = () => { try { return VENUE_F[deptT('venue')] || 1; } catch (e) { return 1; } };
+const deptOfRole = r => Object.keys(DEPTS).find(k => DEPTS[k][2].some(x => x[0] === r));
+function deptEnsure() {
+  if (!G) return {};
+  if (G.dept && typeof G.dept === 'object' && !Array.isArray(G.dept)) return G.dept;
+  const d = {};
+  for (const [k, D] of Object.entries(DEPTS)) { const q = Math.max(0, ...D[2].map(([r]) => clamp(Math.round(+(G.staff?.[r]?.q) || 0), 0, 5))); if (q) d[k] = q; }
+  G.dept = d;
+  // a booker with a name opens doors: free upgrades for a brand new company
+  if (G.week <= 3 && !(G.history || []).length) { const L = bookerLvl(); G.upFree = L >= 10 ? 2 : L >= 5 ? 1 : 0; }
+  deptSync();
+  return d;
+}
+const deptT = k => { const d = G && (G.dept && typeof G.dept === 'object' ? G.dept : deptEnsure()); return clamp(Math.round(+(d?.[k]) || 0), 0, 5); };
+const deptOpen = k => coLvl() >= DEPTS[k][3];
+const deptNeed = t => DEPT_LV[t] || 99;
+const deptCost = (k, t) => MON() ? Math.round(DEPT_COST[t] * sizeF() * (bookerLvl() >= 10 ? 0.9 : 1) / 1000) * 1000 : 0;
+const deptUpkeep = () => MON() ? Object.keys(DEPTS).reduce((s, k) => s + DEPT_UP[deptT(k)], 0) : 0;
+// write the departments into G.staff: a role exists from the tier it starts at, its stars are the tier
+function deptSync() {
+  G.staff ||= {};
+  for (const [k, D] of Object.entries(DEPTS)) {
+    const t = deptT(k), roles = D[2];
+    roles.forEach(([r, from], i) => {
+      if (t >= from) {
+        const s = G.staff[r] || {};
+        G.staff[r] = { n: s.n || randomName(), q: t, pay: i === 0 ? DEPT_UP[t] : 0, bio: s.bio || D[1], wk: s.wk || G.week };
+      } else delete G.staff[r];
+    });
+  }
+}
+// pyro: main events and big event matches (0 to +6 with Go big)
+const goBigOn = wk => G.goBig === wk && deptT('pyro') >= 3 && isBig(wk);
+const goBigCost = () => MON() ? Math.round(4000 * deptT('pyro') * sizeF() / 1000) * 1000 : 0;
+function pyroBonus(seg, ctx) {
+  const t = deptT('pyro'); if (!t || !ctx) return 0;
+  let b = 0;
+  if (ctx.main) b += [0, 1, 2, 2, 3, 4][t] + (goBigOn(ctx.wk ?? G.week) ? 2 : 0);
+  else if (ctx.big && seg.kind === 'match') b += [0, 0, 1, 1, 2, 2][t];
+  return b;
+}
+// retired stars as agents: each adds +1 to matches with wrestlers of their style (up to +2)
+const agentSlots = () => [0, 1, 1, 2, 2, 3][deptT('agents')];
+const agentsOf = () => (Array.isArray(G.agents) ? G.agents : []).map(W).filter(w => w && w.retired).slice(0, agentSlots());
+function agentStyleBonus(people) {
+  const ag = agentsOf(); if (!ag.length) return [0, ''];
+  const hit = ag.filter(a => people.some(w => w.style === a.style));
+  return hit.length ? [Math.min(2, hit.length), hit.map(a => a.name).join(' and ')] : [0, ''];
+}
+function deptCard(k) {
+  const D = DEPTS[k], t = deptT(k), open = deptOpen(k), nx = t + 1;
+  const pips = `<span class="u-pips">${[1, 2, 3, 4, 5].map(i => `<i class="${i <= t ? 'on' : ''}"></i>`).join('')}</span>`;
+  const next = t >= 5 ? `<div class="u-next"><span class="sp"><b>Fully upgraded</b></span></div>`
+    : !open ? `<div class="u-next u-lock">${ic('lock')}<span class="sp">Opens at company level ${D[3]}</span></div>`
+    : coLvl() < deptNeed(nx) ? `<div class="u-next u-lock">${ic('lock')}<span class="sp">Next: <b>${esc(D[4][t])}</b><br><span class="tiny">Opens at company level ${deptNeed(nx)}</span></span></div>`
+    : `<div class="u-next"><span class="sp">Next: <b>${esc(D[4][t])}</b><br><span class="tiny muted">${G.upFree ? 'Free (booker level bonus)' : MON() ? `${money(deptCost(k, nx))} once · ${money(DEPT_UP[nx])} a week` : 'Free with money off'}</span></span><button class="btn pri sm" data-act="deptUp" data-id="${k}">Upgrade</button></div>`;
+  return `<div class="u-dep"><button class="hd" data-act="deptOpen" data-id="${k}"><span class="ic">${ic(D[0])}</span><span class="nm"><b>${esc(D[1])}</b>${pips}</span><span class="tag ${t ? 'gold' : ''}">Tier ${t}</span></button>
+    <div class="u-eff">${t ? `<b>${esc(D[4][t - 1])}:</b> ${esc(D[5][t - 1])}` : esc(D[6])}</div>${next}</div>`;
+}
+// a one-line link to a department, for the Medical and Training pages
+function deptRow(k) {
+  const D = DEPTS[k], t = deptT(k), heads = D[2].map(([r]) => staffOf(r)).filter(Boolean).map(x => esc(x.n)).join(', ');
+  return `<button class="item" data-act="deptOpen" data-id="${k}"><span class="mile-i">${ic(D[0])}</span><div class="main"><div class="t">${esc(D[1])} <span class="tiny muted">Tier ${t}</span></div><div class="d">${t ? `${esc(D[4][t - 1])}${heads ? ' · ' + heads : ''}` : 'Not built yet · tap to see the tiers'}</div></div></button>`;
+}
+function upgradesView() {
+  deptEnsure();
+  const L = bookerLvl();
+  return `<div class="u-top"><div>Bank<b>${MON() ? money(G.money) : 'Money off'}</b></div><div>Upkeep<b>${MON() ? money(deptUpkeep()) + '/wk' : 'None'}</b></div><div>Company<b>Level ${coLvl()}</b></div></div>
+    <div class="small muted" style="margin-bottom:10px">Build your company up one department at a time. Each tier costs money once, then a little every week, and opens at a company level. Tap a department for every tier.${G.upFree ? ` <b>You have ${G.upFree} free upgrade${G.upFree > 1 ? 's' : ''}</b> from your booker level.` : ''}</div>
+    ${Object.keys(DEPTS).map(deptCard).join('')}
+    <div class="sec">${ic('medal')} Your booker level: ${L}</div><div class="card small">
+      <div class="${L >= 5 ? '' : 'muted'}">${L >= 5 ? ic('checkc') : ic('lock')} <b>Level 5:</b> start new companies with 1 free upgrade</div>
+      <div class="${L >= 10 ? '' : 'muted'}" style="margin-top:6px">${L >= 10 ? ic('checkc') : ic('lock')} <b>Level 10:</b> 2 free upgrades, and upgrades cost 10% less</div>
+      <div class="tiny muted" style="margin-top:8px">Your booker level follows you into every save. Company level opens tiers: 2 at level ${DEPT_LV[2]}, 3 at ${DEPT_LV[3]}, 4 at ${DEPT_LV[4]}, 5 at ${DEPT_LV[5]}.</div></div>
+    ${hbView()}
+    ${staffJobsView()}`;
+}
+function modalDept(m) {
+  const k = m.k, D = DEPTS[k]; if (!D) return '';
+  const t = deptT(k), nx = t + 1, can = t < 5 && deptOpen(k) && coLvl() >= deptNeed(nx);
+  const heads = D[2].map(([r, from]) => { const s = staffOf(r); return s ? `<div class="row small" style="margin-top:4px"><span class="muted sp">${esc(STAFF_ROLES[r][1])}</span><b>${esc(s.n)}</b></div>` : `<div class="row small muted" style="margin-top:4px"><span class="sp">${esc(STAFF_ROLES[r][1])}</span>${ic('lock')} Tier ${from}</div>`; }).join('');
+  const lad = D[4].map((n, i) => { const T = i + 1, cls = T <= t ? 'on' : T === nx ? 'next' : '';
+    return `<div class="u-t ${cls}"><b>${T} · ${esc(n)}</b><div class="d">${esc(D[5][i])}</div>${T > t ? `<div class="c tiny ${coLvl() >= deptNeed(T) ? '' : 'muted'}">${coLvl() >= deptNeed(T) ? (MON() ? `${money(deptCost(k, T))} once · ${money(DEPT_UP[T])} a week` : 'Free with money off') : `${ic('lock')} Company level ${deptNeed(T)}`}</div>` : ''}</div>`; }).join('');
+  let extra = '';
+  if (k === 'agents') {
+    const slots = agentSlots(), ag = agentsOf(), pool = G.wrestlers.filter(w => w.retired && !ag.includes(w)).sort((a, b) => (b.rpop || b.pop) - (a.rpop || a.pop)).slice(0, 30);
+    extra = `<div class="mk-sec">Retired stars as agents · ${ag.length} of ${slots}</div>
+      ${slots ? `<div class="u-ag">${ag.map(a => `<button data-act="agentDrop" data-id="${a.id}">${av(a, 46)}<b>${esc(a.name)}</b><span class="tag gold">${esc(a.style)} +1</span></button>`).join('')}${Array.from({ length: slots - ag.length }, () => `<div class="empty">${ic('userplus')}<span>Open seat</span></div>`).join('')}</div>
+      ${ag.length < slots ? (pool.length ? `<div class="list" style="margin-top:8px">${pool.map(w => `<button class="item" data-act="agentAdd" data-id="${w.id}">${av(w)}<div class="main"><div class="t">${esc(w.name)}</div><div class="d">${esc(w.style)} · retired</div></div><span class="tag">Hire</span></button>`).join('')}</div>` : `<div class="empty">${ag.length ? 'No other retired wrestlers right now.' : 'No retired wrestlers yet.'} When one of yours retires, they can join you here.</div>`) : '<div class="tiny muted" style="margin-top:6px">Tap an agent to let them go.</div>'}` : '<div class="tiny muted">Upgrade Agents to tier 1 to seat a retired star.</div>'}`;
+  }
+  if (k === 'venue') extra = `<div class="mk-foot">${ic('ticket')}<span class="sp">${t ? `Your building: <b>${esc(D[4][t - 1])}</b>.` : 'No building deal yet.'} Bigger buildings only matter once your crowds hit your size limit.</span></div>`;
+  if (k === 'pyro' && t >= 3) extra = `<div class="mk-foot">${ic('sparkles')}<span class="sp">On a big event, tap <b>Go big</b> on the card: +2 more to the main event for ${money(goBigCost())} extra production.</span></div>`;
+  const body = `<div class="small muted">${esc(D[6])}</div>${heads ? `<div class="card" style="margin-top:10px">${heads}</div>` : ''}
+    <div class="mk-sec">Tiers</div><div class="u-lad">${lad}</div>${extra}
+    ${t ? `<button class="link tiny" style="margin-top:10px" data-act="deptDown" data-id="${k}">Cut back to tier ${t - 1} (saves upkeep, no refund)</button>` : ''}`;
+  return modal(esc(D[1]), body, can ? `<button class="btn pri" data-act="deptUp" data-id="${k}">Upgrade to ${esc(D[4][t])}${G.upFree ? ' · free' : MON() ? ' · ' + money(deptCost(k, nx)) : ''}</button>` : '<button class="btn pri" data-act="closeModal">Close</button>');
+}
+Object.assign(A, {
+  deptOpen(k) { if (DEPTS[k]) openModal({ type: 'dept', k }); },
+  deptUp(k) {
+    const D = DEPTS[k]; if (!D) return; const t = deptT(k), nx = t + 1;
+    if (t >= 5 || !deptOpen(k) || coLvl() < deptNeed(nx)) return toast(`Opens at company level ${Math.max(D[3], deptNeed(nx))}.`);
+    const free = (G.upFree || 0) > 0, cost = free ? 0 : deptCost(k, nx);
+    if (MON() && cost > G.money) return toast(`You need ${money(cost)} for this upgrade.`);
+    const prev = UI.modal;
+    confirmBox(`Upgrade ${D[1]}?`, `${D[4][t]}: ${D[5][t]} ${free ? 'This one is free, from your booker level.' : MON() ? `Costs ${money(cost)} now, then ${money(DEPT_UP[nx])} a week.` : ''}`, 'Upgrade', () => {
+      if (free) G.upFree--; else if (MON()) G.money -= cost;
+      G.dept[k] = nx; deptSync();
+      news(`${G.promo.name} upgraded ${D[1]}: ${D[4][t]}`, 'office');
+      UI.modal = prev && prev.type === 'dept' ? prev : null; commit(`${D[1]}: ${D[4][t]}.`);
+    });
+  },
+  deptDown(k) {
+    const D = DEPTS[k]; if (!D) return; const t = deptT(k); if (!t) return; const prev = UI.modal;
+    confirmBox(`Cut back ${D[1]}?`, `Down to ${t > 1 ? D[4][t - 2] : 'nothing'}. You save upkeep, but get nothing back and pay again to rebuild.`, 'Cut back', () => {
+      G.dept[k] = t - 1; if (!G.dept[k]) delete G.dept[k]; deptSync(); UI.modal = prev; commit(`${D[1]} cut back.`);
+    }, true);
+  },
+  agentAdd(id) { const w = W(id); if (!w || !w.retired || agentsOf().length >= agentSlots()) return; G.agents = [...agentsOf().map(a => a.id), id]; news(`${w.name} joined ${G.promo.name} as an agent.`, 'office'); commit(`${w.name} is one of your agents.`); },
+  agentDrop(id) { G.agents = agentsOf().map(a => a.id).filter(x => x !== id); commit('Agent let go.'); },
+  goBig(wk) { wk = +wk; if (deptT('pyro') < 3 || !isBig(wk)) return; G.goBig = G.goBig === wk ? 0 : wk; commit(G.goBig ? `Going big on pyro: ${money(goBigCost())} extra.` : 'Standard pyro.'); }
+});
+
 // ---------- screens ----------
 function staffView() {
   const roles = Object.entries(STAFF_ROLES);
@@ -22356,7 +22551,7 @@ function hbView() {
   const chips = Object.entries(HB_STYLES).map(([k, [n]]) => `<button class="chip ${st === k ? 'on' : ''}" data-act="hbStyle" data-id="${k}" aria-pressed="${st === k}">${n}</button>`).join('');
   const steps = HB_STEPS.map(([lv, t]) => { const on = s && L >= lv; return `<div style="margin-top:6px;${on ? '' : 'opacity:.6'}">${on ? '✓' : '🔒'} <b>Level ${lv}</b> <span class="muted">${t}</span></div>`; }).join('');
   return `<div class="sec">🧠 Booking style</div>
-    <div class="card"><div class="chips">${chips}</div><div class="tiny muted" style="margin-top:8px">${HB_STYLES[st][1]}${s ? '' : ' Used once you hire a Head Booker.'}</div></div>
+    <div class="card"><div class="chips">${chips}</div><div class="tiny muted" style="margin-top:8px">${HB_STYLES[st][1]}${s ? '' : ' Used once Creative is upgraded.'}</div></div>
     <div class="sec">📈 ${s ? `${who}'s playbook` : 'Head Booker playbook'}</div>
     <div class="card small">${s ? '' : '<div class="muted" style="margin-bottom:4px">Without a Head Booker, Auto-fill books a basic show: random match-ups, only your hottest feud, and the biggest names go last.</div>'}${steps}
       <div class="tiny muted" style="margin-top:8px">Unlocks with your company level (now ${L}). More stars means better picks at every step${s ? `: ${who} compares ${H.opp} opponents for each match` : ''}. A Road Agent and a high booker level help too.</div></div>`;
@@ -22386,7 +22581,7 @@ function trainingView() {
       ${(S.tryouts || []).length ? `<div class="sec">Tryouts</div><div class="list">${S.tryouts.map(w => tItem(w, 'tryout')).join('')}</div>` : ''}
       ${coachBox}`;
   const kids = ringers().filter(w => w.age <= 26 || w.train || w.mentor).sort((a, b) => a.age - b.age).slice(0, 12);
-  return `<button class="item" data-act="${roleOpen('trainer') ? 'staffRole' : 'staffLocked'}" data-id="trainer" style="margin-bottom:8px"><span class="mile-i">🎓</span><div class="main"><div class="t">Head Trainer${tr ? ` <span class="tiny">${starRow(tr.q)}</span>` : ''}</div><div class="d">${tr ? `<b>${esc(tr.n)}</b> · everyone grows faster${jobOn('focus') ? ' · sets focus for you' : ''}` : 'Nobody hired · tap to hire. Everyone grows faster with one.'}</div></div></button>
+  return `<div style="margin-bottom:8px">${deptRow('training')}</div>
     ${goalsSection()}
     <div class="sec">🎓 Training school and rookies</div>${school}
     ${schoolOpen() ? `<div class="tiny muted" style="margin:6px 0 4px">Every rookie has a debut date and joins the roster that week. To hold back a star until their real debut (say, 2002 in a world that starts in 2001), open their profile and tap <b>Send to the rookie roster</b>, or add a Debut column to an import. ${yr0() ? '' : 'Set a starting year in Office → Setup to see real years.'}</div>` : ''}
@@ -22406,7 +22601,7 @@ function staffJobsView() {
   };
   const rows = Object.entries(STAFF_JOBS).map(([k, [role, ic, t]]) => {
     const s = staffOf(role), R = STAFF_ROLES[role], off = !s || (k === 'resign' && !CON());
-    const why = !s ? `🔒 Hire a ${R[1]}.${roleOpen(role) ? '' : ` Unlocks at company level ${R[3]}.`}` : k === 'resign' && !CON() ? 'Contracts are off in Settings.' : desc[k](esc(firstName(s.n)));
+    const why = !s ? (() => { const dk = deptOfRole(role), from = DEPTS[dk][2].find(x => x[0] === role)[1]; return `Needs ${DEPTS[dk][1]} tier ${from} in Upgrades.`; })() : k === 'resign' && !CON() ? 'Contracts are off in Settings.' : desc[k](esc(firstName(s.n)));
     const opts = k === 'media' && s && J.media ? `<div class="chips" style="margin:2px 0 8px 34px">${Object.entries(SJ_PUSH).map(([v, l]) => chip('push', v, l)).join('')}</div>${staffQ('pr') >= 2 ? `<div class="chips" style="margin:0 0 8px 34px">${chip('trips', false, 'Short spots only')}${chip('trips', true, 'Trips too')}</div>` : ''}`
       : k === 'resign' && s && J.resign && CON() ? `<div class="chips" style="margin:2px 0 8px 34px">${SJ_CAPS.map(v => chip('cap', v, v ? `Up to ${money(v)}` : 'Any price')).join('')}</div>` : '';
     return `<label class="todo" ${off ? 'style="opacity:.55"' : ''}><input type="checkbox" data-in="sjob" data-id="${k}" ${J[k] && !off ? 'checked' : ''} ${off ? 'disabled' : ''}><span><b>${ic} ${t}</b><div class="tiny muted">${why}</div></span></label>${opts}`;
@@ -22489,7 +22684,7 @@ function modalMentor(m) {
 Object.assign(A, {
   medPlan(v) {
     const [id, k] = String(v || '').split(':'), w = W(id); if (!w || !MED_PLANS[k]) return;
-    if (k === 'rehab' && !rehabOk()) return toast('Hire a Doctor or Physio to run rehab.');
+    if (k === 'rehab' && !rehabOk()) return toast('Upgrade Medical to tier 2 to run rehab (Office → Upgrades).');
     if (w.med?.plan === 'surg') return toast('Surgery is done. Now it just needs time.');
     const prev = UI.modal;
     if (k === 'surg') return confirmBox(`Surgery for ${w.name}?`, `About ${Math.ceil(w.injury * .25) + 1} more weeks out, but the ${injName(w).toLowerCase()} is fixed for good, with no extra risk when ${pn(w).they} come${pn(w).s} back. It can't be undone.`, 'Book surgery', () => { setPlan(w, 'surg'); UI.modal = prev; commit(`${w.name} is booked for surgery.`); });
@@ -22507,8 +22702,8 @@ Object.assign(A, {
     else return;
     commit();
   },
-  staffLocked(r) { toast(`${STAFF_ROLES[r]?.[1] || 'This role'} unlocks at company level ${STAFF_ROLES[r]?.[3]}.`); },
-  staffRole(r) { if (STAFF_ROLES[r] && roleOpen(r)) openModal({ type: 'staff', role: r }); },
+  staffLocked(r) { const k = deptOfRole(r); if (k) openModal({ type: 'dept', k }); },
+  staffRole(r) { const k = deptOfRole(r); if (k) openModal({ type: 'dept', k }); },
   staffHire(id) {
     const c = staffPool().find(x => x.id === id); if (!c) return;
     const old = staffOf(c.role); G.staff ||= {};
@@ -23975,10 +24170,11 @@ const MUSIC = (() => {
 document.addEventListener('visibilitychange', () => MUSIC.sync());
 
 // ---------- crash safety ----------
-const VERSION = '1.9.183';
+const VERSION = '1.9.184';
 const SUBREDDIT = 'https://www.reddit.com/r/BookItSim/'; // the player community on Reddit
 const subBtn = (cls = 'btn block') => `<a class="${cls}" href="${SUBREDDIT}" target="_blank" rel="noopener noreferrer" data-act="subreddit">${ic('message')} Join r/BookItSim on Reddit</a>`;
 const WHATS_NEW = [
+  ['🏢 Build up your company', 'Office → Upgrades replaces hiring staff. Build nine departments one tier at a time: Pyro & production, Video packages, Agents (seat retired stars, who add +1 to matches in their style), Venues, Medical, Training, Talent relations, Media and Creative. Each tier costs money once, then upkeep, and opens at a company level, so levelling up means something. On big events, Go big on pyro for a bigger main event. Your old staff moved into the matching department, at the same tier as their stars. Booker level 5 and 10 give new companies free upgrades.'],
   ['🏆 The road to every big event', 'Your Shows page now opens with three promises for your next big event, each with a reward and a progress bar: a feud to main event, tickets to sell, a star to build. At the big event you get a grade from C to S, and an A or S lets you pick a reward from three. After every show you also see the booking tricks you pulled off (Fresh match-up, Go-home cliffhanger, The blow-off and more) and what changed and why. Find and master all 22 tricks in your Booking playbook. Tap a wrestler\'s Mood, or open a storyline, to see exactly how morale and heat work. Wrestlers with 85+ morale are now fired up: +1 in every segment they\'re in.'],
   ['💼 A clearer Office', 'The Office opens on a page of tiles now, one for each part of running the company, with a line under each that says what needs you: deals ending, wrestlers unhappy, belts vacant, TV offers waiting. Tap one to open it, then use the strip along the top to jump between pages, or Office to go back. Awards & Prizes and the Record book have tiles of their own.'],
   ['💼 Managers for teams and factions', 'Tag teams, trios teams and factions can have a manager now: pick one in the team editor (Office → Teams). Every member gets that manager at ringside and on the mic, unless they have one of their own. Managers can also pick the wrestlers and teams they look after from their own profile.'],
