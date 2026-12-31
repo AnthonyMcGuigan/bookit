@@ -357,7 +357,7 @@ begin
 end $$;
 revoke all on function public.docs_rowsize() from public, anon, authenticated;
 
--- Abuse guards (added in v2.0.13, safe to run again). Guest accounts cost nothing to make, so a script could make
+-- Abuse guards (added in v2.0.14, safe to run again). Guest accounts cost nothing to make, so a script could make
 -- hundreds and fill the database, which stops uploads and cloud saves for everyone. So:
 -- 1. Sharing needs an email-linked account. Guests keep a small Community space (likes, plays, follows, profile)
 --    with no uploads and no photo slots.
