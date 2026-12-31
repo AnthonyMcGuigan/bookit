@@ -356,3 +356,92 @@ begin
   return new;
 end $$;
 revoke all on function public.docs_rowsize() from public, anon, authenticated;
+
+-- Abuse guards (added in v2.0.13, safe to run again). Guest accounts cost nothing to make, so a script could make
+-- hundreds and fill the database, which stops uploads and cloud saves for everyone. So:
+-- 1. Sharing needs an email-linked account. Guests keep a small Community space (likes, plays, follows, profile)
+--    with no uploads and no photo slots.
+-- 2. All guests together get 150 MB of cloud saves. Past that, new guest cloud saves are refused, and players with
+--    an email keep theirs.
+-- 3. Reports and feedback rows stay small (they skip the space guard).
+-- 4. Play stats get their own 64 MB ceiling and a lower rate, so they can never block saves.
+create or replace function public.is_guest() returns boolean
+language sql stable set search_path = ''
+as $$ select coalesce((auth.jwt() ->> 'is_anonymous')::boolean, false) $$;
+grant execute on function public.is_guest() to anon, authenticated;
+
+create or replace function public.docs_rowsize() returns trigger
+language plpgsql set search_path = ''
+as $$
+declare n int := octet_length(new.data::text);
+begin
+  if public.is_admin() then
+    if n >= 2400000 then raise exception 'bookit_big' using errcode = '23514'; end if;
+    return new;
+  end if;
+  if public.is_guest() and (new.col like 'pix%' or (new.col = 'creations' and (n >= 16000
+      or (jsonb_typeof(new.data -> 'items') = 'array' and jsonb_array_length(new.data -> 'items') > 0)))) then
+    raise exception 'bookit_guest' using errcode = 'P0001';
+  end if;
+  if new.col in ('reports', 'feedback') and n >= 120000 then raise exception 'bookit_big' using errcode = '23514'; end if;
+  if n >= 800000 or (n >= 400000 and not ((new.col = 'creations' or new.col like 'pix%') and public.is_supporter())) then
+    raise exception 'bookit_big' using errcode = '23514';
+  end if;
+  return new;
+end $$;
+revoke all on function public.docs_rowsize() from public, anon, authenticated;
+
+-- security definer: the guest cloud total looks at auth.users, which players can't read
+create or replace function public.docs_space() returns trigger
+language plpgsql security definer set search_path = ''
+as $$
+declare used bigint;
+begin
+  if new.col in ('reports', 'feedback') then return new; end if;
+  -- the game saves with an upsert, which runs this as an INSERT first even when the row exists; the UPDATE check then follows
+  if tg_op = 'INSERT' and exists (select 1 from public.docs where col = new.col and id = new.id) then return new; end if;
+  if tg_op = 'INSERT' and new.col like 'cloud%' and public.is_guest() and (select coalesce(sum(pg_column_size(d.data)), 0)
+      from public.docs d join auth.users u on u.id::text = d.id where d.col like 'cloud%' and u.is_anonymous) > 150 * 1024 * 1024 then
+    raise exception 'bookit_full' using errcode = 'P0001';
+  end if;
+  used := pg_database_size(current_database());
+  if used > 460 * 1024 * 1024 and (tg_op = 'INSERT' or octet_length(new.data::text) > octet_length(old.data::text)) then
+    raise exception 'bookit_full' using errcode = 'P0001';
+  end if;
+  if used > 400 * 1024 * 1024 and tg_op = 'INSERT' then
+    raise exception 'bookit_full' using errcode = 'P0001';
+  end if;
+  return new;
+end $$;
+revoke all on function public.docs_space() from public, anon, authenticated;
+
+create or replace function public.log_play(p jsonb) returns void
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  d text := p->>'d'; s text := left(coalesce(p->>'s', ''), 24); ver text := left(coalesce(p->>'v', ''), 12);
+  pl text := case when p->>'p' in ('web', 'app', 'play') then p->>'p' else 'web' end;
+  e jsonb; ev text; nn int; opens int := 0; shows int := 0;
+begin
+  if d is null or d !~ '^[a-z0-9]{16,40}$' or jsonb_typeof(p->'e') <> 'array' then return; end if;
+  -- keep the free plan safe: stats stop at 64 MB of their own (or 400 MB overall), 300 events per device an hour, 600 a minute overall
+  if pg_total_relation_size('public.play_events') > 64 * 1024 * 1024 then return; end if;
+  if pg_database_size(current_database()) > 400 * 1024 * 1024 then return; end if;
+  if (select count(*) from public.play_events where dev = d and at > now() - interval '1 hour') > 300 then return; end if;
+  if (select count(*) from public.play_events where at > now() - interval '1 minute') > 600 then return; end if;
+  for e in select value from jsonb_array_elements(p->'e') limit 40 loop
+    ev := e->>0;
+    continue when ev is null or ev not in ('open', 'time', 'show', 'new_game', 'feature', 'tutorial', 'crash');
+    nn := case when jsonb_typeof(e->2) = 'number' then least(greatest((e->>2)::numeric, -1000000), 1000000)::int else 0 end;
+    if ev = 'time' then nn := least(greatest(nn, 0), 3600); end if;
+    insert into public.play_events (dev, sid, ev, x, n, v, plat)
+      values (d, s, ev, left(regexp_replace(coalesce(e->>1, ''), '[^A-Za-z0-9:_.-]', '', 'g'), 40), nn, ver, pl);
+    if ev = 'open' then opens := opens + 1; elsif ev = 'show' then shows := shows + 1; end if;
+  end loop;
+  insert into public.play_devices as t (dev, plat, v, sessions, shows) values (d, pl, ver, opens, shows)
+    on conflict (dev) do update set last_at = now(), plat = excluded.plat, v = case when excluded.v <> '' then excluded.v else t.v end,
+      sessions = t.sessions + excluded.sessions, shows = t.shows + excluded.shows;
+  if random() < 0.01 then delete from public.play_events where at < now() - interval '400 days'; end if;
+end $$;
+revoke all on function public.log_play(jsonb) from public;
+grant execute on function public.log_play(jsonb) to anon, authenticated;
