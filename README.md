@@ -89,7 +89,7 @@ Every 4th week is a **big event** (configurable). Big events earn far more and a
 - **Notes to keep up:** to-do list, free-form notebook, filterable news log, full show history with recaps, and a notes box on every wrestler and storyline.
 - **Saves:** auto-save after every action, 3 save slots, backup by file download or copy/paste text.
 - **Freedom:** edit any wrestler's stats and alignment, create wrestlers and championships, set champions directly, rename the promotion, shows and big events, choose any winner, switch off injuries or money, set your bank balance.
-- Wrestling arena look: ring-rope stripes, spotlights, fight-poster type (Anton and Barlow Condensed from Google Fonts, falling back to system fonts offline), title-belt badges, VS badges, a gold main event and premium-event banner, face/heel rings on avatars, and a bell when a show starts.
+- Wrestling arena look: ring-rope stripes, spotlights, fight-poster type (Anton and Barlow Condensed, served from the fonts folder), title-belt badges, VS badges, a gold main event and premium-event banner, face/heel rings on avatars, and a bell when a show starts.
 - Dark and light themes, built for one-handed phone use.
 - **Titles** have a division (Men's, Women's or Open) and contender rankings per title. Pick up to 3 contenders yourself in the title editor; the rest rank by record, and lesser titles skip people already chasing a bigger belt.
 - Minimal line icons (an inline SVG sprite, no emoji) and short, plain wording throughout.
@@ -157,6 +157,7 @@ After each show the game looks for a moment worth a story and starts at most one
 - Supabase (`supabase/setup.sql`, v1.5.1): each row is capped at 400 KB of real JSON text (the old cap measured the compressed size), and the server sets the `updated` time so nobody can pin a post to the top of Community with a future date. Re-run `setup.sql` in the SQL Editor once to add these.
 - Roster photos (v1.9.21): a shared roster whose photos are over 40 KB keeps them in their own row, `pix1` to `pix10` per player (3 slots free, 10 for supporters). Pixel photos are stored as a palette plus one character per pixel and gzipped, about 1 KB each, so a 231-wrestler roster with photos fits even a free player. Community downloads them only when someone opens that roster. Shared rosters now import up to 300 wrestlers (was 200). Run the "Roster photos" block at the end of `setup.sql` once.
 - v1.5.1 security pass: every tab and two levels of buttons were rendered with booby-trapped names, notes, titles, shows, match types and Community posts; nothing ran.
+- v2.0.14 abuse guards (the "Abuse guards" block at the end of `setup.sql`): sharing needs an email-linked account (guests keep a small space for likes, plays, follows and profile, and can't use photo slots); all guests together get 150 MB of cloud saves; reports and feedback rows stay under 120 KB; play stats stop at 64 MB of their own and 600 events a minute. Community lists spaces with uploads separately, so empty accounts can't push creators off the list. Anton and Barlow Condensed are self-hosted, so nothing loads from Google. A security review on 2026-12-31 ran about 700 random clicks with booby-trapped names through the game and Community; nothing ran.
 
 ## Packaging for the app stores (optional, later)
 
