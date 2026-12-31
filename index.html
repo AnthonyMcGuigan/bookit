@@ -15268,11 +15268,14 @@ function prizeAwards(list) { for (const P of G.prizes || []) if (P.how === 'awar
 // ---------- champions and prize holders wear their title on every photo ----------
 // one small picture per belt or trophy, made once and kept as an image, so long lists stay quick
 let HOLD = null; const BADGE = new Map();
-let HOLDK = '';
+let HOLDK = '', HOLDR = [];
 function holdOf(id) {
   if (!G) return null;
   const k = G.coId + '|' + G.titles.map(t => t.id + t.holder.join()).join(';') + '|' + (G.prizes || []).map(p => p.id + p.holder.join()).join(';');
-  if (k !== HOLDK) { HOLD = null; HOLDK = k; }
+  // the same holders can come with new title objects (a title saved in the designer, a save loaded or a world started again),
+  // and the badge must show the new one's belt photo, so the cache is also kept to the very objects it was made from
+  const refs = [G, ...G.titles, ...(G.prizes || [])];
+  if (k !== HOLDK || refs.length !== HOLDR.length || refs.some((x, n) => x !== HOLDR[n])) { HOLD = null; HOLDK = k; HOLDR = refs; }
   if (!HOLD) { HOLD = new Map(); const rank = t => ['main', 'upper', 'mid', 'low'].indexOf(titleTier(t)) * 1000 - (t.prestige || 0);
     for (const t of G.titles.slice().sort((a, b) => rank(a) - rank(b))) for (const h of t.holder) { const o = HOLD.get(h) || {}; if (!o.t) o.t = t; o.n = (o.n || 0) + 1; HOLD.set(h, o); }
     for (const P of G.prizes || []) for (const h of P.holder) { const o = HOLD.get(h) || {}; if (!o.p) o.p = P; HOLD.set(h, o); } }
@@ -24863,7 +24866,7 @@ const MUSIC = (() => {
 document.addEventListener('visibilitychange', () => MUSIC.sync());
 
 // ---------- crash safety ----------
-const VERSION = '2.0.10';
+const VERSION = '2.0.11';
 const SUBREDDIT = 'https://www.reddit.com/r/BookItSim/'; // the player community on Reddit
 const subBtn = (cls = 'btn block') => `<a class="${cls}" href="${SUBREDDIT}" target="_blank" rel="noopener noreferrer" data-act="subreddit">${ic('message')} Join r/BookItSim on Reddit</a>`;
 const WHATS_NEW = [
