@@ -13332,6 +13332,70 @@ function viewOffice() {
   <button class="btn block" style="margin-top:8px" data-act="editTitle" data-id="">+ Create a championship</button>` : ''}`;
 }
 
+// ---------- Sandbox: time skip to a new date (Anthony, 2026-12-31) ----------
+// Jump the save ahead to a new month and year without simulating the weeks in between, to bring a real-world save up to date
+// and then fix its rosters, champions and teams by hand. Nothing airs and nobody moves: contracts, injuries and TV deals keep
+// the weeks they had left, booked cards for the skipped weeks are dropped, title reigns run through the skip, rookies and
+// later debuts whose date has passed join, and (optionally) everyone is older by the calendar years skipped.
+const SKIP_MAX = 520;
+// the first week after this one that falls in month m (0-11) of year y (1 = the first year)
+function skipWkFor(y, m) {
+  for (let wk = G.week + 1; wk <= G.week + SKIP_MAX; wk++) { const yi = yrIdx(wk); if (yi > y) break; if (yi === y && dateOf(wk).getUTCMonth() === m) return wk; }
+  return 0;
+}
+// the week holding today's real date (needs a starting year), or 0 when that isn't ahead of the save
+function skipToday() {
+  if (!yr0()) return 0; const t = new Date();
+  // BASE() is week 1 in calendar year 2027, which reads as the starting year: shift today's date into that frame
+  const shifted = Date.UTC(t.getFullYear() - yr0() + 2027, t.getMonth(), t.getDate()), w2 = Math.floor((shifted - BASE()) / (7 * 864e5)) + 1;
+  return w2 > G.week && w2 - G.week <= SKIP_MAX ? w2 : 0;
+}
+const skipAll = () => { const seen = new Set(), out = [], add = w => { if (w && !seen.has(w)) { seen.add(w); out.push(w); } };
+  G.wrestlers.forEach(add); (G.cos || []).forEach(c => (c.roster || []).forEach(add)); (G.rivalPromos || []).forEach(r => (r.roster || []).forEach(add));
+  [G, ...(G.cos || [])].forEach(c => (c.school?.trainees || []).forEach(add)); (G.fut || []).forEach(x => add(x.w)); return out; };
+function timeSkip(to, older) {
+  const from = G.week, n = to - from; if (!(n >= 1 && n <= SKIP_MAX)) return 0;
+  const yrs = Math.max(0, yrIdx(to) - yrIdx(from));
+  for (const c of [G, ...(G.cos || [])]) {
+    const act = c === G ? curShow() : null;
+    for (const s of [...(Array.isArray(c.shows) ? c.shows : []), evOf(c)]) {
+      if (s.tv && +s.tv.end >= from) s.tv.end += n; // a TV deal keeps the weeks it had left, like a contract
+      if (s !== act && (s.card || s.future)) s.wk = Math.min(s.wk ?? from, from); // its old cards are cleared when it's next opened
+    }
+    if (c !== G) c.curWk = Math.min(c.curWk || from, from); // the other companies catch up when you switch to them
+    for (const d of Array.isArray(c.guests) ? c.guests : []) if (!d.night && +d.until >= from) d.until += n;
+    for (const x of Array.isArray(c.shots) ? c.shots : []) if (+x.exp >= from) x.exp += n;
+    for (const t of Array.isArray(c.titles) ? c.titles : []) if (t.holder?.length) t.lastDefense = to; // no overdue defenses from the skip
+  }
+  for (const r of G.rivalPromos || []) if (r.tv && +r.tv.end >= from) r.tv.end += n;
+  if (older && yrs && AGING()) for (const w of skipAll()) if (!w.retired && !w.rip) w.age = (+w.age || 25) + yrs;
+  G.week = to; G.curWk = to; applyNights();
+  G.card = (G.future[to] || []).filter(s => { removeGone(s); return segPeople(s).length; });
+  for (const k of Object.keys(G.future)) if (+k <= to) delete G.future[k];
+  guestTick(); shotTick(); futWeek(); rookieDebuts();
+  if (onEv()) evName();
+  const d = dateOf(to); news(`⏩ Time skip: ${n} week${n === 1 ? '' : 's'} ahead to ${MONTHS[d.getUTCMonth()]} ${yrName(yrIdx(to))}.${older && yrs && AGING() ? ` Everyone is ${yrs} year${yrs === 1 ? '' : 's'} older.` : ''}`, 'office');
+  UNDO = null; UI.selWeek = G.week; UI.calMonth = UI.calWkv = null;
+  const u = nextUp(); if (u && !u.on) goUnit(u);
+  return n;
+}
+function modalSkip(m) {
+  const cy = yrIdx(G.week), cm = dateOf(G.week).getUTCMonth();
+  if (m.y == null) { m.y = cm === 11 ? cy + 1 : cy; m.m = (cm + 1) % 12; }
+  const to = m.wk || skipWkFor(m.y, m.m), n = to ? to - G.week : 0, yrs = to ? yrIdx(to) - cy : 0, td = skipToday();
+  const nowL = `${MONTHS[cm]} ${dateOf(G.week).getUTCDate()}, ${yrName(cy)}`, toL = to ? `${MONTHS[dateOf(to).getUTCMonth()]} ${dateOf(to).getUTCDate()}, ${yrName(yrIdx(to))}` : '';
+  const yrsOpt = Array.from({ length: 11 }, (_, i) => cy + i);
+  const body = `<p class="small muted" style="margin-top:0">Jump this save ahead to a new date, then update rosters, champions and teams by hand so the world is current before you share it. The weeks in between are not played.</p>
+    <div class="small" style="margin-bottom:10px">It's <b>${esc(nowL)}</b> now (week ${G.week}).</div>
+    <div class="grid2"><label class="f"><span>Month</span><select data-in="skM" aria-label="Month to skip to">${MONTHS.map((x, i) => `<option value="${i}" ${!m.wk && i === m.m ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
+    <label class="f"><span>Year</span><select data-in="skY" aria-label="Year to skip to">${yrsOpt.map(y => `<option value="${y}" ${!m.wk && y === m.y ? 'selected' : ''}>${esc(yrName(y))}</option>`).join('')}</select></label></div>
+    ${td ? `<button class="btn block" style="margin-bottom:10px" data-act="skipNow">${ic('calendar')} Today's real date</button>` : yr0() ? '' : `<div class="tiny muted" style="margin:-4px 0 10px">Set a starting year in Office → Setup to skip to real years like ${new Date().getFullYear()}.</div>`}
+    <div class="card" style="margin-bottom:10px">${to ? `<b>${ic('skip')} ${esc(toL)}</b><div class="tiny muted">${n} week${n === 1 ? '' : 's'} ahead${yrs ? `, ${yrs} year${yrs === 1 ? '' : 's'}` : ''}. Week ${to}.</div>` : `<b>Pick a date after ${esc(nowL)}</b><div class="tiny muted">Up to 10 years ahead.</div>`}</div>
+    ${AGING() ? `<label class="todo"><input type="checkbox" data-in="skOld" ${m.old ? 'checked' : ''}><span>Everyone gets older<br><span class="tiny muted">Adds the years skipped to every wrestler's age. Their ratings stay as they are.</span></span></label>` : ''}
+    <div class="tiny muted" style="margin-top:10px">What happens: rosters, champions, contracts, injuries and TV deals stay as they are, with the same weeks left. Title reigns run through the skip. Anything booked for the skipped weeks is dropped. Rookies and debuts whose date has passed join. Every company in this world moves to the new date.</div>`;
+  return modal(`${ic('skip')} Time skip`, body, `<button class="btn" data-act="closeModal">Cancel</button><button class="btn pri" data-act="skipGo" ${to ? '' : 'disabled'}>Skip ahead</button>`);
+}
+
 function setupView() {
   return `<div class="small muted" style="margin-bottom:8px">How your company is set up. Changes save as you type.</div>
     <div class="sec" style="margin-top:4px">Company</div>
@@ -13435,6 +13499,7 @@ function renderModal() {
     case 'bothPick': return modalBothPick(m);
     case 'bulk': return modalBulk(m);
     case 'bondSet': return modalBondSet(m);
+    case 'skip': return modalSkip(m);
     case 'exPick': return modalExPick(m);
     case 'btrade': return modalBTrade(m.tr);
     case 'bcol': return modalBCol(m.id);
@@ -13645,6 +13710,7 @@ const ST_SECS = [
   { id: 'sandbox', save: 1, ic: 'pen', t: 'Sandbox', sum: () => `${SANDBOX() ? 'On: edit and move anyone' : 'Off'}${RIP_ON() ? '' : ' · No sudden passings'}`, keys: ['sandbox', 'deaths'], items: () => [
     ['sandbox edit move anyone world build', `<label class="todo"><input type="checkbox" data-in="sandbox" ${SANDBOX() ? 'checked' : ''}><span>Sandbox: edit and move anyone in the world<br><span class="tiny muted">For building a world to play or share. Office → Companies.</span></span></label>`],
     ['sudden death passing passed away in memoriam rare', `<label class="todo"><input type="checkbox" data-in="deaths" ${RIP_ON() ? 'checked' : ''}><span>Wrestlers can pass away suddenly<br><span class="tiny muted">Extremely rare. The locker room grieves until a memorial show. Turn off and it never happens. You can always mark someone In Memoriam from their card.</span></span></label>`],
+    ...(SANDBOX() ? [['time skip jump ahead calendar date month year update modern day', `<button class="btn block" style="margin-top:8px" data-act="skipOpen">${ic('skip')} Time skip to a new date</button><div class="tiny muted" style="margin:4px 0 12px">Jump ahead to a new month and year to bring a save up to date. The weeks in between aren't played.</div>`]] : []),
     ...(MON() && SANDBOX() ? [['bank balance money set', `<label class="f" style="margin-top:12px"><span>Set bank balance</span><div class="row"><input type="number" id="setMoney" value="${Math.round(G.money)}" step="10000"><button class="btn" data-act="setMoney">Set</button></div></label><div class="tiny" style="color:var(--warn);margin:-4px 0 12px">Changing your bank balance can throw off the game's balance. Money stops being a challenge.</div>`]] : [])] },
   { id: 'look', ic: 'grid', t: 'Look', sum: () => `${{ dark: 'Dark', light: 'Light', auto: 'Match my device' }[meta.theme === 'light' || meta.theme === 'auto' ? meta.theme : 'dark']} · ${FONT_STYLES.find(f => f[0] === fontStyle())[1]} · ${{ s: 'Small', m: 'Normal', l: 'Large', xl: 'Huge' }[meta.text] || 'Normal'} text · ${facesOn() ? 'Pixel faces' + (bodiesOn() ? ' + bodies' : '') : 'Initials'}`, items: () => [
     ['theme dark light', `<label class="f"><span>Theme</span><select data-in="theme"><option value="dark">Dark</option><option value="light" ${meta.theme === 'light' ? 'selected' : ''}>Light</option><option value="auto" ${meta.theme === 'auto' ? 'selected' : ''}>Match my device</option></select></label>`],
@@ -15663,6 +15729,9 @@ const A = {
       restoreAsk(g, () => { G = g; if (!meta.slot) meta.slot = 1; save(); UI.modal = null; UI.tab = 'book'; UI.selWeek = G.week; render(); toast('Loaded into slot ' + meta.slot + '.'); }); }); };
     inp.click();
   },
+  skipOpen() { if (!SANDBOX()) return toast('Turn on Sandbox to use the time skip.'); openModal({ type: 'skip', old: true }); },
+  skipNow() { const m = UI.modal; if (m?.type !== 'skip') return; const wk = skipToday(); if (!wk) return; m.wk = wk; m.y = yrIdx(wk); m.m = dateOf(wk).getUTCMonth(); render(); },
+  skipGo() { const m = UI.modal; if (m?.type !== 'skip' || !SANDBOX()) return; const to = m.wk || skipWkFor(m.y, m.m); if (!to) return; const n = timeSkip(to, !!m.old); if (!n) return; UI.modal = null; commit(`Skipped ${n} week${n === 1 ? '' : 's'}. It's ${MONTHS[dateOf(G.week).getUTCMonth()]} ${yrName(yrIdx(G.week))} now. Update rosters and champions in Office.`); },
   setMoney() { if (!SANDBOX()) return; const v = +document.getElementById('setMoney').value; if (isFinite(v)) { G.money = v; commit('Bank balance set.'); } },
 
   // booking
@@ -17972,6 +18041,13 @@ function coAsRival(g) {
   const pz = (g.prizes || []).map(pzCleanOne).filter(Boolean).slice(0, 40); if (pz.length) r.prizes = pz.map(P => ({ ...P, holder: P.holder.filter(id => onR.has(id)) }));
   return liven(r);
 }
+// a shared world starts on the date this save is at now, not the date it began: its first week is this week
+// (week 1 of BASE0 is a Monday in 2027, which reads as the starting year)
+function worldCal() {
+  const d = new Date(BASE() + (G.week - 1) * 7 * 864e5), y = d.getUTCFullYear();
+  const k = clamp(Math.round((d - Date.UTC(y, 0, 4)) / (7 * 864e5)), 0, 51), yr = yr0() ? yr0() + y - 2027 : 0;
+  return { ...(yr >= 1900 && yr <= 2200 ? { yr0: yr } : {}), ...(k ? { wk0: k } : {}) };
+}
 function makeWorld(withMine) {
   ensureRivals();
   const cos = [...(withMine ? [G, ...(G.cos || [])].map(coAsRival) : []), ...G.rivalPromos].map(worldCo);
@@ -17980,7 +18056,7 @@ function makeWorld(withMine) {
   // the world's history comes along: the biggest retired legends (still retired) and the Hall of Fame by name
   const leg = G.wrestlers.filter(w => w.retired && !isNW(w) && (Math.max(w.pop, +w.rpop || 0) >= 50 || w.hof || w.rip)).sort((a, b) => !!b.hof - !!a.hof || b.pop - a.pop).slice(0, 20).map(worldW);
   const hof = hofList().slice(-60).map(e => ({ id: e.id, nm: e.nm, co: e.co || G.promo.name, rec: e.rec || '' }));
-  return { wv: WORLD_V, cos, fa, every: st.bigEvery, mode: st.bigMode, cal: { day: bigDayOf(st), wkd: bigWkdOf(st), home: goHomeOn(st) }, ...(yr0() ? { yr0: yr0() } : {}), ...(wk0() ? { wk0: wk0() } : {}), ...(leg.length ? { leg } : {}), ...(hof.length ? { hof } : {}), ...(G.wh?.length ? { wh: G.wh.slice(0, 250).map(e => ({ wk: e.wk, t: e.t, k: e.k })) } : {}), ...(G.wy?.length ? { wy: G.wy.slice(-30) } : {}), ...(G.whPast ? { whPast: G.whPast } : {}) };
+  return { wv: WORLD_V, cos, fa, every: st.bigEvery, mode: st.bigMode, cal: { day: bigDayOf(st), wkd: bigWkdOf(st), home: goHomeOn(st) }, ...worldCal(), ...(leg.length ? { leg } : {}), ...(hof.length ? { hof } : {}), ...(G.wh?.length ? { wh: G.wh.slice(0, 250).map(e => ({ wk: e.wk, t: e.t, k: e.k })) } : {}), ...(G.wy?.length ? { wy: G.wy.slice(-30) } : {}), ...(G.whPast ? { whPast: G.whPast } : {}) };
 }
 function worldSummary(wd) {
   return { cos: wd.cos.slice(0, 10).map(c => [String(c.name).slice(0, 40), tierOf(c), c.roster.length, String(c.roster.find(w => w.id === c.titles?.find(t => !t.mid && !t.div)?.holder[0])?.name || '').slice(0, 40)]), fa: wd.fa.length, n: sum(wd.cos.map(c => c.roster.length)) + wd.fa.length };
@@ -24389,6 +24465,8 @@ document.addEventListener('change', e => {
     else if (k === 'tewDeep' && tewHost()?.tew) { tewHost().tew.deep = el.checked; render(); }
     else if (k === 'tewLift' && tewHost()?.tew) { tewHost().tew.lift = +el.value || 0; render(); }
     else if (k === 'tewLiftPop' && tewHost()?.tew) { tewHost().tew.liftPop = el.checked; render(); }
+    else if ((k === 'skM' || k === 'skY') && UI.modal?.type === 'skip') { const m = UI.modal; m[k === 'skM' ? 'm' : 'y'] = +el.value; delete m.wk; render(); }
+    else if (k === 'skOld' && UI.modal?.type === 'skip') { UI.modal.old = el.checked; }
     else if (k === 'bsWho' && UI.modal?.type === 'bondSet') { UI.modal.other = el.value; render(); }
     else if (k === 'rbWho' && UI.modal?.type === 'records') { UI.modal.wid = el.value; render(); }
     else if ((k === 'buzzW' || k === 'buzzR') && UI.modal?.type === 'buzz') { UI.modal[k === 'buzzW' ? 'wid' : 'rid'] = el.value; render(); }
@@ -24735,10 +24813,11 @@ const MUSIC = (() => {
 document.addEventListener('visibilitychange', () => MUSIC.sync());
 
 // ---------- crash safety ----------
-const VERSION = '2.0.7';
+const VERSION = '2.0.8';
 const SUBREDDIT = 'https://www.reddit.com/r/BookItSim/'; // the player community on Reddit
 const subBtn = (cls = 'btn block') => `<a class="${cls}" href="${SUBREDDIT}" target="_blank" rel="noopener noreferrer" data-act="subreddit">${ic('message')} Join r/BookItSim on Reddit</a>`;
 const WHATS_NEW = [
+  ['⏩ Time skip in Sandbox', 'Menu → Settings → Sandbox has a Time skip: pick a month and year (or today\'s real date) and the save jumps ahead without playing the weeks in between. Contracts, injuries and TV deals keep their weeks left, and everyone can get older by the years skipped. Then update rosters and champions and share the world. Shared worlds now start on the date the save is at, not the date it began.'],
   ['Big worlds fit in the cloud', 'A save too big for one cloud slot now uploads without its photos, which stay on your device and come back when you load it there. If it still doesn\'t fit, it spreads over your empty cloud slots, so even huge TEW worlds can be backed up and played on another device.'],
   ['Relationships from TEW mods', 'TEW mod imports now bring who gets along: friendships, heat, family and couples come across for people on your roster. In Sandbox you can also set how any two wrestlers get along from the Backstage card on their profile.'],
   ['Lift a mod\'s ratings', 'Mod makers often rate low. The TEW import has a Lift ratings choice that raises low ratings the most, so nobody passes 99, with popularity as an option.'],
