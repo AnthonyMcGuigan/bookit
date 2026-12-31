@@ -17791,9 +17791,9 @@ function pixLoad(i, retry) {
       // photo rows are public, so read them with the public key alone: a stale sign-in can't block them
       const ks = pxList(i), rows = sbOn() ? (r => Array.isArray(r) ? r.map(x => x.data) : [])(await sbFetch(`/rest/v1/docs?select=data&col=in.(${ks.map(k => 'pix' + k).join(',')})&id=eq.${sbQ(i.author)}`, {}, false))
         : await Promise.all(ks.map(k => cdb.doc('pix' + k + '/' + i.author).get().then(r => r.data())));
-      const parts = rows.filter(d => d && d.item === i.id && typeof d.z === 'string' && d.z.length < 1600000);
+      const parts = rows.filter(d => d && d.item === i.id && typeof d.z === 'string' && d.z.length <= OWNER_ROW + 10000); // a slot row can be as big as the owner's 2.4 MB rows
       if (parts.length === ks.length) { a = [];
-        for (const d of parts) { const x = JSON.parse(await ungz(d.z)), at = Math.max(0, Math.floor(+d.start) || 0); if (!Array.isArray(x)) throw 0; x.forEach((v, k) => { if (at + k < ROSTER_MAX + 12) a[at + k] = pixGrow(v); }); }
+        for (const d of parts) { const x = JSON.parse(await ungz(d.z, 40e6)), at = Math.max(0, Math.floor(+d.start) || 0); if (!Array.isArray(x)) throw 0; x.forEach((v, k) => { if (at + k < ROSTER_MAX + 12) a[at + k] = pixGrow(v); }); }
         a = Array.from(a, v => v || ''); }
     } catch (e) {}
     PIX_LOAD.delete(k);
@@ -24863,7 +24863,7 @@ const MUSIC = (() => {
 document.addEventListener('visibilitychange', () => MUSIC.sync());
 
 // ---------- crash safety ----------
-const VERSION = '2.0.9';
+const VERSION = '2.0.10';
 const SUBREDDIT = 'https://www.reddit.com/r/BookItSim/'; // the player community on Reddit
 const subBtn = (cls = 'btn block') => `<a class="${cls}" href="${SUBREDDIT}" target="_blank" rel="noopener noreferrer" data-act="subreddit">${ic('message')} Join r/BookItSim on Reddit</a>`;
 const WHATS_NEW = [
