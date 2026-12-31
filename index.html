@@ -17999,7 +17999,7 @@ function worldPrizes(list, ids) {
 // one company as it will start in the world: its people, belts and the names of past champions, nothing in progress
 function worldCo(r) {
   liven(r);
-  const c = { id: r.id, name: r.name, short: r.short, color: r.color, prestige: Math.round(r.prestige), fans: Math.round(r.fans), show: r.show, phil: r.phil, ppvs: r.ppvs, bigOne: r.ppvs?.includes(r.bigOne) ? r.bigOne : r.ppvs?.[0] || '', money: Math.max(50000, Math.round(r.money)), custom: !!r.custom, safe: !!r.safe, roster: r.roster.map(worldW), hist: [], last: 0 };
+  const c = { id: r.id, name: r.name, short: r.short, color: r.color, prestige: Math.round(r.prestige), fans: Math.round(r.fans), show: r.show, phil: r.phil, ppvs: r.ppvs, bigOne: r.ppvs?.includes(r.bigOne) ? r.bigOne : r.ppvs?.[0] || '', money: Math.round(r.money), custom: !!r.custom, safe: !!r.safe, roster: r.roster.map(worldW), hist: [], last: 0 };
   // a player's company keeps its show night, other weekly shows, by-month big events and signature matches
   if (r.day != null) c.day = clamp(+r.day || 0, 0, 6);
   if (r.months?.some(Boolean)) c.months = cleanMonths(r.months);
@@ -19057,6 +19057,7 @@ function applyWorld(z) {
       G.stories.push({ id: uid(), title: f.nm || `${a.map(id => lastName(W(id))).join(' & ')} vs ${b.map(id => lastName(W(id))).join(' & ')}`, type: t ? 'Title Chase' : 'Feud', a, b, titleId: t ? t.id : null, heat: clamp(Math.round(+f.heat || 20), 0, 100), start: 1, status: 'active', notes: `Already running when you took over ${take.name}.`, log: [{ wk: 1, text: 'Already running when the world began.' }], _touched: 1 }); }
     if (take.prizes?.length) G.prizes = take.prizes.map(P => ({ ...P, holder: P.holder.filter(id => W(id)) }));
     G.promo.prestige = take.prestige; G.fans = Math.max(5000, take.fans);
+    if (MON() && isFinite(+take.money)) G.money = Math.round(+take.money); // its bank comes with it, not the setup budget
     if (byMonth()) G.bigEvents = bigNamesAll(G); else if (Array.isArray(take.ppvs) && take.ppvs.length) G.bigEvents = ppvList(take.ppvs.join('\n'));
     if (G.bigEvents.includes(take.bigOne)) G.bigOne = take.bigOne;
     cos.splice(cos.indexOf(take), 1);
@@ -23912,7 +23913,7 @@ function viewWizard() {
     const tk = z.take && z.world.cos.find(c => c.id === z.take);
     return `<div class="app wz">${wizSteps('roster')}
       <div class="wz-k">${tk ? (z.suMode ? 'Story Mode' : 'Shared world') + ' · Take over' : 'Step 3 · Your roster'}</div><h2 class="wz-h">${tk ? `Taking over ${esc(tk.name)}` : 'Where does your talent come from?'}</h2>
-      ${tk ? `<div class="card"><div class="row small"><span class="sp muted">📺 ${esc(DAYS[z.day])}</span><b>${esc(z.show)}</b></div>${(z.extra || []).map(x => `<div class="row small"><span class="sp muted">📺 ${esc(DAYS[x.day])}</span><b>${esc(x.name)}</b></div>`).join('')}${wzNames(z).length ? `<div class="small" style="margin-top:4px"><span class="muted">🎟️ Big events</span><div><b>${wzNames(z).map(esc).join(' · ')}</b></div></div>` : ''}<div class="tiny muted" style="margin-top:6px">Their shows and big events keep their names. Rename them any time in Office → Setup.</div></div>
+      ${tk ? `<div class="card">${z.money !== false ? `<div class="row small"><span class="sp muted">${ic('coin')} Bank</span><b>${money(Math.round(+tk.money || 0))}</b></div>` : ''}<div class="row small"><span class="sp muted">📺 ${esc(DAYS[z.day])}</span><b>${esc(z.show)}</b></div>${(z.extra || []).map(x => `<div class="row small"><span class="sp muted">📺 ${esc(DAYS[x.day])}</span><b>${esc(x.name)}</b></div>`).join('')}${wzNames(z).length ? `<div class="small" style="margin-top:4px"><span class="muted">🎟️ Big events</span><div><b>${wzNames(z).map(esc).join(' · ')}</b></div></div>` : ''}<div class="tiny muted" style="margin-top:6px">Their shows and big events keep their names. Rename them any time in Office → Setup.</div></div>
       <div class="card"><div class="row small"><span class="sp muted">Roster</span><b>${tk.roster.length} wrestlers</b></div>${tk.titles.map(t => `<div class="row small"><span class="sp muted">🏆 ${esc(t.name)}</span><b>${esc(t.holder.map(id => tk.roster.find(w => w.id === id)?.name).filter(Boolean).join(' & ') || 'Vacant')}</b></div>`).join('')}<div class="tiny muted" style="margin-top:6px">Their contracts carry over. The other ${z.world.cos.length - 1} companies keep running on their own.</div></div>
       <div class="tip small" style="margin-top:10px">📅 You start at the beginning of the month leading to ${tk.bigOne ? `<b>${esc(tk.bigOne)}</b>, their big one` : 'their big one, the biggest show of their year'}.</div>
       <div class="card wz-rules"><div class="row small"><span class="sp"><span class="muted">Rules</span><div><b>${wzRulesLine(z)}</b></div></span><button class="btn sm" data-act="wzGo" data-id="budget">Change</button></div><div class="tiny muted" style="margin-top:4px">The usual settings suit a first run. Change them later in Menu → Settings.</div></div>`
@@ -24866,7 +24867,7 @@ const MUSIC = (() => {
 document.addEventListener('visibilitychange', () => MUSIC.sync());
 
 // ---------- crash safety ----------
-const VERSION = '2.0.11';
+const VERSION = '2.0.12';
 const SUBREDDIT = 'https://www.reddit.com/r/BookItSim/'; // the player community on Reddit
 const subBtn = (cls = 'btn block') => `<a class="${cls}" href="${SUBREDDIT}" target="_blank" rel="noopener noreferrer" data-act="subreddit">${ic('message')} Join r/BookItSim on Reddit</a>`;
 const WHATS_NEW = [
