@@ -2550,6 +2550,18 @@ function tewBrands(pk) {
   news(`📺 ${G.promo.name}'s brands came across from the mod: ${G.shows.map(x => x.name).join(', ')}. Each has its own roster${shared ? `, and ${shared} with no brand work every show` : ''}. Change it in Office → Brands.`, 'office');
   return `${G.shows.length} brands with their own rosters.`;
 }
+// a TEW company's weekly TV shows and weekly events, when it has no brand split: each is a weekly show on the same roster
+function tewShows(pk) {
+  const xs = (pk.shows || []).slice(0, MAX_SHOWS); if (!xs.length || (pk.brands || []).length >= 2) return '';
+  const main = SHOWS()[0], days = new Set();
+  const dayOf = x => Number.isInteger(x.day) && !days.has(x.day) ? x.day : [+main.day || 0, 4, 1, 2, 3, 5, 6].find(d => !days.has(d));
+  G.shows = xs.map((x, i) => { const d = dayOf(x); days.add(d);
+    if (i === 0) { main.name = x.name; main.day = d; return main; } return { id: uid(), name: x.name, day: d, ran: 0, card: [], future: {}, wk: G.week }; });
+  if (G.showId === main.id) { G.promo.show = main.name; G.promo.day = main.day; }
+  G.split = false; for (const w of signed()) if (w.brand && !G.shows.some(x => x.id === w.brand)) { delete w.brand; delete w.both; }
+  news(`${ic('tv')} ${G.promo.name}'s weekly ${G.shows.length > 1 ? 'shows' : 'show'} came across from the mod: ${G.shows.map(x => `${x.name} (${DAYS[x.day]})`).join(', ')}. Change ${G.shows.length > 1 ? 'them' : 'it'} in Office → Setup.`, 'office');
+  return `${G.shows.length} weekly show${G.shows.length > 1 ? 's' : ''}: ${G.shows.map(x => x.name).join(', ')}.`;
+}
 // a TEW company's big events become the 12-month calendar (an empty month is TV only)
 function tewEvents(months) {
   G.settings.bigMode = 'month'; G.bigMonths = cleanMonths(months); G.bigYears = {}; G.bigEvents = monthNames(G.bigMonths); G.ppvSig = (G.ppvSig || []).filter(x => G.bigEvents.includes(x.name)); G.future = {};
@@ -2578,7 +2590,7 @@ function wizTew(z, pack, more) {
   { const b = tewBonds(pack.bonds); if (b) said.push(b); }
   if (+z.m0 > 1) G.settings.wk0 = wk0For(+z.m0 - 1, 1); // the month the mod starts in
   if (pack.events?.some(Boolean)) said.push(tewEvents(pack.events));
-  if (pack.brands?.length) said.push(tewBrands(pack));
+  if (pack.brands?.length) said.push(tewBrands(pack)); else if (pack.shows?.length) said.push(tewShows(pack));
   const extra = tewMoreApply(more); if (extra) said.push(extra);
   ensureRivals();
   G.todos = [
@@ -19881,6 +19893,8 @@ const CREATOR_ACTIONS = {
         pack.brands = raw.brands.slice(0, MAX_SHOWS).map(b => ({ name: cmText(String(b.name || ''), 40), show: cmText(String(b.show || b.name || ''), 40), ...(Number.isInteger(b.day) && b.day >= 0 && b.day <= 6 ? { day: b.day } : {}) })).filter(b => b.name);
         pack.brandOf = Object.fromEntries(raw.wrestlers.filter(w => w.brand).map(w => [nameKey(w.name), String(w.brand).slice(0, 40)]));
         pack.titleBrand = Object.fromEntries((raw.titles || []).filter(t => t.brand).map(t => [String(t.name).toLowerCase(), String(t.brand).slice(0, 40)])); }
+      else if (pack && x.k === 'mine' && Array.isArray(raw.shows) && raw.shows.length) // no brand split: its weekly TV shows and weekly events
+        pack.shows = raw.shows.slice(0, MAX_SHOWS).map(b => ({ name: cmText(String(b.name || ''), 40), ...(Number.isInteger(b.day) && b.day >= 0 && b.day <= 6 ? { day: b.day } : {}) })).filter(b => b.name);
       return { k: x.k, pack }; }).filter(x => x.pack);
     T.busy = '';
     if (ph.left) toast(`${ph.added} photos added. ${ph.left} more didn't fit, so the least popular went without.`);
@@ -19918,7 +19932,7 @@ const CREATOR_ACTIONS = {
       if (!rivRoom()) return toast(`A world can have up to ${RIV_CAP} rival companies.`);
       const { r, skipped } = rivalFromPack(m.parsed), extra = more ? ' ' + tewMoreApply(more) : '';
       UI.tab = 'office'; UI.faTab = 'rivals'; UI.modal = { type: 'rival', id: r.id }; return commit(`${r.name} is now a rival.${skipped.length ? ` ${skipped.length} already at other companies were left out.` : ''}${extra}`);
-    } const go = () => { const r = importPack(m.parsed, m.mode), bnd = m.mode !== 'free' ? tewBonds(m.parsed.bonds) : '', extra = (bnd ? ' ' + bnd : '') + (more ? ' ' + tewMoreApply(more) : '') + (m.mode === 'replace' && m.parsed.events?.some(Boolean) ? ' ' + tewEvents(m.parsed.events) : '') + (m.mode === 'replace' && m.parsed.brands?.length ? ' ' + tewBrands(m.parsed) : ''); UI.modal = null; UI.tab = 'roster';
+    } const go = () => { const r = importPack(m.parsed, m.mode), bnd = m.mode !== 'free' ? tewBonds(m.parsed.bonds) : '', extra = (bnd ? ' ' + bnd : '') + (more ? ' ' + tewMoreApply(more) : '') + (m.mode === 'replace' && m.parsed.events?.some(Boolean) ? ' ' + tewEvents(m.parsed.events) : '') + (m.mode === 'replace' && m.parsed.brands?.length ? ' ' + tewBrands(m.parsed) : m.mode === 'replace' && m.parsed.shows?.length ? ' ' + tewShows(m.parsed) : ''); UI.modal = null; UI.tab = 'roster';
       const o = MON() && CON() && m.mode !== 'free' ? weekOutlook() : null, over = o && o.net < 0 && r.added >= 5;
       if (over) { news(`${ic('alert')} Payroll is now ${money(o.payroll)} a week, more than a normal week brings in. Fit it to your budget in Office → Money.`, 'office');
         try { asstText('Payroll is over budget', `Boss, that import puts payroll at ${money(o.payroll)} a week, and a normal week brings in ${money(o.income)}. A month in the red and an investor takes over the books. Fit payroll in Office → Money${G.fans < BUDGETS.major.fans ? ', or start this roster as a Major promotion (New company → budget step), which is made for big rosters' : ''}.`); } catch (e) { } }
@@ -24884,10 +24898,11 @@ const MUSIC = (() => {
 document.addEventListener('visibilitychange', () => MUSIC.sync());
 
 // ---------- crash safety ----------
-const VERSION = '2.0.14';
+const VERSION = '2.0.15';
 const SUBREDDIT = 'https://www.reddit.com/r/BookItSim/'; // the player community on Reddit
 const subBtn = (cls = 'btn block') => `<a class="${cls}" href="${SUBREDDIT}" target="_blank" rel="noopener noreferrer" data-act="subreddit">${ic('message')} Join r/BookItSim on Reddit</a>`;
 const WHATS_NEW = [
+  ['Weekly and monthly events from TEW', 'TEW mod imports now bring a company\'s weekly TV shows and weekly events as its weekly shows (up to 4, on their own nights), and monthly events fill every month of the big event calendar that the yearly ones leave free.'],
   ['Safer Community', 'Sharing wrestlers, rosters and worlds now needs an email-linked account, which keeps spam and junk accounts out of Community. Guests can still play, browse, like and keep cloud saves. Fonts now load from the game itself instead of Google.'],
   ['🌍 World editor for Sandbox', 'Office → Companies → World editor puts every company\'s champions, tag teams, factions, feuds and brands on one screen. Each belt has a title history editor for champions from before your save began, and the whole world exports to a spreadsheet you can edit and import back. A check lists vacant belts, empty brands and odd contracts before you share, feuds and full title histories now travel in shared worlds, and an updated world tells players what\'s new.'],
   ['⏩ Time skip in Sandbox', 'Menu → Settings → Sandbox has a Time skip: pick a month and year (or today\'s real date) and the save jumps ahead without playing the weeks in between. Contracts, injuries and TV deals keep their weeks left, and everyone can get older by the years skipped. Then update rosters and champions and share the world. Shared worlds now start on the date the save is at, not the date it began.'],
