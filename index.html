@@ -1362,6 +1362,15 @@ button.rb-sh { width: 100%; background: none; border: 0; border-bottom: 1px soli
 .fb-msg { margin-top: 8px; padding: 8px 10px; border-radius: 10px; background: var(--card2); border-left: 3px solid var(--line, #555); }
 .fb-msg.mk { border-left-color: var(--gold, #e0b341); }
 .fb-msg .i { width: 13px; height: 13px; vertical-align: -2px; }
+.fb-shots { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 8px; }
+.fb-shot { position: relative; }
+.fb-shot > button.zoom { display: block; padding: 0; border: 1px solid var(--line, #555); border-radius: 8px; overflow: hidden; background: var(--card2); cursor: zoom-in; width: 84px; height: 84px; }
+.fb-shot > button.zoom img { width: 100%; height: 100%; object-fit: cover; object-position: top; display: block; }
+.fb-shot > button.rm { position: absolute; top: -10px; right: -10px; width: 30px; height: 30px; min-width: 0; min-height: 0; padding: 0; border: 0; border-radius: 50%; display: grid; place-items: center; background: var(--bg, #000); box-shadow: none; }
+.fb-shot > button.rm .i { --ic: var(--text, #fff); color: var(--text, #fff); width: 26px; height: 26px; }
+.shot-view { position: fixed; inset: 0; z-index: 10050; background: rgba(0,0,0,.9); display: flex; align-items: center; justify-content: center; padding: max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom)); cursor: zoom-out; }
+.shot-view img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 6px; }
+.shot-view button { position: absolute; top: max(12px, env(safe-area-inset-top)); right: 12px; }
 .card.hl { box-shadow: inset 0 0 0 2px var(--gold, #e0b341); }
 .hm-row .hm-n { font-size: 11px; font-weight: 800; padding: 1px 7px; border-radius: 99px; background: var(--card2); color: var(--dim); }
 .hm-row .hm-ch { color: var(--faint); font-size: 22px; line-height: 1; }
@@ -13581,6 +13590,7 @@ function renderModal() {
       return modal('Send feedback', `${fbTabs(m)}<p style="margin-top:0" class="small">Ideas, bugs, anything. ${hosted() ? "It goes straight to the game's maker." : feedbackLink() ? "We'll copy it and open the feedback page for you." : "We'll copy it so you can send it to the game's maker."}</p>
       <div class="seg-ctl" style="margin-bottom:10px">${[['idea', '💡 Idea'], ['bug', '🐞 Bug'], ['other', 'Other']].map(([k, l]) => `<button class="${(m.kind || 'idea') === k ? 'on' : ''}" data-act="fbKind" data-id="${k}">${l}</button>`).join('')}</div>
       <textarea data-in="fbText" maxlength="1000" style="min-height:130px" placeholder="${(m.kind || 'idea') === 'bug' ? 'What happened? What did you tap just before?' : 'Tell us what you think'}">${esc(m.text || '')}</textarea>
+      ${fbShotPicker(m)}
       <div class="tiny muted" style="margin-top:6px">We also ${hosted() ? "send" : "add"} the game version${G ? ', your week number' : ''} and your browser type. <button class="link" data-act="privacy">Privacy</button></div>`, `<button class="btn" data-act="closeModal">Cancel</button><button class="btn pri" data-act="fbSend">${hosted() ? 'Send' : 'Copy and send'}</button>`);
     case 'inbox': return modalInbox(m);
     case 'privacy': return modal('Privacy & terms', privacyHTML(), `<button class="btn pri" data-act="${m.back ? 'privBack' : 'closeModal'}">${m.back ? 'Back' : 'Close'}</button>`);
@@ -14011,14 +14021,14 @@ function privacyHTML() {
   <p>BookIt Supporter payments are handled by Stripe. The game never sees your card. We keep only whether your plan is active, when it renews, and Stripe's customer and subscription ids. Current supporters with a Community profile show a Supporter badge. Tips go through Stripe too, and the game keeps nothing about them.</p>
   <p>If you add your email to keep your account, Supabase stores it to send you sign-in links. Other players never see it. Remove your posts and profile any time from Community → My profile.</p>
   <h3>Reports and feedback</h3>
-  <p>Reports and feedback are private: only the game's owner can read them. Feedback includes the game version, your week number and your browser type, so bugs can be fixed. Crash reports include the error message.</p>
+  <p>Reports and feedback are private: only the game's owner can read them. Feedback includes the game version, your week number, your browser type and any screenshots you add, so bugs can be fixed. Crash reports include the error message.</p>
   <h3>Anonymous play stats</h3>
   <p>So the maker can see how many people play and what to improve, the game sends a few anonymous counts: when you open it, how long you play, shows you run and their rating, companies you start, tutorial steps, crashes, which screens you open, the game version, and whether you play in a browser, an installed app or the Google Play app. They are tied to a random id made on this device, never to your Community account, email or name, and IP addresses aren't stored with them. Only the owner can see them, and they are deleted after 400 days.</p>
   <p>Turn this off any time in Menu → Settings → Share anonymous play stats. Turning it off also forgets this device's id. If your browser sends Global Privacy Control, it starts off.</p>
 ` : hosted() ? `  <h3>When you use Community</h3>
   <p>Community runs on claude.ai. Your account is your claude.ai sign-in, and we never see your password or email. What you post, your profile (name, bio, color), what you like, what you play or add, and who you follow are stored with an anonymous player id and can be seen by anyone who can open the game.</p>
   <h3>Reports and feedback</h3>
-  <p>Reports and feedback are private: only the game's owner can read them. Feedback includes the game version, your week number and your browser type, so bugs can be fixed. Crash reports include the error message.</p>
+  <p>Reports and feedback are private: only the game's owner can read them. Feedback includes the game version, your week number, your browser type and any screenshots you add, so bugs can be fixed. Crash reports include the error message.</p>
 ` : `<h3>Nothing leaves your device</h3>
   <p>This copy of the game has no accounts and no Community, and it sends nothing anywhere. Feedback and crash reports are only copied for you to paste wherever you choose.</p>
 `}  <h3>House rules</h3>
@@ -17932,7 +17942,7 @@ function cleanInbox(col, x, by) {
     const t = typeof x.t === 'string' && (ITEM_KEY.test(x.t) || (x.t.startsWith('p:') && AUTHOR_ID.test(x.t.slice(2)))) ? x.t : null; if (!t) return null;
     return { t, why: REPORT_WHY.some(r => r[0] === x.why) ? x.why : 'other', note: cleanTxt(typeof x.note === 'string' ? x.note : '', 200), at, by };
   }
-  return { kind: ['idea', 'bug', 'crash', 'other'].includes(x.kind) ? x.kind : 'other', text: typeof x.text === 'string' ? x.text.slice(0, 1000) : '', err: typeof x.err === 'string' ? x.err.slice(0, 1500) : '', v: cleanTxt(typeof x.v === 'string' ? x.v : '', 8), ua: typeof x.ua === 'string' ? x.ua.slice(0, 120) : '', wk: Math.max(0, Math.floor(+x.wk) || 0), at, by, th: fbThread(x), done: !!x.done };
+  return { kind: ['idea', 'bug', 'crash', 'other'].includes(x.kind) ? x.kind : 'other', text: typeof x.text === 'string' ? x.text.slice(0, 1000) : '', err: typeof x.err === 'string' ? x.err.slice(0, 1500) : '', v: cleanTxt(typeof x.v === 'string' ? x.v : '', 8), ua: typeof x.ua === 'string' ? x.ua.slice(0, 120) : '', wk: Math.max(0, Math.floor(+x.wk) || 0), at, by, th: fbThread(x), done: !!x.done, shots: fbShotList(x), gone: Math.max(0, Math.floor(+x.gone) || 0) };
 }
 // ---- feedback conversations: the maker's replies and the player's answers live on the feedback entry (th), in the player's own row ----
 // m: 1 = the maker wrote it, 0 = the player. The owner can write any row (admin), the player only their own, so no new database rules.
@@ -17947,10 +17957,77 @@ async function fbEdit(by, at, fn) {
   const list = Array.isArray(cur.list) ? cur.list.slice() : [], i = list.findIndex(x => x && +x.at === +at);
   if (i < 0) throw { code: 'gone' };
   list[i] = fn({ ...list[i], th: fbThread(list[i]) });
+  fbFit(list);
   await ref.set({ ...cur, list, updated: Date.now() });
   return list;
 }
 const fbMsgsHTML = (f, mine) => (f.th || []).map(t => `<div class="fb-msg ${t.m ? 'mk' : 'pl'}"><div class="tiny muted">${t.m ? ic('bell') + ' ' + (mine ? "The game's maker" : 'You replied') : (mine ? 'You' : esc(authorName(f.by)))} · ${new Date(+t.at || 0).toLocaleString()}</div><div class="small" style="white-space:pre-wrap">${esc(t.text)}</div></div>`).join('');
+// ---- screenshots on feedback: small WebP/JPEG pictures kept on the entry itself (shots), so no new database rules.
+// The server keeps a feedback row under 250 KB (supabase/setup.sql docs_rowsize), so each picture is squeezed to FB_SHOT_MAX and older entries give up
+// their pictures first when a new one needs the room (gone counts how many were dropped).
+const FB_SHOTS = 2, FB_SHOT_MAX = 45000, FB_ROW_MAX = 235000;
+const safeShot = s => typeof s === 'string' && s.length <= FB_SHOT_MAX + 2000 && /^data:image\/(jpeg|webp|png);base64,[A-Za-z0-9+/=]+$/.test(s) ? s : '';
+const fbShotList = x => (Array.isArray(x?.shots) ? x.shots : []).slice(0, FB_SHOTS).map(safeShot).filter(Boolean);
+// a screenshot from the player's device, scaled and squeezed until it fits
+function shotData(file) {
+  return new Promise((ok, no) => {
+    if (!file || !/^image\//.test(file.type || '') || file.size > 40e6) return no({ code: 'type' });
+    const url = URL.createObjectURL(file), img = new Image();
+    img.onerror = () => { URL.revokeObjectURL(url); no({ code: 'read' }); };
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      const W = img.naturalWidth, H = img.naturalHeight; if (!W || !H) return no({ code: 'read' });
+      let sc = Math.min(1, 1400 / Math.max(W, H)), q = .72, out = '';
+      for (let t = 0; t < 14; t++) {
+        const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(W * sc)); c.height = Math.max(1, Math.round(H * sc));
+        const x = c.getContext('2d'); x.fillStyle = '#000'; x.fillRect(0, 0, c.width, c.height); x.imageSmoothingQuality = 'high'; x.drawImage(img, 0, 0, c.width, c.height);
+        out = c.toDataURL('image/webp', q); if (!out.startsWith('data:image/webp')) out = c.toDataURL('image/jpeg', q);
+        if (out.length <= FB_SHOT_MAX) return ok(out);
+        if (q > .46) q -= .13; else sc *= .8;
+      }
+      no({ code: 'big' });
+    };
+    img.src = url;
+  });
+}
+// keep a feedback row inside the server's size limit: the oldest entries lose their pictures first
+function fbFit(list) {
+  const size = () => JSON.stringify(list).length;
+  for (let i = list.length - 1; i >= 0 && size() > FB_ROW_MAX; i--) {
+    const x = list[i], n = Array.isArray(x?.shots) ? x.shots.length : 0;
+    if (n) list[i] = { ...x, shots: [], gone: (+x.gone || 0) + n };
+  }
+  return list;
+}
+// thumbnails: tap one to see it full size
+const fbShotsHTML = (f, del) => {
+  const s = f.shots || [];
+  return (s.length ? `<div class="fb-shots">${s.map((u, i) => `<div class="fb-shot"><button class="zoom" data-act="shotView" aria-label="Screenshot ${i + 1}, tap to see it full size"><img src="${u}" alt=""></button>${del ? `<button class="rm" data-act="fbShotDel" data-id="${i}" aria-label="Remove screenshot ${i + 1}">${ic('xc')}</button>` : ''}</div>`).join('')}</div>` : '')
+    + (+f.gone ? `<div class="tiny muted" style="margin-top:4px">${ic('camera')} ${+f.gone} screenshot${+f.gone > 1 ? 's were' : ' was'} removed to make room for newer feedback.</div>` : '');
+};
+// the Write tab's picker (hosted copy only: the copy-and-paste fallback can't carry pictures)
+const fbShotPicker = m => {
+  if (!sbOn()) return '';
+  const s = m.shots || [];
+  return `${fbShotsHTML({ shots: s }, true)}<div class="row" style="gap:8px;margin-top:8px;align-items:center;flex-wrap:wrap">${s.length < FB_SHOTS ? `<button class="btn sm" data-act="fbShot" ${m.shotBusy ? 'disabled' : ''}>${ic('camera')} ${m.shotBusy ? 'Adding…' : s.length ? 'Add another screenshot' : 'Add a screenshot'}</button>` : ''}<span class="tiny muted">Up to ${FB_SHOTS}${matchMedia('(pointer: fine)').matches ? '. You can also paste one.' : '.'}</span></div>`;
+};
+async function fbAddShots(files) {
+  const m = UI.modal; if (m?.type !== 'feedback' || m.tab === 'mine') return;
+  m.text = document.querySelector('[data-in=fbText]')?.value ?? m.text ?? '';
+  const room = FB_SHOTS - (m.shots || []).length, pick = [...files].filter(f => /^image\//.test(f.type || '')).slice(0, Math.max(0, room));
+  if (!pick.length) return toast(room > 0 ? 'Pick a picture file.' : `Up to ${FB_SHOTS} screenshots.`);
+  m.shotBusy = true; render();
+  for (const f of pick) {
+    try { const u = await shotData(f); if (UI.modal !== m) return; (m.shots ||= []).push(u); }
+    catch (e) { toast(e?.code === 'big' ? 'That picture is too big to send.' : 'That picture could not be read.'); }
+  }
+  m.shotBusy = false; if (UI.modal === m) { m.text = document.querySelector('[data-in=fbText]')?.value ?? m.text; render(); }
+}
+document.addEventListener('paste', e => {
+  const m = UI.modal; if (m?.type !== 'feedback' || m.tab === 'mine' || !sbOn()) return;
+  const files = [...(e.clipboardData?.files || [])].filter(f => /^image\//.test(f.type)); if (!files.length) return;
+  e.preventDefault(); fbAddShots(files);
+});
 // the player's side: their own feedback and any replies, read from their own row (no guest account is made just to look)
 const FBME = { list: [], status: 'idle' };
 const fbUnread = () => FBME.list.reduce((n, f) => n + (f.th || []).filter(t => t.m && t.at > (+meta.fbSeen || 0)).length, 0);
@@ -17968,12 +18045,13 @@ async function fbMine(nudge) {
 }
 async function sendFeedback(f) {
   if (!cdb) { commInit(); for (let i = 0; i < 30 && COMM.status === 'loading'; i++) await new Promise(r => setTimeout(r, 100)); }
-  await inboxAdd('feedback', { kind: f.kind, text: String(f.text || '').slice(0, 1000), err: f.err ? String(f.err).slice(0, 1500) : undefined, v: VERSION, at: Date.now(), wk: G?.week || 0, ua: navigator.userAgent.slice(0, 120) }, 20);
+  await inboxAdd('feedback', { kind: f.kind, text: String(f.text || '').slice(0, 1000), err: f.err ? String(f.err).slice(0, 1500) : undefined, ...(fbShotList(f).length ? { shots: fbShotList(f) } : {}), v: VERSION, at: Date.now(), wk: G?.week || 0, ua: navigator.userAgent.slice(0, 120) }, 20);
 }
 async function inboxAdd(col, entry, max) {
   if (!cdb || !COMM.me) throw { code: 'off' };
   let cur = {}; try { cur = (await cdb.doc(col + '/' + COMM.me).get()).data() || {}; } catch (e) {}
   const list = [entry, ...(Array.isArray(cur.list) ? cur.list : [])].slice(0, max);
+  if (col === 'feedback') fbFit(list);
   await cdb.doc(col + '/' + COMM.me).set({ ...cur, list, updated: Date.now() });
 }
 const popScore = i => (i.nLikes || 0) * 3 + (i.nUses || 0) + (i.author === 'featured' ? 1000 : 0);
@@ -19636,7 +19714,7 @@ function modalFbMine(m) {
   else if (!list.length) body += `<div class="empty">Nothing sent yet. When the game's maker replies to something you send, it shows up here.</div>`;
   else body += `<p class="tiny muted" style="margin-top:0">The game's maker reads everything. Replies show up here, and you can answer them.</p><div class="list">${list.map(f => { const key = esc(f.by + '|' + f.at), fresh = (f.th || []).some(t => t.m && t.at > seen), mk = (f.th || []).some(t => t.m);
     return `<div class="card${fresh ? ' hl' : ''}" style="padding:10px 12px"><div class="tiny muted">${esc({ idea: 'Idea', bug: 'Bug', crash: 'Crash report', other: 'Other' }[f.kind] || 'Other')} · ${new Date(+f.at || 0).toLocaleString()}${fresh ? ' · <b>New reply</b>' : mk ? '' : ' · Sent'}</div>
-      <div class="small" style="margin-top:4px;white-space:pre-wrap">${esc(f.text || (f.kind === 'crash' ? 'Crash details' : ''))}</div>${fbMsgsHTML(f, true)}
+      <div class="small" style="margin-top:4px;white-space:pre-wrap">${esc(f.text || (f.kind === 'crash' ? 'Crash details' : ''))}</div>${fbShotsHTML(f)}${fbMsgsHTML(f, true)}
       ${mk ? `<textarea data-in="fbRe" data-id="${key}" maxlength="1000" rows="2" style="margin-top:8px;min-height:60px" placeholder="Answer the maker" aria-label="Answer the maker"></textarea><button class="btn sm pri" style="margin-top:6px" data-act="fbReply" data-id="${key}">Send</button>` : ''}</div>`; }).join('')}</div>`;
   return modal('Send feedback', body, '<button class="btn pri" data-act="closeModal">Close</button>');
 }
@@ -19657,8 +19735,8 @@ function modalInbox(m) {
     const all = COMM.feedback.slice().sort((a, b) => Math.max(+b.at || 0, +fbLast(b)?.at || 0) - Math.max(+a.at || 0, +fbLast(a)?.at || 0));
     const open = all.filter(fbOpen), shut = all.length - open.length, fb = m.old ? all : open;
     body += `<p class="tiny muted" style="margin-top:0">Reply and the player sees it in Send feedback → My feedback, and can answer you. Answered messages leave this list until the player writes back.</p>`;
-    body += fb.length ? `<div class="list">${fb.map(f => { const key = esc(f.by + '|' + f.at), wait = fbOpen(f); return `<div class="card" style="padding:10px 12px"><div class="tiny muted">${esc({ idea: '💡 Idea', bug: '🐞 Bug', crash: '🩹 Crash', other: 'Other' }[f.kind] || 'Other')} · v${esc(cleanTxt(f.v, 8))} · ${new Date(+f.at || 0).toLocaleString()}${f.wk ? ' · week ' + (+f.wk || 0) : ''} · ${esc(authorName(f.by))}${wait ? '' : ' · Answered'}</div>
-      <div class="small" style="margin-top:4px;white-space:pre-wrap">${esc(String(f.text || '').slice(0, 1000))}</div>${f.err ? `<pre class="ex" style="max-height:120px;overflow:auto">${esc(String(f.err).slice(0, 1500))}</pre>` : ''}
+    body += fb.length ? `<div class="list">${fb.map(f => { const key = esc(f.by + '|' + f.at), wait = fbOpen(f); return `<div class="card" style="padding:10px 12px"><div class="tiny muted">${esc({ idea: '💡 Idea', bug: '🐞 Bug', crash: '🩹 Crash', other: 'Other' }[f.kind] || 'Other')} · v${esc(cleanTxt(f.v, 8))} · ${new Date(+f.at || 0).toLocaleString()}${f.wk ? ' · week ' + (+f.wk || 0) : ''} · ${esc(authorName(f.by))}${(f.shots || []).length ? ` · <span style="white-space:nowrap">${ic('camera')} ${f.shots.length}</span>` : ''}${wait ? '' : ' · Answered'}</div>
+      <div class="small" style="margin-top:4px;white-space:pre-wrap">${esc(String(f.text || '').slice(0, 1000))}</div>${f.err ? `<pre class="ex" style="max-height:120px;overflow:auto">${esc(String(f.err).slice(0, 1500))}</pre>` : ''}${fbShotsHTML(f)}
       ${f.ua ? `<div class="tiny muted">${esc(String(f.ua).slice(0, 120))}</div>` : ''}${fbMsgsHTML(f, false)}
       <textarea data-in="fbRe" data-id="${key}" maxlength="1000" rows="2" style="margin-top:8px;min-height:60px" placeholder="Reply to this player" aria-label="Reply to ${esc(authorName(f.by))}"></textarea>
       <div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap"><button class="btn sm pri" data-act="fbReply" data-id="${key}">Send reply</button>${wait ? `<button class="btn sm" data-act="inDone" data-id="${key}" data-f="feedback">Done, no reply</button>` : ''}<button class="btn sm bad" data-act="fbDel" data-id="${key}">Delete</button></div></div>`; }).join('')}</div>` : `<div class="empty">${shut ? 'All answered.' : 'No feedback yet.'}</div>`;
@@ -20194,11 +20272,23 @@ const CREATOR_ACTIONS = {
       catch (e) { toast('Could not delete that.'); }
     });
   },
+  fbShot() { const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*'; inp.multiple = true; inp.onchange = () => inp.files?.length && fbAddShots(inp.files); inp.click(); },
+  fbShotDel(i) { const m = UI.modal; if (m?.type !== 'feedback') return; m.text = document.querySelector('[data-in=fbText]')?.value ?? m.text ?? ''; (m.shots ||= []).splice(+i, 1); render(); },
+  shotView(_, el) {
+    const src = el?.querySelector('img')?.src; if (!src || !safeShot(src)) return;
+    const d = document.createElement('div'); d.className = 'shot-view'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-modal', 'true'); d.setAttribute('aria-label', 'Screenshot');
+    d.innerHTML = `<img src="${src}" alt="Screenshot"><button class="btn sm">${ic('xc')} Close</button>`;
+    const shut = () => { d.remove(); document.removeEventListener('keydown', key, true); try { el.focus(); } catch (e) {} };
+    const key = e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); shut(); } };
+    d.addEventListener('click', e => { e.stopPropagation(); shut(); }); document.addEventListener('keydown', key, true);
+    document.body.appendChild(d); d.querySelector('button').focus();
+  },
   fbKind(k) { UI.modal.kind = k; UI.modal.text = document.querySelector('[data-in=fbText]')?.value || ''; render(); },
   async fbSend() {
     const m = UI.modal, text = String(document.querySelector('[data-in=fbText]')?.value || '').trim().slice(0, 1000);
     if (text.length < 3) return toast('Write a few words first.');
-    try { await sendFeedback({ kind: m.kind || 'idea', text }); UI.modal = null; render(); toast(sbOn() ? 'Sent. Thank you! Replies show up in Send feedback → My feedback.' : 'Sent. Thank you!'); FBME.status = 'idle'; fbMine(); }
+    if (m.shotBusy) return toast('Hang on, the screenshot is still being added.');
+    try { await sendFeedback({ kind: m.kind || 'idea', text, shots: m.shots }); UI.modal = null; render(); toast(sbOn() ? 'Sent. Thank you! Replies show up in Send feedback → My feedback.' : 'Sent. Thank you!'); FBME.status = 'idle'; fbMine(); }
     catch (e) { fbFallback(`BookIt ${verLabel()} feedback (${m.kind}), week ${G?.week || 0}, ${navigator.userAgent.slice(0, 120)}:\n${text}`); }
   },
   privacy() { UI.modal = { type: 'privacy', back: UI.modal }; render(); },
@@ -24904,10 +24994,11 @@ const MUSIC = (() => {
 document.addEventListener('visibilitychange', () => MUSIC.sync());
 
 // ---------- crash safety ----------
-const VERSION = '2.0.16';
+const VERSION = '2.0.17';
 const SUBREDDIT = 'https://www.reddit.com/r/BookItSim/'; // the player community on Reddit
 const subBtn = (cls = 'btn block') => `<a class="${cls}" href="${SUBREDDIT}" target="_blank" rel="noopener noreferrer" data-act="subreddit">${ic('message')} Join r/BookItSim on Reddit</a>`;
 const WHATS_NEW = [
+  ['Screenshots in feedback', 'Send feedback has an Add a screenshot button: attach up to two pictures from your device (or paste one on a computer) so the game\'s maker can see exactly what you see. They stay private, like the rest of your feedback.'],
   ['Updates reach open tabs', 'Leave BookIt open in a tab for days and it used to keep running the old version. Now, when you come back to it and a new version is out, a bar offers to reload.'],
   ['Weekly and monthly events from TEW', 'TEW mod imports now bring a company\'s weekly TV shows and weekly events as its weekly shows (up to 4, on their own nights), and monthly events fill every month of the big event calendar that the yearly ones leave free.'],
   ['Safer Community', 'Sharing wrestlers, rosters and worlds now needs an email-linked account, which keeps spam and junk accounts out of Community. Guests can still play, browse, like and keep cloud saves. Fonts now load from the game itself instead of Google.'],

@@ -363,7 +363,7 @@ revoke all on function public.docs_rowsize() from public, anon, authenticated;
 --    with no uploads and no photo slots.
 -- 2. All guests together get 150 MB of cloud saves. Past that, new guest cloud saves are refused, and players with
 --    an email keep theirs.
--- 3. Reports and feedback rows stay small (they skip the space guard).
+-- 3. Reports and feedback rows stay small (they skip the space guard). Feedback gets 250 KB for screenshots.
 -- 4. Play stats get their own 64 MB ceiling and a lower rate, so they can never block saves.
 create or replace function public.is_guest() returns boolean
 language sql stable set search_path = ''
@@ -383,7 +383,7 @@ begin
       or (jsonb_typeof(new.data -> 'items') = 'array' and jsonb_array_length(new.data -> 'items') > 0)))) then
     raise exception 'bookit_guest' using errcode = 'P0001';
   end if;
-  if new.col in ('reports', 'feedback') and n >= 120000 then raise exception 'bookit_big' using errcode = '23514'; end if;
+  if (new.col = 'reports' and n >= 120000) or (new.col = 'feedback' and n >= 250000) then raise exception 'bookit_big' using errcode = '23514'; end if; -- feedback carries screenshots
   if n >= 800000 or (n >= 400000 and not ((new.col = 'creations' or new.col like 'pix%') and public.is_supporter())) then
     raise exception 'bookit_big' using errcode = '23514';
   end if;
