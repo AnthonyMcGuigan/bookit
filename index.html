@@ -2664,7 +2664,8 @@ function tewView(m) {
     <div class="sec" style="margin-top:12px">Photos (optional)</div>
     <p class="tiny muted" style="margin-top:0">Mod pictures come as a separate folder (usually Pictures, with People inside).</p>
     <button class="btn block" data-act="tewPics">${ic('camera')} ${TEWPICS ? `Pictures folder: ${TEWPICS.size} pictures` : 'Choose the pictures folder'}</button>
-    <div class="card" style="margin-top:12px"><div class="tiny muted">${lines.filter(Boolean).map(esc).join('<br>')}</div></div>
+    <div class="card" style="margin-top:12px"><div class="tiny muted">${lines.filter(Boolean).map(esc).join('<br>')}</div>
+      ${a.layout ? `<button class="btn sm block" style="margin-top:8px" data-act="tewLayout" ${T.sent ? 'disabled' : ''}>${ic('bug')} ${T.sent ? 'Sent to BookIt\'s maker. Thanks!' : 'Something missing? Send this mod\'s layout'}</button><div class="tiny muted" style="margin-top:4px">Sends its table and column names and a few event and TV show rows, so a fix can be made for how this mod is built. No wrestlers.</div>` : ''}</div>
     <p class="tiny muted" style="margin-top:10px">Ratings are worked out from the mod's skills, so they're close but not exact. Rival companies don't bring their titles. Mods belong to the people who made them: ask the maker before sharing a converted roster in Community.</p>${nPeople ? '' : ''}`;
 }
 // true when a file is an Access (.mdb/.accdb) or SQLite database, which is what TEW mods are, read from its first bytes
@@ -18051,7 +18052,7 @@ async function fbMine(nudge) {
 }
 async function sendFeedback(f) {
   if (!cdb) { commInit(); for (let i = 0; i < 30 && COMM.status === 'loading'; i++) await new Promise(r => setTimeout(r, 100)); }
-  await inboxAdd('feedback', { kind: f.kind, text: String(f.text || '').slice(0, 1000), err: f.err ? String(f.err).slice(0, 1500) : undefined, ...(fbShotList(f).length ? { shots: fbShotList(f) } : {}), v: VERSION, at: Date.now(), wk: G?.week || 0, ua: navigator.userAgent.slice(0, 120) }, 20);
+  await inboxAdd('feedback', { kind: f.kind, text: String(f.text || '').slice(0, 1000), err: f.err ? String(f.err).slice(0, 1500) : undefined, ...(fbShotList(f).length ? { shots: fbShotList(f) } : {}), ...(f.tew ? { tew: String(f.tew).slice(0, 12000) } : {}), v: VERSION, at: Date.now(), wk: G?.week || 0, ua: navigator.userAgent.slice(0, 120) }, 20);
 }
 async function inboxAdd(col, entry, max) {
   if (!cdb || !COMM.me) throw { code: 'off' };
@@ -19955,6 +19956,11 @@ const CREATOR_ACTIONS = {
   shortFix() { const off = shortOffAll(); if (!off.length) return; confirmBox(`Clear ${off.length} short name${off.length > 1 ? 's' : ''}?`, `Match results and commentary use the last word of the ring name instead (${off[0].name} reads as ${String(off[0].name).split(' ').pop()}). Set a new short name any time in a wrestler's editor.`, 'Clear them', () => { for (const w of off) delete w.short; commit(`${off.length} short name${off.length > 1 ? 's' : ''} cleared.`); }); },
   tewPw() { const m = tewHost(); if (m?.tew?.f) tewRead(m.tew.f, document.getElementById('tewPw')?.value || ''); },
   tewBack() { const m = tewHost(); if (!m) return; m.tew = null; TEWA = null; TEWPICS = null; render(); },
+  async tewLayout() {
+    const m = tewHost(); if (!m?.tew || !TEWA?.layout || m.tew.sent) return;
+    try { await sendFeedback({ kind: 'bug', text: `TEW mod layout, sent from the import screen: ${String(TEWA.file || '').slice(0, 80)}`, tew: TEWA.layout }); m.tew.sent = true; render(); toast('Sent. Thanks!'); }
+    catch (e) { toast(e?.code === 'off' ? 'Couldn\'t reach the server. Check your connection and try again.' : 'That didn\'t send. Try again in a moment.'); }
+  },
   tewPics() {
     const inp = document.createElement('input'); inp.type = 'file'; inp.multiple = true; inp.webkitdirectory = true;
     inp.onchange = () => { const m = tewHost(); if (!m?.tew || !inp.files.length) return; TEWPICS = window.BKTEW.pictures(inp.files); if (!TEWPICS.size) { TEWPICS = null; toast('No pictures (jpg, png, gif) in that folder.'); } render(); };
@@ -25005,6 +25011,7 @@ const VERSION = '2.0.19';
 const SUBREDDIT = 'https://www.reddit.com/r/BookItSim/'; // the player community on Reddit
 const subBtn = (cls = 'btn block') => `<a class="${cls}" href="${SUBREDDIT}" target="_blank" rel="noopener noreferrer" data-act="subreddit">${ic('message')} Join r/BookItSim on Reddit</a>`;
 const WHATS_NEW = [
+  ['TEW mods read more reliably', 'A mod table with one column the importer can\'t read no longer drops the whole table (events included). If something still doesn\'t come across, the TEW import screen can send the mod\'s layout so it can be fixed.'],
   ['TEW monthly events', 'Mods that mark how often an event runs with a number code now bring their monthly events into every free month of the calendar, and weekly ones as weekly shows. The TEW import screen shows how it read the codes.'],
   ['Screenshots in feedback', 'Send feedback has an Add a screenshot button: attach up to two pictures from your device (or paste one on a computer) so the game\'s maker can see exactly what you see. They stay private, like the rest of your feedback.'],
   ['Updates reach open tabs', 'Leave BookIt open in a tab for days and it used to keep running the old version. Now, when you come back to it and a new version is out, a bar offers to reload.'],
