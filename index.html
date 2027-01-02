@@ -3118,6 +3118,9 @@ const roleTag = w => isNW(w) ? `<span class="tag gold">${ROLES[roleOf(w)].ic} ${
 const MON = () => !!G?.settings?.finances, CON = () => G?.settings?.contracts !== false;
 // fatigue can be switched off in Settings: nobody gets tired, so it never lowers matches or raises injury risk
 const FAT = () => G?.settings?.fatigue !== false;
+// morale can be switched off too: everyone stays content (MOR_HOLD), nobody sulks about losing or refuses a finish
+const MOR = () => G?.settings?.morale !== false, MOR_HOLD = 70;
+function noMor() { if (MOR() || !Array.isArray(G?.wrestlers)) return; for (const w of G.wrestlers) w.morale = MOR_HOLD; for (const r of G.rivalPromos || []) for (const w of r.roster || []) w.morale = MOR_HOLD; }
 function noFat() { if (FAT() || !Array.isArray(G?.wrestlers)) return; for (const w of G.wrestlers) if (w.fatigue) w.fatigue = 0; for (const r of G.rivalPromos || []) for (const w of r.roster || []) if (w.fatigue) w.fatigue = 0; }
 const freeAgents = () => G.wrestlers.filter(w => !w.contract && !w.retired);
 const ppvList = v => String(v || '').split('\n').map(x => x.trim().replace(/[<>`"]/g, '').slice(0, 40)).filter(Boolean).slice(0, 24);
@@ -5855,7 +5858,7 @@ function applySegment(seg, res, ctx) {
       // the one who scores the fall gets a little extra; partners of the one who took it share less of the loss
       const pa = W(res.pin?.a), pb = W(res.pin?.b);
       if (pa) { pa.momentum = clamp(pa.momentum + 2, -50, 50); addPop(pa, 0.3); }
-      if (pa && pb && pb.pop >= pa.pop + 15 && res.losers.includes(pb.id)) { pb.morale = clamp(pb.morale - 2, 0, 100); notes.push(`😒 ${pb.name} wasn't thrilled to take the fall for ${pa.name}`); }
+      if (MOR() && pa && pb && pb.pop >= pa.pop + 15 && res.losers.includes(pb.id)) { pb.morale = clamp(pb.morale - 2, 0, 100); notes.push(`😒 ${pb.name} wasn't thrilled to take the fall for ${pa.name}`); }
       if (res.elim?.team && W(res.elim.last)) { const sv = W(res.elim.last); sv.momentum = clamp(sv.momentum + 3, -50, 50); addPop(sv, 0.5); }
       // losing a rumble or battle royal to 29 others is no shame: it doesn't count as a loss
       if (!res.ffa) for (const id of res.losers) { const w = W(id), k = (pb && id !== pb.id ? 0.5 : 1) * (lostFalls(res, seg, id) ? 0.7 : 1); w.record.l++; w.momentum = clamp(w.momentum + lm * k, -50, 50); addPop(w, lp * k); w.morale = clamp(w.morale - (w.momentum < -20 ? 3 : 1), 0, 100); }
@@ -5985,7 +5988,7 @@ function applySegment(seg, res, ctx) {
   if (seg.nst && !st) { const pr = segPair(seg), ns = pr && startStory(pr[0], pr[1], seedHeat(res.rating), res.text, { title: seg.nst.t, type: seg.nst.k });
     if (ns) { res.newSt = ns.id; notes.push(`🔥 New storyline: ${ns.title} (${ns.heat} heat)`); } }
   res.notes = notes;
-  noFat();
+  noFat(); noMor();
 }
 
 // projected ratings (no luck) so the booker can see how a card shapes up before running it
@@ -6291,7 +6294,7 @@ function runShow(opts = {}) {
   try { nxOwnClash(); } catch (e) { }
   const card = G.card.filter(s => segPeople(s).length);
   if (!card.length) { toast('Add at least one segment first.'); return; }
-  indieBook(); noFat();
+  indieBook(); noFat(); noMor();
   UNDO = { created: G.created, wk: G.week, bid: G.showId, co: G.coId, json: JSON.stringify(G), car: JSON.stringify(CAR()) };
   // the company's week ends with its last show; the world's week ends with the last show anywhere
   const coLast = coDoneBut();
@@ -6497,7 +6500,7 @@ function endOfWeek(card, world = true) {
   redWeek();
   superWeek();
   if (world) { careerTrack(); dirtWeek(); }
-  noFat();
+  noFat(); noMor();
 }
 
 // ---------- a thin roster: the assistant says so once, and again if it gets thinner ----------
@@ -13124,7 +13127,7 @@ function viewRoster() {
   return `
   ${tools}${tabs}${dupBox}
   <div class="row" style="margin-bottom:10px"><input type="search" placeholder="Search roster" aria-label="Search roster" value="${esc(UI.rosterQ)}" data-in="rosterQ" style="flex:1">
-    <select data-in="rosterSort" style="width:auto;max-width:42%" aria-label="Sort roster by">${[['pop', 'Popularity'], ['ring', 'In-ring'], ['mic', 'Mic'], ['morale', 'Morale (low first)'], ...(FAT() ? [['fatigue', 'Fatigue']] : []), ...(CON() ? [['contract', 'Contract (ending first)']] : []), ['wins', 'Wins'], ['winpct', 'Win %'], ['streak', 'Win streak'], ['name', 'Name']].map(([k, l]) => `<option value="${k}" ${s === k ? 'selected' : ''}>${l}</option>`).join('')}</select>${revBtn('roster', 'roster')}</div>
+    <select data-in="rosterSort" style="width:auto;max-width:42%" aria-label="Sort roster by">${[['pop', 'Popularity'], ['ring', 'In-ring'], ['mic', 'Mic'], ...(MOR() ? [['morale', 'Morale (low first)']] : []), ...(FAT() ? [['fatigue', 'Fatigue']] : []), ...(CON() ? [['contract', 'Contract (ending first)']] : []), ['wins', 'Wins'], ['winpct', 'Win %'], ['streak', 'Win streak'], ['name', 'Name']].map(([k, l]) => `<option value="${k}" ${s === k ? 'selected' : ''}>${l}</option>`).join('')}</select>${revBtn('roster', 'roster')}</div>
   ${filt}
   ${f === 'teams' ? `<button class="item" style="margin-bottom:10px" data-act="goTeams"><div class="av" style="width:36px;height:36px;font-size:15px;background:var(--card2)">👥</div><div class="main"><div class="t">Build and edit teams</div><div class="d">Tag teams and factions now live in Office → Teams</div></div></button>` : ''}
   <div class="small muted" style="margin-bottom:8px">${list.length} of ${signed().length - nNW} wrestlers${CON() && MON() ? ` · payroll ${money(sum(signed().map(w => w.contract.salary)))}/wk` : ''}</div>
@@ -13818,11 +13821,12 @@ const ST_SECS = [
     ['money payroll tickets tv deals finances', `<label class="todo"><input type="checkbox" data-in="finances" ${MON() ? 'checked' : ''}><span>Money: payroll, tickets and TV deals</span></label>`],
     ['contracts deals run out leave', `<label class="todo"><input type="checkbox" data-in="contracts" ${CON() ? 'checked' : ''}><span>Contracts: deals run out and wrestlers can leave</span></label>`],
     ['non-exclusive contracts talent sharing shared', `<label class="todo"><input type="checkbox" data-in="shared" ${G.settings.shared !== false ? 'checked' : ''}><span>Offer non-exclusive contracts<br><span class="tiny muted">Any company size, Global included. Cheaper deals, and other companies can sign the same wrestlers. Off: exclusive deals only.</span></span></label>`]] },
-  { id: 'people', save: 1, ic: 'users', t: 'Wrestlers & locker room', sum: () => [PER() && 'Personalities', G.settings.injuries && 'injuries', FAT() && 'fatigue', G.settings.aging !== false && 'aging'].filter(Boolean).join(', ').replace(/^./, c => c.toUpperCase()) || 'All off', keys: ['persona', 'injuries', 'fatigue', 'aging'], items: () => [
+  { id: 'people', save: 1, ic: 'users', t: 'Wrestlers & locker room', sum: () => [PER() && 'Personalities', G.settings.injuries && 'injuries', FAT() && 'fatigue', MOR() && 'morale', G.settings.aging !== false && 'aging'].filter(Boolean).join(', ').replace(/^./, c => c.toUpperCase()) || 'All off', keys: ['persona', 'injuries', 'fatigue', 'morale', 'aging'], items: () => [
     ['personalities texts demands memory indie dates workhorse', `<label class="todo"><input type="checkbox" data-in="persona" ${PER() ? 'checked' : ''}><span>Personalities<br><span class="tiny muted">Texts, demands, memory, and workhorses who ask for indie dates.</span></span></label>`],
     ['injuries happen hurt', `<label class="todo"><input type="checkbox" data-in="injuries" ${G.settings.injuries ? 'checked' : ''}><span>Injuries happen</span></label>`],
     ['injury rate often major acl realistic rare', G.settings.injuries ? `<label class="f" style="margin-top:8px"><span>How often and how bad</span><select data-in="injLv">${INJ_LV.map(([l, d], i) => `<option value="${i}" ${injLv() === INJ_LV[i] ? 'selected' : ''}>${l}: ${d}</option>`).join('')}</select></label>` : ''],
     ['fatigue tired rest wear worn out stamina', `<label class="todo"><input type="checkbox" data-in="fatigue" ${FAT() ? 'checked' : ''}><span>Fatigue<br><span class="tiny muted">Wrestlers get tired from matches and need rest. Off: nobody gets tired, so fatigue never lowers a match or adds injury risk.</span></span></label>`],
+    ['morale mood unhappy happy losing pins job complain refuse finish', `<label class="todo"><input type="checkbox" data-in="morale" ${MOR() ? 'checked' : ''}><span>Morale<br><span class="tiny muted">Wrestlers get unhappy about losses, pay and being left off shows. Off: everyone stays content, nobody minds taking a pin, and nobody refuses a finish.</span></span></label>`],
     ['aging retire age retirements', `<label class="todo"><input type="checkbox" data-in="aging" ${G.settings.aging !== false ? 'checked' : ''}><span>Wrestlers age and retire</span></label>`]] },
   { id: 'story', save: 1, ic: 'flame', t: 'Stories & events', sum: () => `Surprise moments: ${momName()}${lessList().length ? ` · ${lessList().length} seen less` : ''}`, keys: ['organic', 'moments'], items: () => [
     ['stories start on their own feuds organic', `<label class="todo"><input type="checkbox" data-in="organic" ${G.settings.organic !== false ? 'checked' : ''}><span>Stories start on their own<br><span class="tiny muted">Wrestlers who keep crossing paths start feuds without you.</span></span></label>`],
@@ -14638,7 +14642,7 @@ function modalWrestler(m) {
    ${w.bio ? `<p class="small muted" style="margin:6px 0 10px">${esc(w.bio)}</p>` : ''}
    <div class="card">
      ${statLine('Popularity', w.pop)}${statLine('In-ring', w.ring)}${statLine('Mic', w.mic)}${statLine('Charisma', w.cha)}${statLine('Stamina', w.stam)}
-     ${w.rip ? '' : `<button class="mk-statbtn" data-act="moraleRules" data-id="${w.id}" aria-label="Morale ${Math.round(w.morale)}: how it works">${statLine('Mood', w.morale, w.morale < 30 ? 'var(--bad)' : w.morale >= 85 ? 'var(--accent)' : 'var(--good)')}</button>` + statLine('Fatigue', w.fatigue, w.fatigue >= 60 ? 'var(--bad)' : 'var(--info)')}
+     ${w.rip || !MOR() ? '' : `<button class="mk-statbtn" data-act="moraleRules" data-id="${w.id}" aria-label="Morale ${Math.round(w.morale)}: how it works">${statLine('Mood', w.morale, w.morale < 30 ? 'var(--bad)' : w.morale >= 85 ? 'var(--accent)' : 'var(--good)')}</button>` + statLine('Fatigue', w.fatigue, w.fatigue >= 60 ? 'var(--bad)' : 'var(--info)')}
      <div class="row small" style="margin-top:8px"><span class="muted sp">Record</span><b>${w.record.w}W – ${w.record.l}L${w.record.d ? ' – ' + w.record.d + 'D' : ''} · ${Math.round(winPct(w) * 100)}%</b></div>
      <div class="row small"><span class="muted sp">Last 5</span>${formChips(w)}${w.streak >= 2 ? ` <b style="margin-left:6px;color:var(--good)">W${w.streak}</b>` : w.streak <= -2 ? ` <b style="margin-left:6px;color:var(--bad)">L${-w.streak}</b>` : ''}</div>
      ${exOn() && w.contract ? `<div class="row small"><span class="muted sp">Roster</span><select data-in="wBrand" data-id="${w.id}" style="width:auto;padding:4px 8px"><option value="${esc(mainShowId())}" ${!w.both && !exOf(w) ? 'selected' : ''}>Main roster</option>${exShows().map(x => `<option value="${esc(x.id)}" ${!w.both && exOf(w) === x.id ? 'selected' : ''}>${esc(brandName(x.id))} only</option>`).join('')}<option value="*" ${w.both ? 'selected' : ''}>Free agent (every show)</option></select></div>` : ''}
@@ -15727,7 +15731,7 @@ const A = {
       if (id === 'sandbox') { G.settings.sandbox = false; delete G.settings.deaths; return commit('Sandbox off.'); }
       const d = PLAY_STYLES.balanced.set, set = {}; for (const k of x.keys) set[k] = d[k];
       if (id === 'money' && G.settings.deep) { set.finances = true; set.contracts = true; }
-      simApply(set); if (id === 'story') G.settings.less = {}; if (id === 'people') { delete G.settings.injLv; delete G.settings.fatigue; }
+      simApply(set); if (id === 'story') G.settings.less = {}; if (id === 'people') { delete G.settings.injLv; delete G.settings.fatigue; delete G.settings.morale; }
       return commit(`${x.t} back to the defaults.`);
     }
     ST_DEV_DEF[id]?.(); ls.set(META, JSON.stringify(meta)); render(); toast(`${x.t} back to the defaults.`); },
@@ -19446,7 +19450,7 @@ function scrubGame(raw) {
   if (g.rivalPromos !== undefined) g.rivalPromos = (Array.isArray(g.rivalPromos) ? g.rivalPromos : []).filter(r => r && r.id).slice(0, RIV_CAP).map(r => ({ ...r, name: r.name || 'Rival', short: r.short || 'RIV', show: r.show || 'Weekly Show', hist: Array.isArray(r.hist) ? r.hist.slice(-12) : [],
     roster: (Array.isArray(r.roster) ? r.roster : []).filter(w => w && w.id && w.name).slice(0, CO_ROSTER_MAX).map(w => ({ ...w, contract: null, align: w.align === 'heel' ? 'heel' : 'face', style: STYLES.includes(w.style) ? w.style : 'Brawler', pop: clamp(+w.pop || 30, 0, 100), ring: clamp(+w.ring || 40, 0, 100), mic: clamp(+w.mic || 40, 0, 100), cha: clamp(+w.cha || 40, 0, 100), stam: clamp(+w.stam || 50, 0, 100) })) }));
   if (!g.settings || typeof g.settings !== 'object' || Array.isArray(g.settings)) g.settings = {};
-  for (const k of ['injuries', 'finances', 'contracts', 'organic', 'aging', 'shared', 'fatigue']) if (k in g.settings) g.settings[k] = g.settings[k] !== false;
+  for (const k of ['injuries', 'finances', 'contracts', 'organic', 'aging', 'shared', 'fatigue', 'morale']) if (k in g.settings) g.settings[k] = g.settings[k] !== false;
   return g;
 }
 function sanitizeGame(g) {
@@ -20824,10 +20828,10 @@ function personaShow(results, rec) {
       if (lost) { const opp = r.seg.sides.find(sd => sd.some(id => win.has(id))); w.lastLoss = { wk: G.week, by: opp?.[0] || null }; }
       if (champ && won) { remember(w, 8, 'You put the title on me'); say(w, P === 'ego' ? pick(['Told you I was the best. Now everyone knows it.', 'About time the belt was on the right person.']) : P === 'team' ? pick(['I won\'t let the locker room down. Thank you.', 'This belt is for everyone in that locker room. Thank you.']) : pick(['I\'m the champ! Thank you for believing in me.', 'I keep looking at this belt. I can\'t believe it. Thank you!'])); continue; }
       if (P === 'ego') {
-        if (lost) { w.morale = clamp(w.morale - (rec.big ? 5 : 2), 0, 100); if (rec.big) { remember(w, -5, `You had me lose at ${rec.name}`); say(w, pick([`Losing at ${rec.name}? In front of all those people? I'll remember this.`, `You had me lose at ${rec.name}. That was supposed to be my night.`, `I didn't come here to lose at ${rec.name}. Think about that.`, `${rec.name} was my stage and you gave it away. Unbelievable.`, `Do you know how that loss at ${rec.name} looks? I do.`, `Everyone watched me lose at ${rec.name}. Fix it.`])); } }
+        if (lost && MOR()) { w.morale = clamp(w.morale - (rec.big ? 5 : 2), 0, 100); if (rec.big) { remember(w, -5, `You had me lose at ${rec.name}`); say(w, pick([`Losing at ${rec.name}? In front of all those people? I'll remember this.`, `You had me lose at ${rec.name}. That was supposed to be my night.`, `I didn't come here to lose at ${rec.name}. Think about that.`, `${rec.name} was my stage and you gave it away. Unbelievable.`, `Do you know how that loss at ${rec.name} looks? I do.`, `Everyone watched me lose at ${rec.name}. Fix it.`])); } }
         if (won && main) { w.morale = clamp(w.morale + 3, 0, 100); remember(w, 2); }
       }
-      if (P === 'hot') { w.morale = clamp(w.morale + (won ? 3 : lost ? -3 : 0), 0, 100); if (lost && rec.big) say(w, pick(['That loss was a joke. I want them again.', 'I\'m still angry about that loss. Run it back.', 'I punched a locker after that one. Give me another go.', 'That wasn\'t over. Not even close.'])); }
+      if (P === 'hot') { w.morale = clamp(w.morale + (won ? 3 : lost ? -3 : 0), 0, 100); if (lost && rec.big && MOR()) say(w, pick(['That loss was a joke. I want them again.', 'I\'m still angry about that loss. Run it back.', 'I punched a locker after that one. Give me another go.', 'That wasn\'t over. Not even close.'])); }
       if (P === 'team' && lost) w.morale = clamp(w.morale + 1, 0, 100);
       if (P === 'star' && r.seg.kind === 'promo') { w.morale = clamp(w.morale + 3, 0, 100); remember(w, 1); if (r.rating >= 75) say(w, pick(['Did you hear that crowd? Give me the mic more often.', 'That promo was fire. More of that, please.', 'They hung on every word. Keep the mic coming.', era('That\'s going to be in every newsletter tomorrow.', 'That\'s going to be all over the internet tomorrow.'), 'I had them in the palm of my hand. Again soon?', 'Best promo I\'ve ever cut. Thanks for the time.'])); }
       if (P === 'loyal') remember(w, .5);
@@ -21214,7 +21218,7 @@ function relEffort(people) {
 }
 // how likely someone booked to lose is to change the finish on the night
 function relRefuseOdds(w) {
-  if (!relMine(w) || (w.lawTill || 0) >= G.week) return 0;
+  if (!MOR() || !relMine(w) || (w.lawTill || 0) >= G.week) return 0;
   const k = relLv(w).k; if (k !== 'wary' && k !== 'against') return 0;
   let o = k === 'against' ? .35 : .12;
   if (PER()) o += w.pers === 'ego' || w.pers === 'hot' ? .08 : w.pers === 'loyal' || w.pers === 'team' ? -.06 : 0;
@@ -21564,7 +21568,7 @@ function bondsAfterMatch(seg, res, ctx) {
     if (L.pop >= 55 && Wn.pop <= L.pop - 10 && !res.fin?.cheap && res.fin !== FINISHES.Cheating) attAdd(L, 1.2);
     if (repBad(Wn) && Wn.pop >= 60) for (const [f, e] of bondsOf(L, 4)) if (e.v >= 25 && f !== Wn) bondAdd(f, Wn, -1.5, `Took ${lastName(L)}'s side`);
   }
-  if (grumble) notes.push(`😤 ${lastName(grumble[0])} wasn't happy doing the job for ${lastName(grumble[1])}.`);
+  if (grumble && MOR()) notes.push(`😤 ${lastName(grumble[0])} wasn't happy doing the job for ${lastName(grumble[1])}.`);
   if (losers.some(l => repOver(l) && l.pop >= 40)) notes.push(`📣 ${losers.filter(l => repOver(l) && l.pop >= 40).map(lastName).join(' & ')} put ${winners.map(lastName).join(' & ')} over.`);
   return notes;
 }
@@ -24825,6 +24829,7 @@ document.addEventListener('change', e => {
       commit();
     }
     else if (k === 'injuries') { G.settings.injuries = el.checked; commit(); }
+    else if (k === 'morale') { if (el.checked) delete G.settings.morale; else G.settings.morale = false; noMor(); commit(); }
     else if (k === 'fatigue') { if (el.checked) delete G.settings.fatigue; else G.settings.fatigue = false; noFat(); commit(); }
     else if (k === 'injLv') { const v = clamp(+el.value || 0, 0, 2); if (v === 1) delete G.settings.injLv; else G.settings.injLv = v; commit(); }
     else if (k === 'organic') { G.settings.organic = el.checked; commit(); }
@@ -25139,7 +25144,7 @@ const MUSIC = (() => {
 document.addEventListener('visibilitychange', () => MUSIC.sync());
 
 // ---------- crash safety ----------
-const VERSION = '2.0.23';
+const VERSION = '2.0.24';
 const SUBREDDIT = 'https://www.reddit.com/r/BookItSim/'; // the player community on Reddit
 const subBtn = (cls = 'btn block') => `<a class="${cls}" href="${SUBREDDIT}" target="_blank" rel="noopener noreferrer" data-act="subreddit">${ic('message')} Join r/BookItSim on Reddit</a>`;
 const WHATS_NEW = [
