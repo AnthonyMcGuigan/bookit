@@ -2035,7 +2035,7 @@ const STIPS = {
   'The Cell': { noDQ: true, style: 'Brawler', bonus: 8, fat: 18, inj: .05, heat: 10, feud: true, desc: 'A roofed cage around the ring. The final chapter of a feud.' },
   'The Chamber': { noDQ: true, style: 'High Flyer', bonus: 7, fat: 16, inj: .04, heat: 5, multi: true, desc: 'Pods and steel. Best with four to six people.' },
   'Career Match': { feud: true, bonus: 5, heat: 8, career: true, desc: 'Loser retires. The biggest stakes there are. Best to end a long feud.' },
-  'Iron Endurance': { style: 'Technician', bonus: 7, fat: 18, inj: .02, iron: true, desc: 'Iron Man rules: a long timed match, and whoever scores the most falls wins. Needs stamina. You can book the scoreline.', stam: true },
+  'Iron Endurance': { style: 'Technician', bonus: 7, fat: 18, inj: .02, iron: true, desc: 'Iron Man rules: a long timed match, and whoever scores the most falls wins. Needs stamina. You can book each fall, the minute it happens, and sudden death overtime.', stam: true },
   '2 Out of 3 Falls': { style: 'Technician', bonus: 5, fat: 10, inj: .01, bo3: true, desc: 'The first to win two falls wins. One on one or team against team. You can book who wins each fall.' }
 };
 const GM_RULES = { any: 'Normal rules', nodq: 'No DQ', sub: 'Give up only (no pins)', ko: 'Knockout only (no pins)' };
@@ -2132,21 +2132,33 @@ function pinWords(seg) {
   return { a: 'Scores the pin', b: 'Takes the pin', t: (a, b) => `${a} pinned ${b}.` };
 }
 // falls matches between two sides: 2 Out of 3 Falls (seg.fl = who wins falls 1-3: side 0 or 1, -1 = the sim picks) and
-// iron matches (seg.isc = [falls for side 1, falls for side 2], no seg.isc = the sim picks the score). The falls decide the winner.
-const FALLS_MAX = 9;
+// iron matches (seg.ifl = the falls in order, [side, minute] each; no seg.ifl = the sim picks them). The falls decide the winner.
+// seg.iot = sudden death overtime when it's level at the end: -1 the sim picks who wins it, 0/1 that side; none = a level score is a draw.
+const IFL_MAX = 12;
 const fallsKind = s => { if (!s || s.kind !== 'match' || elimOn(s)) return ''; const mt = MT(s.mtype), g = GM(s.stip); if (mt.ffa || mt.sides !== 2) return ''; return g.bo3 ? 'bo3' : g.iron ? 'iron' : ''; };
 const flOf = s => [0, 1, 2].map(i => Array.isArray(s.fl) && (s.fl[i] === 0 || s.fl[i] === 1) ? s.fl[i] : -1);
 // the side that reaches two falls in the booked falls, or -1
 const flWin = fl => { const c = [0, 0]; for (const f of fl) { if (f < 0) continue; if (++c[f] === 2) return f; } return -1; };
-const iscOf = s => Array.isArray(s.isc) && s.isc.length === 2 && s.isc.every(n => Number.isInteger(n) && n >= 0 && n <= FALLS_MAX) ? s.isc : null;
-const iscWin = sc => sc[0] > sc[1] ? 0 : sc[1] > sc[0] ? 1 : -2;
+const ironMins = s => tlOf(s) || prodOf(s)?.mins || 30;
+// the booked iron falls, cleaned: each minute inside the match and no earlier than the fall before it. [] = booked with no falls.
+const iflOf = s => { if (!Array.isArray(s.ifl)) return null; const m = ironMins(s), out = []; let last = 1;
+  for (const f of s.ifl.slice(0, IFL_MAX)) { if (!Array.isArray(f) || (f[0] !== 0 && f[0] !== 1)) return null; last = clamp(Math.round(+f[1]) || last, last, m); out.push([f[0], last]); }
+  return out; };
+const iflScore = fl => [0, 1].map(j => fl.filter(f => f[0] === j).length);
+const otOf = s => s.iot === 0 || s.iot === 1 || s.iot === -1 ? s.iot : null;
+// the winner the booked iron falls make: a side, -1 the sim (level, the sim picks who wins overtime), -2 a draw; null = not booked
+const ironWin = s => { const fl = iflOf(s); if (!fl) return null; const [a, b] = iflScore(fl); if (a !== b) return a > b ? 0 : 1; const o = otOf(s); return o == null ? -2 : o; };
 // keep the booked falls in step with the winner: a winner picked some other way clears falls that say otherwise
 function fallsSync(d) {
   const k = fallsKind(d);
-  if (k !== 'bo3') delete d.fl; if (k !== 'iron') delete d.isc;
+  if (k !== 'bo3') delete d.fl; if (k !== 'iron') { delete d.ifl; delete d.iot; }
   if (k === 'bo3' && d.fl) { const fl = flOf(d); if (fl[0] >= 0 && fl[0] === fl[1]) fl[2] = -1; const w = flWin(fl);
     if (w >= 0 && d.winner !== w) delete d.fl; else if (fl.every(f => f < 0)) delete d.fl; else d.fl = fl; }
-  if (k === 'iron' && d.isc) { const sc = iscOf(d); if (!sc || iscWin(sc) !== d.winner) delete d.isc; }
+  if (k === 'iron' && d.ifl !== undefined) { const fl = iflOf(d);
+    if (!fl) delete d.ifl; else { d.ifl = fl; const [a, b] = iflScore(fl);
+      // level with overtime on: whoever is booked to win takes overtime
+      if (a === b && otOf(d) != null) { if (d.winner === -2) delete d.iot; else d.iot = d.winner >= 0 ? d.winner : -1; }
+      if (ironWin(d) !== d.winner) delete d.ifl; } }
 }
 // the falls as they happen: booked ones stay, the sim fills the rest so they match the winner (wi, or none when draw)
 function simFalls(seg, wi, draw, mins, proj) {
@@ -2158,12 +2170,20 @@ function simFalls(seg, wi, draw, mins, proj) {
     const pool = fits.length ? fits : all; if (!pool.length) return null;
     // three falls happen more often than a sweep
     const three = pool.filter(q => q.length === 3); return { seq: three.length && (proj || Math.random() < 0.65) ? pick(three) : pick(pool) }; }
-  const sc0 = iscOf(seg); if (sc0 && (draw ? sc0[0] === sc0[1] : iscWin(sc0) === wi)) return { sc: sc0.slice(), mins };
-  const cap = clamp(Math.round(mins / 12), 1, 5);
-  if (draw) { const n = proj ? 1 : Math.floor(rnd(0, Math.min(2, cap) + 1)); return { sc: [n, n], mins }; }
-  if (wi < 0) return null;
-  const w = proj ? Math.ceil(cap / 2) : Math.floor(rnd(1, cap + 1)), l = proj ? w - 1 : Math.floor(rnd(0, w)), sc = [0, 0]; sc[wi] = w; sc[1 - wi] = l;
-  return { sc, mins };
+  const ot = otOf(seg) != null, fl0 = iflOf(seg);
+  if (fl0) { const [a, b] = iflScore(fl0), fits = draw ? a === b : wi >= 0 && (a !== b ? (a > b ? 0 : 1) === wi : ot);
+    if (fits) return { fl: fl0, sc: [a, b], mins, ...(a === b && !draw ? { ot: wi } : {}) }; }
+  const cap = clamp(Math.round(mins / 12), 1, 5); let sc, otw = null;
+  if (draw) { const n = proj ? 1 : Math.floor(rnd(0, Math.min(2, cap) + 1)); sc = [n, n]; }
+  else if (wi < 0) return null;
+  // with overtime on, some iron matches are level at the bell and go to sudden death
+  else if (ot && !proj && Math.random() < 0.25) { const n = Math.floor(rnd(0, Math.min(2, cap) + 1)); sc = [n, n]; otw = wi; }
+  else { const w = proj ? Math.ceil(cap / 2) : Math.floor(rnd(1, cap + 1)), l = proj ? w - 1 : Math.floor(rnd(0, w)); sc = [0, 0]; sc[wi] = w; sc[1 - wi] = l; }
+  // when the falls happen: spread through the match, in a random order of who scores
+  const n = sc[0] + sc[1], who = [...Array(sc[0]).fill(0), ...Array(sc[1]).fill(1)];
+  if (!proj) for (let i = who.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [who[i], who[j]] = [who[j], who[i]]; }
+  const at = who.map((_, i) => proj ? Math.round(mins * (i + 1) / (n + 1)) : Math.floor(rnd(2, Math.max(3, mins)))).sort((x, y) => x - y);
+  return { fl: who.map((j, i) => [j, clamp(at[i], 1, mins)]), sc, mins, ...(otw != null ? { ot: otw } : {}) };
 }
 const pinOK = seg => seg.kind === 'match' && !MT(seg.mtype).ffa && !elimOn(seg) && (seg.sides || []).flat().length > 2 && !!pinWords(seg);
 // a manager only helps while they are on the roster and healthy
@@ -5435,7 +5455,7 @@ function simSegment(seg, ctx) {
     const stip = GM(seg.stip), mt = MT(seg.mtype), ffa = !!mt.ffa, tl = tlOf(seg);
     let fk = finOf(seg), fin = FINISHES[fk];
     // a time limit with the sim picking the winner: a close match, or one planned to run past the limit, can go to a draw
-    if (tl && !ffa && !ctx.proj && (seg.winner == null || seg.winner === -1) && !fin.none && !seg.cash && !seg.blow) {
+    if (tl && !ffa && !ctx.proj && (seg.winner == null || seg.winner === -1) && !fin.none && !seg.cash && !seg.blow && !(fallsKind(seg) === 'iron' && otOf(seg) != null)) {
       const P0 = prodOf(seg), pp = sides.map(sd => avg(sd.map(w => w.pop))), gap = Math.max(...pp) - Math.min(...pp);
       const p = (P0 && P0.mins >= tl ? 0.35 : 0.05) * (gap < 8 ? 1.5 : gap > 20 ? 0.3 : 1) * (sides.length > 2 ? 0.5 : 1);
       if (Math.random() < p) { fk = 'Time-limit Draw'; fin = FINISHES[fk]; }
@@ -5563,14 +5583,16 @@ function simSegment(seg, ctx) {
     if (beatClock) r += add(2, 'Won with seconds left before the time limit');
     // falls matches: who took each fall (2 out of 3) or the final score (iron match)
     if (stip.bo3 && sides.length !== 2) r += add(-3, seg.stip + ' needs two sides');
-    const fls = simFalls(seg, wi, draw, tl || prodOf(seg)?.mins || 30, ctx.proj);
+    const fls = simFalls(seg, wi, draw, ironMins(seg), ctx.proj);
     if (fls) { out.falls = fls;
       const pg = Math.abs(avg(sides[0].map(w => w.pop)) - avg(sides[1].map(w => w.pop)));
       if (fls.seq) { if (fls.seq.length === 3) r += add(2, 'All three falls: back and forth to the end'); else if (!draw && pg < 10) r += add(-1, 'Straight falls in an even match'); }
       else { const t = fls.sc[0] + fls.sc[1], st = avg(sides.flat().map(w => +w.stam || 50));
         if (!t) r += add(-3, 'A long iron match with no falls');
         else { if (t >= 4 && st >= 60) r += add(2, `${t} falls, and they kept the pace for ${fls.mins} minutes`); else if (t >= 4) r += add(-1, 'Too many falls for their stamina');
-          if (Math.abs(fls.sc[0] - fls.sc[1]) <= 1 && t >= 2) r += add(1, 'Down to the last fall'); } } }
+          const close = Math.abs(fls.sc[0] - fls.sc[1]) <= 1, late = fls.fl.length && fls.fl[fls.fl.length - 1][1] >= fls.mins - 2;
+          if (close && late) r += add(2, 'A fall in the final minutes'); else if (close && t >= 2) r += add(1, 'Down to the last fall'); }
+        if (fls.ot != null) r += add(3, 'Sudden death overtime'); } }
     // squash check
     if (wi >= 0 && sides.length === 2) {
       const gap = avg(sides[wi].map(w => w.pop)) - avg(sides[1 - wi].map(w => w.pop));
@@ -5636,8 +5658,10 @@ function simSegment(seg, ctx) {
         : q.length === 2 && q[0] === q[1] ? ` ${n[0]} won it in straight falls, 2 falls to 0.`
         : q.length === 2 ? ` It was one fall apiece: ${n[0]} took the first, ${n[1]} the second.`
         : q.length === 1 ? ` ${n[0]} was up one fall to none.` : ' Neither side scored a fall.'; }
-    else if (out.falls?.sc) { const [a, b] = out.falls.sc, m = out.falls.mins;
-      fallTxt = a === b ? ` Final score after ${m} minutes: ${a} falls each.` : ` Final score after ${m} minutes: ${Math.max(a, b)} falls to ${Math.min(a, b)}.`; }
+    else if (out.falls?.sc) { const [a, b] = out.falls.sc, m = out.falls.mins, fl = out.falls.fl || [], o = out.falls.ot;
+      fallTxt = (a === b ? ` Level at ${a} fall${a === 1 ? '' : 's'} each after ${m} minutes.` : ` Final score after ${m} minutes: ${Math.max(a, b)} falls to ${Math.min(a, b)}.`)
+        + (fl.length ? ` Falls: ${fl.map(([j, mm]) => `${sideName(sides[j])} (${mm} min)`).join(', ')}.` : '')
+        + (o != null && sides[o] ? ` In sudden death overtime, ${sideName(sides[o])} scored the deciding fall.` : ''); }
     const noTxt = ({ 'Time-limit Draw': tl ? `${both} fought to a ${tl}-minute time-limit draw.` : `${both} fought to a draw when time ran out.`,
       'Double Count-out': `${both} brawled on the floor and nobody beat the ten count. Double count-out.`,
       'Double DQ': `The ref lost control and disqualified ${sides.length > 2 ? 'everyone' : both}. Double DQ.`,
@@ -14388,11 +14412,22 @@ function fallsEditor(s) {
     const tip = w >= 0 ? `${nm2(w)} win${s.sides[w]?.length > 1 ? '' : 's'} ${c[w]} falls to ${c[1 - w]}.` : fl.some(f => f >= 0) ? 'The sim fills in the falls left on Sim, so the winner still gets two.' : 'Leave them on Sim, or book each fall. Going to a third fall rates higher.';
     return h + `<div class="tiny muted" style="margin-top:8px">${tip}</div></div>`;
   }
-  const sc = iscOf(s), mins = tlOf(s) || prodOf(s)?.mins || 30;
-  let h = `<div class="side"><div class="lbl">${ic('bell')} Scoreline</div><div class="seg-ctl" role="group" aria-label="Scoreline"><button class="${sc ? '' : 'on'}" aria-pressed="${!sc}" data-act="segIron" data-id="sim">${ic('dice')} Sim</button><button class="${sc ? 'on' : ''}" aria-pressed="${!!sc}" data-act="segIron" data-id="set">${ic('pen')} Set the score</button></div>`;
-  if (sc) h += [0, 1].map(j => `<div class="small muted" style="margin:10px 0 6px">${nm2(j)}</div><div class="pd-min" role="group" aria-label="Falls for ${nm2(j)}"><button class="btn" data-act="segIron" data-id="${j}:-1" aria-label="One fall less" ${sc[j] <= 0 ? 'disabled' : ''}>−</button><div class="pd-min-v" aria-live="polite"><b>${sc[j]}</b> fall${sc[j] === 1 ? '' : 's'}</div><button class="btn" data-act="segIron" data-id="${j}:1" aria-label="One fall more" ${sc[j] >= FALLS_MAX ? 'disabled' : ''}>+</button></div>`).join('');
-  const tip = !sc ? `The sim picks the score${s.winner >= 0 ? ` with ${nm2(s.winner)} ahead` : ''}. Set it to book it yourself.`
-    : sc[0] === sc[1] ? `Level at ${sc[0]} each when the ${mins} minutes run out: a draw.` : `${nm2(iscWin(sc))} win${s.sides[iscWin(sc)]?.length > 1 ? '' : 's'} ${Math.max(...sc)} falls to ${Math.min(...sc)} over ${mins} minutes.${sc[0] + sc[1] >= 4 ? ' Lots of falls need good stamina.' : ''}`;
+  const fl = iflOf(s), mins = ironMins(s), ot = otOf(s), sc = fl && iflScore(fl);
+  let h = `<div class="side"><div class="lbl">${ic('bell')} Scoreline</div><div class="seg-ctl" role="group" aria-label="Scoreline"><button class="${fl ? '' : 'on'}" aria-pressed="${!fl}" data-act="segIron" data-id="sim">${ic('dice')} Sim</button><button class="${fl ? 'on' : ''}" aria-pressed="${!!fl}" data-act="segIron" data-id="set">${ic('pen')} Book the falls</button></div>`;
+  if (fl) {
+    h += fl.map(([j, m], i) => `<div style="margin-top:12px"><div class="row" style="justify-content:space-between;align-items:center;margin-bottom:6px"><span class="small muted">Fall ${i + 1}</span><button class="link" data-act="segIron" data-id="del:${i}" aria-label="Remove fall ${i + 1}">${ic('x')} Remove</button></div>
+      <div class="row" style="gap:8px;align-items:center;flex-wrap:nowrap"><div class="seg-ctl" style="flex:1;min-width:0" role="group" aria-label="Who scores fall ${i + 1}">${[0, 1].map(x => `<button class="${j === x ? 'on' : ''}" aria-pressed="${j === x}" data-act="segIron" data-id="side:${i}:${x}">${nm2(x)}</button>`).join('')}</div>
+      <label class="row" style="gap:6px;align-items:center;flex:none;margin:0"><input type="number" data-seg="iflm:${i}" min="${i ? fl[i - 1][1] : 1}" max="${i < fl.length - 1 ? fl[i + 1][1] : mins}" value="${m}" inputmode="numeric" style="width:64px" aria-label="Minute of fall ${i + 1}"><span class="small muted">min</span></label></div></div>`).join('');
+    h += `<div class="row" style="gap:8px;margin-top:12px">${[0, 1].map(x => `<button class="btn sm" data-act="segIron" data-id="add:${x}" ${fl.length >= IFL_MAX ? 'disabled' : ''}>+ Fall for ${nm2(x)}</button>`).join('')}</div>`;
+    h += `<div class="small" style="margin-top:10px"><b>Score</b> ${nm2(0)} ${sc[0]} · ${nm2(1)} ${sc[1]}</div>`;
+  }
+  h += `<div class="small muted" style="margin:12px 0 6px">If it's level when time runs out</div><div class="seg-ctl" role="group" aria-label="If it's level when time runs out"><button class="${ot == null ? 'on' : ''}" aria-pressed="${ot == null}" data-act="segIron" data-id="ot:0">${ic('equal')} Draw</button><button class="${ot != null ? 'on' : ''}" aria-pressed="${ot != null}" data-act="segIron" data-id="ot:1">${ic('bolt')} Sudden death</button></div>`;
+  const lvl = fl && sc[0] === sc[1];
+  if (lvl && ot != null) h += `<div class="small muted" style="margin:12px 0 6px">Who wins in overtime</div><div class="seg-ctl" role="group" aria-label="Who wins in overtime"><button class="${ot === -1 ? 'on' : ''}" aria-pressed="${ot === -1}" data-act="segIron" data-id="otw:-1">${ic('dice')} Sim</button>${[0, 1].map(x => `<button class="${ot === x ? 'on' : ''}" aria-pressed="${ot === x}" data-act="segIron" data-id="otw:${x}">${nm2(x)}</button>`).join('')}</div>`;
+  const w = fl ? ironWin(s) : null;
+  const tip = !fl ? `The sim picks the falls and when they happen${s.winner >= 0 ? `, with ${nm2(s.winner)} ahead at the end` : ''}. Book them to choose who scores each fall and at what minute.${ot != null ? ' With sudden death on, a level match goes to overtime instead of a draw.' : ''}`
+    : lvl ? (ot == null ? `Level at ${sc[0]} each when the ${mins} minutes run out: a draw.` : `Level at ${sc[0]} each after ${mins} minutes, then sudden death overtime${w >= 0 ? `: ${nm2(w)} score${s.sides[w]?.length > 1 ? '' : 's'} the deciding fall` : ''}.`)
+    : `${nm2(w)} win${s.sides[w]?.length > 1 ? '' : 's'} ${Math.max(...sc)} falls to ${Math.min(...sc)} over ${mins} minutes.${fl.length && fl[fl.length - 1][1] >= mins - 2 && Math.abs(sc[0] - sc[1]) <= 1 ? ' A fall in the final minutes rates higher.' : ''}${sc[0] + sc[1] >= 4 ? ' Lots of falls need good stamina.' : ''}`;
   return h + `<div class="tiny muted" style="margin-top:8px">${tip}${tlOf(s) ? '' : ' Set a time limit to choose how long it goes.'}</div></div>`;
 }
 // title stakes: when a champion is in the match, pick what the match is for right under the names
@@ -15928,12 +15963,18 @@ const A = {
     // booking the falls books the winner; a winner the falls no longer allow goes back to the sim
     if (w >= 0) setSegWin(d, w); else if (d.winner >= 0 && fl.filter(x => x === 1 - d.winner).length >= 2) setSegWin(d, -1); else fallsSync(d);
     render(); },
-  segIron(v) { const d = UI.modal.draft, [a, b] = String(v).split(':');
-    if (a === 'sim') delete d.isc;
-    else { let sc = iscOf(d)?.slice();
-      if (a === 'set') sc = sc || (d.winner === 0 ? [2, 1] : d.winner === 1 ? [1, 2] : d.winner === -2 ? [1, 1] : [1, 0]);
-      else if (sc && (a === '0' || a === '1')) sc[+a] = clamp(sc[+a] + (+b || 0), 0, FALLS_MAX);
-      if (sc) { d.isc = sc; setSegWin(d, iscWin(sc)); } }
+  segIron(v) { const d = UI.modal.draft, [a, b, c] = String(v).split(':'), m = ironMins(d), R = x => clamp(Math.round(x), 1, m);
+    if (a === 'sim') delete d.ifl;
+    else if (a === 'ot') { if (+b) d.iot = d.winner >= 0 && ironWin(d) === -2 ? d.winner : -1; else delete d.iot; }
+    else if (a === 'otw') d.iot = [0, 1].includes(+b) ? +b : -1;
+    else { let fl = iflOf(d);
+      if (a === 'set') fl = fl || (d.winner === 0 ? [[0, R(m * .3)], [1, R(m * .55)], [0, R(m * .85)]] : d.winner === 1 ? [[1, R(m * .3)], [0, R(m * .55)], [1, R(m * .85)]] : d.winner === -2 ? [[0, R(m * .4)], [1, R(m * .8)]] : [[0, R(m * .5)]]);
+      else if (fl && a === 'side' && fl[+b]) fl[+b][0] = +c ? 1 : 0;
+      else if (fl && a === 'del') fl.splice(+b, 1);
+      else if (fl && a === 'add' && fl.length < IFL_MAX) { const last = fl.length ? fl[fl.length - 1][1] : 0; fl.push([+b ? 1 : 0, R(last + Math.max(1, (m - last) / 2))]); }
+      if (fl) d.ifl = fl; }
+    // booked falls book the winner
+    const w = ironWin(d); if (w != null) setSegWin(d, w); else fallsSync(d);
     render(); },
   segTl(v) { const d = UI.modal.draft, m = +v; if (m >= TL_MIN && m <= TL_MAX) d.tl = m; else delete d.tl; render(); },
   segTlStep(v) { const d = UI.modal.draft, m = clamp((tlOf(d) || 20) + (+v || 0), TL_MIN, TL_MAX); d.tl = m; render(); },
@@ -19359,7 +19400,7 @@ function scrubGame(raw) {
   // segments must still make sense after cleaning
   const fixSeg = x => {
     if (!x || !x.kind) return null;
-    if (x.kind === 'match') { if (!okMT.has(x.mtype)) x.mtype = 'Singles'; if (!okGM.has(x.stip)) x.stip = 'Standard'; if (x.n != null) x.n = clamp(Math.round(+x.n) || 10, 3, 40); x.finish = finOf(x); if (x.elim !== undefined && x.elim !== true) delete x.elim; if (x.tl !== undefined) { const t = Math.round(+x.tl); if (t >= TL_MIN && t <= TL_MAX) x.tl = t; else delete x.tl; } if (x.fl !== undefined) { if (Array.isArray(x.fl)) x.fl = flOf(x); else delete x.fl; } if (x.isc !== undefined && !iscOf(x)) delete x.isc; if (x.runin !== undefined && !Array.isArray(x.runin)) delete x.runin; if (x.corner !== undefined && !Array.isArray(x.corner)) delete x.corner; if (x.cplan !== undefined && !Array.isArray(x.cplan)) delete x.cplan; if (Array.isArray(x.cplan)) x.cplan = x.cplan.map(v => CPLANS.includes(v) ? v : null); if (x.turn !== undefined && typeof x.turn !== 'string') delete x.turn; if (!Array.isArray(x.sides) || x.sides.length < 2) x.sides = [[], []]; x.sides = x.sides.map(sd => Array.isArray(sd) ? sd : []); }
+    if (x.kind === 'match') { if (!okMT.has(x.mtype)) x.mtype = 'Singles'; if (!okGM.has(x.stip)) x.stip = 'Standard'; if (x.n != null) x.n = clamp(Math.round(+x.n) || 10, 3, 40); x.finish = finOf(x); if (x.elim !== undefined && x.elim !== true) delete x.elim; if (x.tl !== undefined) { const t = Math.round(+x.tl); if (t >= TL_MIN && t <= TL_MAX) x.tl = t; else delete x.tl; } if (x.fl !== undefined) { if (Array.isArray(x.fl)) x.fl = flOf(x); else delete x.fl; } if (x.ifl !== undefined) { const f = iflOf(x); if (f) x.ifl = f; else delete x.ifl; } if (x.iot !== undefined && otOf(x) == null) delete x.iot; if (x.runin !== undefined && !Array.isArray(x.runin)) delete x.runin; if (x.corner !== undefined && !Array.isArray(x.corner)) delete x.corner; if (x.cplan !== undefined && !Array.isArray(x.cplan)) delete x.cplan; if (Array.isArray(x.cplan)) x.cplan = x.cplan.map(v => CPLANS.includes(v) ? v : null); if (x.turn !== undefined && typeof x.turn !== 'string') delete x.turn; if (!Array.isArray(x.sides) || x.sides.length < 2) x.sides = [[], []]; x.sides = x.sides.map(sd => Array.isArray(sd) ? sd : []); }
     else { if (x.kind === 'promo') x.ptype ||= Object.keys(PROMO_TYPES)[0]; else x.atype ||= Object.keys(ANGLE_TYPES)[0]; x.who = Array.isArray(x.who) ? x.who : []; x.target = Array.isArray(x.target) ? x.target : []; if (x.inter !== undefined && !Array.isArray(x.inter)) delete x.inter; if (x.line !== undefined) x.line = segSay(x) || undefined; if (x.line === undefined) delete x.line; }
     if (x.blow !== undefined && x.blow !== true) delete x.blow;
     x.id ||= uid(); return x;
@@ -24720,6 +24761,7 @@ document.addEventListener('change', e => {
       else { if (sizeFam(d.mtype)?.base === v) return; if (gmMT(d.stip)) { d.stip = 'Standard'; d.finish = finOf(d); } const f = sizeFam(d.mtype); setSegMT(d, (f && WAY_SIZES[v]?.[f.n]) || v); } }
     else if (k === 'n') { const mt = MT(d.mtype); d.n = clamp(Math.round(+el.value || mt.def), mt.min || 3, mt.max || 40); d.sides = d.sides.slice(0, d.n); if (d.winner >= d.sides.length) d.winner = -1; }
     else if (k === 'winner') d.winner = +el.value;
+    else if (k.startsWith('iflm:')) { const i = +k.slice(5), fl = iflOf(d); if (!fl || !fl[i]) return; fl[i][1] = clamp(Math.round(+el.value) || fl[i][1], i ? fl[i - 1][1] : 1, i < fl.length - 1 ? fl[i + 1][1] : ironMins(d)); d.ifl = fl; }
     else if (k === 'title') { d.title = el.value || null; if (d.title && d.ctd === d.title) delete d.ctd; }
     else if (k === 'prz') d.prz = el.value || null;
     else if (k === 'shotT') { if (d.shot) d.shot.titleId = el.value; }
@@ -25094,7 +25136,7 @@ const VERSION = '2.0.20';
 const SUBREDDIT = 'https://www.reddit.com/r/BookItSim/'; // the player community on Reddit
 const subBtn = (cls = 'btn block') => `<a class="${cls}" href="${SUBREDDIT}" target="_blank" rel="noopener noreferrer" data-act="subreddit">${ic('message')} Join r/BookItSim on Reddit</a>`;
 const WHATS_NEW = [
-  ['2 Out of 3 Falls and iron match scores', 'A new 2 Out of 3 Falls gimmick: book who wins the first, second and third fall, or leave any of them on Sim. Iron Endurance matches (Iron Man rules) now have a scoreline: set how many falls each side scores, and a level score is a draw when time runs out. Going the distance rates higher, and the loser who took a fall looks better in defeat.'],
+  ['2 Out of 3 Falls and iron match scores', 'A new 2 Out of 3 Falls gimmick: book who wins the first, second and third fall, or leave any of them on Sim. Iron Endurance matches (Iron Man rules) let you book every fall: who scores it and at what minute. If it\'s level when time runs out, pick a draw or sudden death overtime, and who wins it. Going the distance rates higher, and the loser who took a fall looks better in defeat.'],
   ['TEW mods read more reliably', 'A mod table with one column the importer can\'t read no longer drops the whole table (events included). If something still doesn\'t come across, the TEW import screen can send the mod\'s layout so it can be fixed.'],
   ['TEW monthly events', 'Mods that mark how often an event runs with a number code now bring their monthly events into every free month of the calendar, and weekly ones as weekly shows. The TEW import screen shows how it read the codes.'],
   ['Screenshots in feedback', 'Send feedback has an Add a screenshot button: attach up to two pictures from your device (or paste one on a computer) so the game\'s maker can see exactly what you see. They stay private, like the rest of your feedback.'],
