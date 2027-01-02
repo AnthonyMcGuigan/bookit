@@ -3061,6 +3061,9 @@ const ringers = () => signed().filter(inRing);
 const roleTag = w => isNW(w) ? `<span class="tag gold">${ROLES[roleOf(w)].ic} ${ROLES[roleOf(w)].n}</span>` : '';
 // optional systems: money (bank, payroll, profits) and contracts (salaries, expiry, renewals)
 const MON = () => !!G?.settings?.finances, CON = () => G?.settings?.contracts !== false;
+// fatigue can be switched off in Settings: nobody gets tired, so it never lowers matches or raises injury risk
+const FAT = () => G?.settings?.fatigue !== false;
+function noFat() { if (FAT() || !Array.isArray(G?.wrestlers)) return; for (const w of G.wrestlers) if (w.fatigue) w.fatigue = 0; for (const r of G.rivalPromos || []) for (const w of r.roster || []) if (w.fatigue) w.fatigue = 0; }
 const freeAgents = () => G.wrestlers.filter(w => !w.contract && !w.retired);
 const ppvList = v => String(v || '').split('\n').map(x => x.trim().replace(/[<>`"]/g, '').slice(0, 40)).filter(Boolean).slice(0, 24);
 // big events run every few weeks, or by month: a named event on the last show of a month (an empty month is TV only)
@@ -5903,6 +5906,7 @@ function applySegment(seg, res, ctx) {
   if (seg.nst && !st) { const pr = segPair(seg), ns = pr && startStory(pr[0], pr[1], seedHeat(res.rating), res.text, { title: seg.nst.t, type: seg.nst.k });
     if (ns) { res.newSt = ns.id; notes.push(`🔥 New storyline: ${ns.title} (${ns.heat} heat)`); } }
   res.notes = notes;
+  noFat();
 }
 
 // projected ratings (no luck) so the booker can see how a card shapes up before running it
@@ -6208,7 +6212,7 @@ function runShow(opts = {}) {
   try { nxOwnClash(); } catch (e) { }
   const card = G.card.filter(s => segPeople(s).length);
   if (!card.length) { toast('Add at least one segment first.'); return; }
-  indieBook();
+  indieBook(); noFat();
   UNDO = { created: G.created, wk: G.week, bid: G.showId, co: G.coId, json: JSON.stringify(G), car: JSON.stringify(CAR()) };
   // the company's week ends with its last show; the world's week ends with the last show anywhere
   const coLast = coDoneBut();
@@ -6414,6 +6418,7 @@ function endOfWeek(card, world = true) {
   redWeek();
   superWeek();
   if (world) { careerTrack(); dirtWeek(); }
+  noFat();
 }
 
 // ---------- a thin roster: the assistant says so once, and again if it gets thinner ----------
@@ -13040,7 +13045,7 @@ function viewRoster() {
   return `
   ${tools}${tabs}${dupBox}
   <div class="row" style="margin-bottom:10px"><input type="search" placeholder="Search roster" aria-label="Search roster" value="${esc(UI.rosterQ)}" data-in="rosterQ" style="flex:1">
-    <select data-in="rosterSort" style="width:auto;max-width:42%" aria-label="Sort roster by">${[['pop', 'Popularity'], ['ring', 'In-ring'], ['mic', 'Mic'], ['morale', 'Morale (low first)'], ['fatigue', 'Fatigue'], ...(CON() ? [['contract', 'Contract (ending first)']] : []), ['wins', 'Wins'], ['winpct', 'Win %'], ['streak', 'Win streak'], ['name', 'Name']].map(([k, l]) => `<option value="${k}" ${s === k ? 'selected' : ''}>${l}</option>`).join('')}</select>${revBtn('roster', 'roster')}</div>
+    <select data-in="rosterSort" style="width:auto;max-width:42%" aria-label="Sort roster by">${[['pop', 'Popularity'], ['ring', 'In-ring'], ['mic', 'Mic'], ['morale', 'Morale (low first)'], ...(FAT() ? [['fatigue', 'Fatigue']] : []), ...(CON() ? [['contract', 'Contract (ending first)']] : []), ['wins', 'Wins'], ['winpct', 'Win %'], ['streak', 'Win streak'], ['name', 'Name']].map(([k, l]) => `<option value="${k}" ${s === k ? 'selected' : ''}>${l}</option>`).join('')}</select>${revBtn('roster', 'roster')}</div>
   ${filt}
   ${f === 'teams' ? `<button class="item" style="margin-bottom:10px" data-act="goTeams"><div class="av" style="width:36px;height:36px;font-size:15px;background:var(--card2)">👥</div><div class="main"><div class="t">Build and edit teams</div><div class="d">Tag teams and factions now live in Office → Teams</div></div></button>` : ''}
   <div class="small muted" style="margin-bottom:8px">${list.length} of ${signed().length - nNW} wrestlers${CON() && MON() ? ` · payroll ${money(sum(signed().map(w => w.contract.salary)))}/wk` : ''}</div>
@@ -13734,10 +13739,11 @@ const ST_SECS = [
     ['money payroll tickets tv deals finances', `<label class="todo"><input type="checkbox" data-in="finances" ${MON() ? 'checked' : ''}><span>Money: payroll, tickets and TV deals</span></label>`],
     ['contracts deals run out leave', `<label class="todo"><input type="checkbox" data-in="contracts" ${CON() ? 'checked' : ''}><span>Contracts: deals run out and wrestlers can leave</span></label>`],
     ['non-exclusive contracts talent sharing shared', `<label class="todo"><input type="checkbox" data-in="shared" ${G.settings.shared !== false ? 'checked' : ''}><span>Offer non-exclusive contracts<br><span class="tiny muted">Any company size, Global included. Cheaper deals, and other companies can sign the same wrestlers. Off: exclusive deals only.</span></span></label>`]] },
-  { id: 'people', save: 1, ic: 'users', t: 'Wrestlers & locker room', sum: () => [PER() && 'Personalities', G.settings.injuries && 'injuries', G.settings.aging !== false && 'aging'].filter(Boolean).join(', ').replace(/^./, c => c.toUpperCase()) || 'All off', keys: ['persona', 'injuries', 'aging'], items: () => [
+  { id: 'people', save: 1, ic: 'users', t: 'Wrestlers & locker room', sum: () => [PER() && 'Personalities', G.settings.injuries && 'injuries', FAT() && 'fatigue', G.settings.aging !== false && 'aging'].filter(Boolean).join(', ').replace(/^./, c => c.toUpperCase()) || 'All off', keys: ['persona', 'injuries', 'fatigue', 'aging'], items: () => [
     ['personalities texts demands memory indie dates workhorse', `<label class="todo"><input type="checkbox" data-in="persona" ${PER() ? 'checked' : ''}><span>Personalities<br><span class="tiny muted">Texts, demands, memory, and workhorses who ask for indie dates.</span></span></label>`],
     ['injuries happen hurt', `<label class="todo"><input type="checkbox" data-in="injuries" ${G.settings.injuries ? 'checked' : ''}><span>Injuries happen</span></label>`],
     ['injury rate often major acl realistic rare', G.settings.injuries ? `<label class="f" style="margin-top:8px"><span>How often and how bad</span><select data-in="injLv">${INJ_LV.map(([l, d], i) => `<option value="${i}" ${injLv() === INJ_LV[i] ? 'selected' : ''}>${l}: ${d}</option>`).join('')}</select></label>` : ''],
+    ['fatigue tired rest wear worn out stamina', `<label class="todo"><input type="checkbox" data-in="fatigue" ${FAT() ? 'checked' : ''}><span>Fatigue<br><span class="tiny muted">Wrestlers get tired from matches and need rest. Off: nobody gets tired, so fatigue never lowers a match or adds injury risk.</span></span></label>`],
     ['aging retire age retirements', `<label class="todo"><input type="checkbox" data-in="aging" ${G.settings.aging !== false ? 'checked' : ''}><span>Wrestlers age and retire</span></label>`]] },
   { id: 'story', save: 1, ic: 'flame', t: 'Stories & events', sum: () => `Surprise moments: ${momName()}${lessList().length ? ` · ${lessList().length} seen less` : ''}`, keys: ['organic', 'moments'], items: () => [
     ['stories start on their own feuds organic', `<label class="todo"><input type="checkbox" data-in="organic" ${G.settings.organic !== false ? 'checked' : ''}><span>Stories start on their own<br><span class="tiny muted">Wrestlers who keep crossing paths start feuds without you.</span></span></label>`],
@@ -15604,7 +15610,7 @@ const A = {
       if (id === 'sandbox') { G.settings.sandbox = false; delete G.settings.deaths; return commit('Sandbox off.'); }
       const d = PLAY_STYLES.balanced.set, set = {}; for (const k of x.keys) set[k] = d[k];
       if (id === 'money' && G.settings.deep) { set.finances = true; set.contracts = true; }
-      simApply(set); if (id === 'story') G.settings.less = {}; if (id === 'people') delete G.settings.injLv;
+      simApply(set); if (id === 'story') G.settings.less = {}; if (id === 'people') { delete G.settings.injLv; delete G.settings.fatigue; }
       return commit(`${x.t} back to the defaults.`);
     }
     ST_DEV_DEF[id]?.(); ls.set(META, JSON.stringify(meta)); render(); toast(`${x.t} back to the defaults.`); },
@@ -19309,7 +19315,7 @@ function scrubGame(raw) {
   if (g.rivalPromos !== undefined) g.rivalPromos = (Array.isArray(g.rivalPromos) ? g.rivalPromos : []).filter(r => r && r.id).slice(0, RIV_CAP).map(r => ({ ...r, name: r.name || 'Rival', short: r.short || 'RIV', show: r.show || 'Weekly Show', hist: Array.isArray(r.hist) ? r.hist.slice(-12) : [],
     roster: (Array.isArray(r.roster) ? r.roster : []).filter(w => w && w.id && w.name).slice(0, CO_ROSTER_MAX).map(w => ({ ...w, contract: null, align: w.align === 'heel' ? 'heel' : 'face', style: STYLES.includes(w.style) ? w.style : 'Brawler', pop: clamp(+w.pop || 30, 0, 100), ring: clamp(+w.ring || 40, 0, 100), mic: clamp(+w.mic || 40, 0, 100), cha: clamp(+w.cha || 40, 0, 100), stam: clamp(+w.stam || 50, 0, 100) })) }));
   if (!g.settings || typeof g.settings !== 'object' || Array.isArray(g.settings)) g.settings = {};
-  for (const k of ['injuries', 'finances', 'contracts', 'organic', 'aging', 'shared']) if (k in g.settings) g.settings[k] = g.settings[k] !== false;
+  for (const k of ['injuries', 'finances', 'contracts', 'organic', 'aging', 'shared', 'fatigue']) if (k in g.settings) g.settings[k] = g.settings[k] !== false;
   return g;
 }
 function sanitizeGame(g) {
@@ -24687,6 +24693,7 @@ document.addEventListener('change', e => {
       commit();
     }
     else if (k === 'injuries') { G.settings.injuries = el.checked; commit(); }
+    else if (k === 'fatigue') { if (el.checked) delete G.settings.fatigue; else G.settings.fatigue = false; noFat(); commit(); }
     else if (k === 'injLv') { const v = clamp(+el.value || 0, 0, 2); if (v === 1) delete G.settings.injLv; else G.settings.injLv = v; commit(); }
     else if (k === 'organic') { G.settings.organic = el.checked; commit(); }
     else if (k === 'moments') { G.settings.moments = clamp(+el.value || 0, 0, 2); commit(); }
@@ -25000,7 +25007,7 @@ const MUSIC = (() => {
 document.addEventListener('visibilitychange', () => MUSIC.sync());
 
 // ---------- crash safety ----------
-const VERSION = '2.0.19';
+const VERSION = '2.0.21';
 const SUBREDDIT = 'https://www.reddit.com/r/BookItSim/'; // the player community on Reddit
 const subBtn = (cls = 'btn block') => `<a class="${cls}" href="${SUBREDDIT}" target="_blank" rel="noopener noreferrer" data-act="subreddit">${ic('message')} Join r/BookItSim on Reddit</a>`;
 const WHATS_NEW = [
