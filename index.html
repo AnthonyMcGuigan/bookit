@@ -289,6 +289,10 @@ html[data-style] .bk-bar .bk-acts .btn { font-size: 14px; padding-left: 2px; pad
 #saveBar span { flex: 1; min-width: 0; }
 #saveBar .btn { flex: none; background: #fff; color: #111; border-color: #fff; }
 #mvBar { position: fixed; left: 8px; right: 8px; bottom: calc(80px + env(safe-area-inset-bottom)); z-index: 7; max-width: 704px; margin: 0 auto; display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 12px; border-radius: 12px; background: var(--accent); color: var(--accent-ink); font-size: 14px; line-height: 1.3; box-shadow: 0 6px 20px rgba(0,0,0,.4); }
+#updBar { position: fixed; left: 8px; right: 8px; bottom: calc(80px + env(safe-area-inset-bottom)); z-index: 8; max-width: 704px; margin: 0 auto; display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 12px; border-radius: 12px; background: var(--accent); color: var(--accent-ink); font-weight: 700; font-size: 14px; box-shadow: 0 6px 20px rgba(0,0,0,.4); }
+#updBar span { flex: 1; min-width: 0; }
+#updBar .btn { flex: none; background: var(--accent-ink); color: var(--accent); border-color: var(--accent-ink); }
+#updBar .iconbtn { flex: none; color: inherit; background: none; border-color: transparent; }
 #mvBar span { flex: 1; min-width: 0; }
 #mvBar .btn { flex: none; background: var(--accent-ink); color: var(--accent); border-color: var(--accent-ink); }
 #mvBar .iconbtn { flex: none; color: inherit; }
@@ -16197,6 +16201,8 @@ const A = {
   ewSave() { UI.modal = UI.modal?.back || null; if (UI.modal?.type === 'editW') A.saveW(); else render(); },
   storage() { const m = { type: 'storage' }; openModal(m); navigator.storage?.estimate?.().then(e => { m.est = e; if (UI.modal === m) render(); }).catch(() => {}); },
   staleReload() { saveStale = false; location.reload(); },
+  updReload() { try { if (G) save(); } catch (e) { } location.reload(); },
+  updLater() { document.getElementById('updBar')?.remove(); },
   stDel(k) { const u = storageUse().rows.find(r => r.k === k); if (!u || u.kind === 'lib' || (u.kind === 'slot' && u.slot === meta.slot)) return;
     const what = u.kind === 'slot' ? `Save slot ${u.slot}${slotInfo(u.slot) ? ` (${slotInfo(u.slot).name})` : ''}` : u.kind === 'damaged' ? `The damaged copy of slot ${u.slot}` : 'This item';
     confirmBox('Delete it?', `${what} will be erased from this browser. Back it up first if you might want it.`, 'Delete', () => { ls.del(k); if (u.kind === 'slot') IDB.del(BIG(u.slot)).catch(() => {}); const ok = save(); UI.modal = { type: 'storage' }; render(); toast(ok ? 'Deleted. Your game is saving again.' : 'Deleted, but there still is not enough room.'); }, true); },
@@ -24898,10 +24904,11 @@ const MUSIC = (() => {
 document.addEventListener('visibilitychange', () => MUSIC.sync());
 
 // ---------- crash safety ----------
-const VERSION = '2.0.15';
+const VERSION = '2.0.16';
 const SUBREDDIT = 'https://www.reddit.com/r/BookItSim/'; // the player community on Reddit
 const subBtn = (cls = 'btn block') => `<a class="${cls}" href="${SUBREDDIT}" target="_blank" rel="noopener noreferrer" data-act="subreddit">${ic('message')} Join r/BookItSim on Reddit</a>`;
 const WHATS_NEW = [
+  ['Updates reach open tabs', 'Leave BookIt open in a tab for days and it used to keep running the old version. Now, when you come back to it and a new version is out, a bar offers to reload.'],
   ['Weekly and monthly events from TEW', 'TEW mod imports now bring a company\'s weekly TV shows and weekly events as its weekly shows (up to 4, on their own nights), and monthly events fill every month of the big event calendar that the yearly ones leave free.'],
   ['Safer Community', 'Sharing wrestlers, rosters and worlds now needs an email-linked account, which keeps spam and junk accounts out of Community. Guests can still play, browse, like and keep cloud saves. Fonts now load from the game itself instead of Google.'],
   ['🌍 World editor for Sandbox', 'Office → Companies → World editor puts every company\'s champions, tag teams, factions, feuds and brands on one screen. Each belt has a title history editor for champions from before your save began, and the whole world exports to a spreadsheet you can edit and import back. A check lists vacant belts, empty brands and odd contracts before you share, feuds and full title histories now travel in shared worlds, and an updated world tells players what\'s new.'],
@@ -25292,7 +25299,20 @@ try { if (!navigator.webdriver || /[?&]splash\b/.test(location.search)) {
   const done = () => sp.remove(); sp.addEventListener('click', done); sp.addEventListener('animationend', e => { if (e.target === sp) done(); });
   setTimeout(done, 4000); document.body.appendChild(sp);
 } } catch (e) {}
-if ('serviceWorker' in navigator && location.protocol === 'https:' && !NATIVE) navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator && location.protocol === 'https:' && !NATIVE) navigator.serviceWorker.register('sw.js').then(reg => {
+  // a tab left open for days keeps running the old game: coming back to it checks for a new version and offers a reload (2027-01-02)
+  const had = !!navigator.serviceWorker.controller; let hidAt = 0, lastCheck = Date.now();
+  reg.addEventListener('updatefound', () => { const nw = reg.installing; if (had && nw) nw.addEventListener('statechange', () => { if (nw.state === 'activated' || nw.state === 'installed') updBar(); }); });
+  const check = () => { if (Date.now() - lastCheck < 5 * 60000) return; lastCheck = Date.now(); reg.update().catch(() => {}); };
+  document.addEventListener('visibilitychange', () => { if (document.hidden) hidAt = Date.now(); else if (hidAt && Date.now() - hidAt > 10 * 60000) check(); });
+  setInterval(() => { if (!document.hidden) check(); }, 3 * 3600000);
+}).catch(() => {});
+function updBar() {
+  if (document.getElementById('updBar')) return;
+  const el = document.createElement('div'); el.id = 'updBar'; el.setAttribute('role', 'status');
+  el.innerHTML = `<span>A new version of BookIt is ready.</span><button class="btn sm" data-act="updReload">Reload</button><button class="iconbtn" data-act="updLater" aria-label="Later">✕</button>`;
+  document.body.appendChild(el);
+}
 // Back swipe (iPhone edge swipe, Android back button, browser Back). The game is one page, so a back
 // used to leave it for whatever page came before, which on an iPhone home-screen app is often a dead
 // Stripe or sign-in page: a black screen, then "Safari couldn't open the page". Now one spare history
